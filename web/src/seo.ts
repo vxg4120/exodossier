@@ -128,9 +128,12 @@ function setCanonical(href: string | null) {
     marks that head with the path it was rendered for. On that path the table knows less than the
     server did, so the head is left as served; any other path takes the table's and drops the
     marker and the entity's JSON-LD. Pure, for its unit test: marker is the decoded path the
-    server saw, pathname the address bar's (possibly percent-encoded) one. */
+    server saw, pathname the address bar's (possibly percent-encoded) one. A trailing slash is
+    ignored on both: the server normalises it away before rendering (/target/700.01/ is marked
+    /target/700.01), and the route matches either way. */
 export function serverHeadOwns(marker: string | null | undefined, pathname: string): boolean {
-  return marker != null && marker === decodeOnce(pathname);
+  const bare = (p: string) => p.replace(/\/+$/, "") || "/";
+  return marker != null && bare(marker) === bare(decodeOnce(pathname));
 }
 
 const SERVER_HEAD = 'meta[name="exo:head-path"]';

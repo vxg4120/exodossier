@@ -77,6 +77,9 @@ describe("serverHeadOwns", () => {
     expect(serverHeadOwns("/target/TOI-700 d", "/target/TOI-700%20d")).toBe(true);
     expect(serverHeadOwns("/target/TOI-700 d", "/target/TOI-700 d")).toBe(true);
     expect(serverHeadOwns("/target/100%", "/target/100%")).toBe(true);
+    // the server marks the path without the trailing slash the address bar may keep
+    expect(serverHeadOwns("/target/700.01", "/target/700.01/")).toBe(true);
+    expect(serverHeadOwns("/target/700.01/", "/target/700.01")).toBe(true);
   });
   it("owns nothing else, and nothing without a marker", () => {
     expect(serverHeadOwns("/target/TOI-700 d", "/target/TOI-700 e")).toBe(false);
