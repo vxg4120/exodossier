@@ -221,6 +221,21 @@ def test_entity_text_is_escaped_in_attributes_text_and_json_ld():
     assert html.unescape(re.search(r"<title>(.*?)</title>", out).group(1)).startswith(evil)
 
 
+def test_a_backslash_in_entity_text_is_written_as_text_not_read_as_a_regex_escape():
+    # the head is spliced in with re.sub; a replacement string would read "\x" as a bad
+    # escape (a 500) and "\g<0>" as the matched tag
+    name = r"Kepler\x b \g<0> \1"
+    head = compose(_facts(name=name, preferred_id="42", disc_facility=r"Obs \g<0>", claims=[],
+                          conflict_attributes=[]), ORIGIN)
+    out, status = render_head(SHELL, "/target/42", head=head)
+    assert status == 200
+    assert html.unescape(re.search(r"<title>(.*?)</title>", out).group(1)).startswith(name)
+    assert _attr(out, 'property="og:title"', "content").startswith(name)
+    assert _attr(out, 'name="description"', "content") == head["description"]
+    assert r"Obs \g<0>" in head["description"]
+    assert _jsonld(out)["about"]["name"] == name
+
+
 def test_an_id_that_resolves_to_nothing_is_a_404_with_noindex():
     out, status = render_head(SHELL, "/target/nope", missing=True)
     assert status == 404

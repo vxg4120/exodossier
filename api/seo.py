@@ -91,7 +91,10 @@ def _set_attr(shell: str, kind: str, attr: str, key: str, target: str, value: st
 
     def rewrite(m: re.Match[str]) -> str:
         tag = m.group(0)
-        return re.sub(rf"\b{target}=\"[^\"]*\"", f'{target}="{esc}"', tag, count=1, flags=re.S)
+        # a function replacement: entity text (a planet or facility name from the database) may
+        # hold a backslash, which a replacement string would read as an escape or group reference
+        return re.sub(rf"\b{target}=\"[^\"]*\"", lambda _m: f'{target}="{esc}"', tag, count=1,
+                      flags=re.S)
 
     return _tag(kind, attr, key).sub(rewrite, shell, count=1)
 
@@ -148,7 +151,8 @@ def render_head(
         cpath = entry["canonical_path"].rstrip("/")
         canonical = f"{origin}{cpath}" if cpath else f"{origin}/"
 
-    out = _TITLE.sub(f"<title>{html.escape(entry['title'])}</title>", shell, count=1)
+    title_tag = f"<title>{html.escape(entry['title'])}</title>"
+    out = _TITLE.sub(lambda _m: title_tag, shell, count=1)
     out = _set_attr(out, "meta", "name", "description", "content", entry["description"])
     out = _set_attr(out, "meta", "property", "og:title", "content", entry["title"])
     out = _set_attr(out, "meta", "property", "og:description", "content", entry["description"])
