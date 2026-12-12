@@ -9,8 +9,10 @@ preferred address (the canonical its page head declares). Thin pages stay out.
 The protocol caps a sitemap at 50,000 URLs; past ``CHUNK`` URLs, /sitemap.xml becomes a sitemap
 index over /sitemap-1.xml, /sitemap-2.xml, ... The URL list is a handful of full-graph scans that
 change only with the nightly rebuild, so it is memoised (``api.cache``) for ``SITEMAP_TTL_S``,
-computed on the first request rather than at start-up. When the database cannot be asked, the
-static sections are served alone and nothing is memoised.
+computed at start-up (api/main.py's lifespan) and again in the background once a rebuild is
+noticed (api/graph_stamp.py). Its connection gives up on the rebuild's lock rather than waiting,
+keeping the previous list in service. When the database cannot be asked and nothing is memoised
+yet, the static sections are served alone, marked not to be cached, and nothing is memoised.
 
 These routes sit outside /api and are registered before the SPA mount, so they win the match.
 """
@@ -18,15 +20,15 @@ These routes sit outside /api and are registered before the SPA mount, so they w
 from __future__ import annotations
 
 import logging
-from contextlib import contextmanager
 from xml.sax.saxutils import escape
 
 import psycopg
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 
+from api import graph_stamp
 from api.cache import RefreshingCache
-from api.deps import get_db
+from api.deps import bounded_db
 from api.entity_head import target_path
 from api.queries import sitemap_targets
 from api.seo import load_routes, site_origin
@@ -38,6 +40,8 @@ router = APIRouter(tags=["crawlers"])
 CHUNK = 45_000
 SITEMAP_TTL_S = 6 * 3600.0
 _HEADERS = {"cache-control": "public, max-age=3600"}
+# the sections-only list served while the database is down must not outlive the outage
+_DEGRADED_HEADERS = {"cache-control": "no-store"}
 _NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
 
 
@@ -89,26 +93,33 @@ def render_robots(origin: str) -> str:
 
 
 def _refresh() -> list[str]:
-    with contextmanager(get_db)() as conn:
+    # full-graph scans: minutes are allowed, a lock held by the rebuild is not waited on
+    with bounded_db(connect_timeout_s=5, lock_timeout_ms=5000,
+                    statement_timeout_ms=300_000) as conn:
         return all_paths(sitemap_targets(conn))
 
 
 sitemap_cache: RefreshingCache[list[str]] = RefreshingCache("sitemap", SITEMAP_TTL_S, _refresh)
+graph_stamp.graph.on_change(sitemap_cache.expire)
 
 
-def _paths() -> list[str]:
-    # No request-scoped connection: a warm cache needs none, and a database that is down must
-    # not turn the sitemap into a 500.
+def _paths() -> tuple[list[str], bool]:
+    """The paths to list, and whether they are the full list (False: the sections alone).
+
+    No request-scoped connection: a warm cache needs none, and a database that is down must not
+    turn the sitemap into a 500."""
+    graph_stamp.graph.check()
     try:
-        return sitemap_cache.get(_refresh)
+        return sitemap_cache.get(_refresh), True
     except psycopg.Error:
         log.warning("sitemap: database unavailable; serving the static sections alone",
                     exc_info=True)
-        return static_paths()
+        return static_paths(), False
 
 
-def _xml(body: str) -> Response:
-    return Response(body, media_type="application/xml", headers=_HEADERS)
+def _xml(body: str, full: bool = True) -> Response:
+    return Response(body, media_type="application/xml",
+                    headers=_HEADERS if full else _DEGRADED_HEADERS)
 
 
 @router.get("/robots.txt", include_in_schema=False)
@@ -118,16 +129,18 @@ def robots_txt():
 
 @router.get("/sitemap.xml", include_in_schema=False)
 def sitemap_xml():
-    parts = chunks(_paths())
+    paths, full = _paths()
+    parts = chunks(paths)
     origin = site_origin()
     if len(parts) == 1:
-        return _xml(render_urlset(origin, parts[0]))
-    return _xml(render_index(origin, len(parts)))
+        return _xml(render_urlset(origin, parts[0]), full)
+    return _xml(render_index(origin, len(parts)), full)
 
 
 @router.get("/sitemap-{n:int}.xml", include_in_schema=False)
 def sitemap_chunk(n: int):
-    parts = chunks(_paths())
+    paths, _full = _paths()
+    parts = chunks(paths)
     if len(parts) == 1 or not 1 <= n <= len(parts):
         raise HTTPException(status_code=404, detail="no such sitemap")
     return _xml(render_urlset(site_origin(), parts[n - 1]))

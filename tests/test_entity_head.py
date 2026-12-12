@@ -8,6 +8,7 @@ database. The db-marked tests plant a graph (clean_graph: truncated + rolled bac
 facts and the preferred address back through ``api.queries``.
 """
 
+import contextlib
 import html
 import json
 import pathlib
@@ -20,9 +21,9 @@ import psycopg  # noqa: E402
 import pytest  # noqa: E402
 from psycopg.rows import dict_row  # noqa: E402
 
-from api import entity_head, queries  # noqa: E402
+from api import entity_head, graph_stamp, queries  # noqa: E402
 from api.entity_head import compose, description_for, fmt, title_for  # noqa: E402
-from api.queries import preferred_target_id  # noqa: E402
+from api.queries import ascii_int, preferred_target_id  # noqa: E402
 from api.seo import load_routes, render_head  # noqa: E402
 
 pytestmark = pytest.mark.filterwarnings(r"ignore:Using `httpx`")
@@ -156,21 +157,42 @@ def test_the_description_is_cut_at_a_sentence():
     assert "XXXX" not in d and d.endswith(".")
 
 
+def _d(id_type, value, owner):
+    return {"id_type": id_type, "id_value": value, "owner_eid": owner}
+
+
 @pytest.mark.parametrize(
-    ("eid", "name", "owner", "expected"),
+    ("eid", "name", "owner", "designations", "expected"),
     [
-        (7, "TOI-700 d", 7, "TOI-700 d"),  # the name comes back to this planet
-        (7, "Kepler-9 b", 3, "7"),  # the name resolves to another planet first
-        (7, "Kepler-9 b", None, "7"),
-        (7, "12345", 7, "7"),  # would resolve as a candidate_id
-        (7, "a/b", 7, "7"),  # cannot be one path segment
-        (7, " padded", 7, "7"),  # the resolver strips
-        (7, "star 12", 7, "7"),  # the build's placeholder, not a name
-        (7, None, None, "7"),
+        (7, "TOI-700 d", 7, [_d("toi", "700.01", 7)], "TOI-700 d"),  # the name comes back here
+        (7, "Kepler-9 b", 3, [], None),  # the name resolves to another planet first
+        (7, "Kepler-9 b", None, [], None),
+        (7, "12345", 7, [], None),  # would resolve as a candidate_id
+        (7, "a/b", 7, [], None),  # cannot be one path segment
+        (7, " padded", 7, [], None),  # the resolver strips
+        (7, "star 12", 7, [], None),  # the build's placeholder, not a name
+        (7, None, None, [], None),
+        # the name is taken: the planet's own designation, TOI before KOI before CTOI
+        (7, "Kepler-9 b", 3, [_d("ctoi", "1.01", 7), _d("koi", "K00377.01", 7)], "K00377.01"),
+        (7, "Kepler-9 b", 3, [_d("koi", "K00377.01", 7), _d("toi", "9.02", 7),
+                              _d("toi", "9.01", 7)], "9.01"),
+        # a designation another planet answers to first is no address for this one
+        (7, "Kepler-9 b", 3, [_d("toi", "9.01", 3), _d("koi", "K00377.01", 7)], "K00377.01"),
+        (7, "Kepler-9 b", 3, [_d("toi", "9.01", 3)], None),
+        (7, "Kepler-9 b", 3, [_d("tic", "123", 7)], None),  # a star's id is not the planet's
     ],
 )
-def test_preferred_target_id(eid, name, owner, expected):
-    assert preferred_target_id(eid, name, owner) == expected
+def test_preferred_target_id_never_falls_back_to_the_renumbered_numeric_id(
+    eid, name, owner, designations, expected
+):
+    assert preferred_target_id(eid, name, owner, designations) == expected
+
+
+def test_a_planet_with_no_stable_address_canonicalises_to_the_address_asked_for():
+    head = compose(_facts(preferred_id=None), ORIGIN, "Kepler-9 b")
+    assert head["canonical_path"] == "/target/Kepler-9%20b"
+    assert head["jsonld"]["url"] == f"{ORIGIN}/target/Kepler-9%20b"
+    assert compose(_facts(preferred_id=None), ORIGIN, " 42 ")["canonical_path"] == "/target/42"
 
 
 def test_compose_canonicalises_to_the_preferred_address_and_builds_json_ld():
@@ -270,21 +292,33 @@ def test_the_head_cache_expires_and_stays_bounded(monkeypatch):
 @pytest.fixture
 def _cold_head_cache():
     entity_head.head_cache.clear()
+    graph_stamp.graph.reset()
     yield
     entity_head.head_cache.clear()
+    graph_stamp.graph.reset()
+
+
+@pytest.fixture
+def fake_db(monkeypatch):
+    """bounded_db replaced by a connection that is never queried, and the graph stamp by a value
+    the test sets; ``fake_db.opened`` counts connections."""
+    import api.deps
+
+    @contextlib.contextmanager
+    def bounded():
+        fake_db.opened += 1
+        yield object()
+
+    fake_db.opened = 0
+    fake_db.stamp = "build-1"
+    monkeypatch.setattr(api.deps, "bounded_db", bounded)
+    monkeypatch.setattr(queries, "graph_stamp", lambda conn: fake_db.stamp)
+    return fake_db
 
 
 @pytest.mark.usefixtures("_cold_head_cache")
-def test_lookup_reads_once_per_identifier_and_remembers_a_miss(monkeypatch):
-    import api.deps
-
+def test_lookup_reads_once_per_identifier_and_remembers_a_miss(monkeypatch, fake_db):
     calls = []
-
-    class _Conn:
-        def close(self):
-            pass
-
-    monkeypatch.setattr(api.deps, "get_conn", lambda: _Conn())
 
     def facts(conn, ident):
         calls.append(ident)
@@ -293,22 +327,78 @@ def test_lookup_reads_once_per_identifier_and_remembers_a_miss(monkeypatch):
     monkeypatch.setattr(queries, "target_head_facts", facts)
     head = entity_head.lookup("TOI-700 d", ORIGIN)
     assert head["canonical_path"] == "/target/TOI-700%20d"
-    assert entity_head.lookup(" toi-700 D", ORIGIN) is head  # same key: case and spaces
+    assert entity_head.lookup(" toi-700 D", ORIGIN) == head  # same key: case and spaces
     assert entity_head.lookup("nope", ORIGIN) is entity_head.MISSING
     assert entity_head.lookup("nope", ORIGIN) is entity_head.MISSING
     assert calls == ["TOI-700 d", "nope"]
 
 
 @pytest.mark.usefixtures("_cold_head_cache")
+def test_a_miss_is_remembered_for_less_long_than_a_head(monkeypatch, fake_db):
+    clock = [0.0]
+    monkeypatch.setattr(entity_head.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(graph_stamp.time, "monotonic", lambda: clock[0])
+    calls = []
+
+    def facts(conn, ident):
+        calls.append(ident)
+        return _facts() if ident == "TOI-700 d" else None
+
+    monkeypatch.setattr(queries, "target_head_facts", facts)
+    entity_head.lookup("TOI-700 d", ORIGIN)
+    entity_head.lookup("9999.01", ORIGIN)
+    clock[0] = entity_head.MISSING_TTL_S + 1
+    entity_head.lookup("TOI-700 d", ORIGIN)
+    entity_head.lookup("9999.01", ORIGIN)
+    assert calls == ["TOI-700 d", "9999.01", "9999.01"]
+
+
+@pytest.mark.usefixtures("_cold_head_cache")
+def test_a_graph_rebuild_drops_every_cached_head(monkeypatch, fake_db):
+    # after a rebuild the numeric id 42 is another planet: its old head must not outlive it
+    clock = [0.0]
+    monkeypatch.setattr(graph_stamp.time, "monotonic", lambda: clock[0])
+    planets = {"42": _facts()}
+    monkeypatch.setattr(queries, "target_head_facts", lambda conn, ident: planets[ident])
+    assert entity_head.lookup("42", ORIGIN)["canonical_path"] == "/target/TOI-700%20d"
+
+    planets["42"] = _facts(name="Kepler-9 b", preferred_id="Kepler-9 b")
+    fake_db.stamp = "build-2"
+    clock[0] = graph_stamp.CHECK_S - 1  # not yet checked again: the cached head stands
+    assert entity_head.lookup("42", ORIGIN)["canonical_path"] == "/target/TOI-700%20d"
+    clock[0] = graph_stamp.CHECK_S + 1
+    assert entity_head.lookup("42", ORIGIN)["canonical_path"] == "/target/Kepler-9%20b"
+
+
+@pytest.mark.usefixtures("_cold_head_cache")
 def test_lookup_without_a_database_serves_the_generic_head_and_caches_nothing(monkeypatch):
     import api.deps
 
-    def down():
+    def down(**kwargs):
         raise psycopg.OperationalError("connection refused")
 
     monkeypatch.setattr(api.deps, "get_conn", down)
     assert entity_head.lookup("TOI-700 d", ORIGIN) is None
     assert entity_head.head_cache.get("toi-700 d") is None
+
+
+@pytest.mark.usefixtures("_cold_head_cache")
+def test_lookup_gives_up_on_a_locked_graph_and_keeps_what_it_had(monkeypatch, fake_db):
+    # the rebuild's TRUNCATE holds its lock until commit; bounded_db's lock_timeout turns the
+    # wait into an error, and a head cached before it is still served
+    clock = [0.0]
+    monkeypatch.setattr(graph_stamp.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(queries, "target_head_facts", lambda conn, ident: _facts())
+    head = entity_head.lookup("TOI-700 d", ORIGIN)
+
+    def locked(conn):
+        raise psycopg.errors.LockNotAvailable("canceling statement due to lock timeout")
+
+    monkeypatch.setattr(queries, "graph_stamp", locked)
+    monkeypatch.setattr(queries, "target_head_facts", locked)
+    clock[0] = graph_stamp.CHECK_S + 1
+    assert entity_head.lookup("TOI-700 d", ORIGIN) == head
+    assert entity_head.lookup("TOI-700 e", ORIGIN) is None  # nothing cached: the generic head
 
 
 # ---- served: the built shell, the lookup replaced ---------------------------------------------
@@ -412,11 +502,15 @@ def _plant(cur) -> dict[str, int]:
     hot_b = _candidate(cur, hot, "TOI 9001.01", "CANDIDATE")
     _assert(cur, run, "star_id", hot, "teff_k", "5000", "pscomppars")
     _assert(cur, run, "star_id", hot, "teff_k", "6000", "exofop_toi")
-    # Kepler-9 twice with no TIC to anchor either: two planets named "Kepler-9 b", and the name
-    # resolves to the first, so the second canonicalises to its numeric id
+    # Kepler-9 three times with no TIC to anchor any: three planets named "Kepler-9 b", and the
+    # name resolves to the first. The second has a KOI of its own to be addressed by; the third
+    # has nothing that survives a rebuild (its numeric id does not)
     k1 = _candidate(cur, _star(cur, "Kepler-9"), "Kepler-9 b", "CONFIRMED")
     k2 = _candidate(cur, _star(cur, "Kepler-9"), "Kepler-9 b", "CONFIRMED")
-    return {"d": d, "e": e, "thin": thin, "bare": bare, "hot_b": hot_b, "k1": k1, "k2": k2}
+    _ident(cur, "candidate_id", k2, "koi", "K00377.01")
+    k3 = _candidate(cur, _star(cur, "Kepler-9"), "Kepler-9 b", "CONFIRMED")
+    return {"d": d, "e": e, "thin": thin, "bare": bare, "hot_b": hot_b, "k1": k1, "k2": k2,
+            "k3": k3}
 
 
 @pytest.mark.db
@@ -451,16 +545,56 @@ def test_the_head_agrees_with_the_dossier_on_conflicts(graph):
 
 
 @pytest.mark.db
-def test_a_name_another_planet_answers_to_canonicalises_to_the_numeric_id(graph):
+def test_a_name_another_planet_answers_to_falls_back_to_a_designation_never_the_numeric_id(graph):
     with graph.cursor() as cur:
         ids = _plant(cur)
     first = queries.target_head_facts(graph, str(ids["k1"]))
     second = queries.target_head_facts(graph, str(ids["k2"]))
+    third = queries.target_head_facts(graph, str(ids["k3"]))
     assert first["preferred_id"] == "Kepler-9 b"
-    assert second["preferred_id"] == str(ids["k2"])
-    # and each canonical resolves back to its own planet
+    assert second["preferred_id"] == "K00377.01"
+    assert third["preferred_id"] is None
+    # each canonical resolves back to its own planet; the third canonicalises to itself
     assert queries.target_head_facts(graph, first["preferred_id"])["eid"] == ids["k1"]
     assert queries.target_head_facts(graph, second["preferred_id"])["eid"] == ids["k2"]
+    assert compose(third, ORIGIN, str(ids["k3"]))["canonical_path"] == f"/target/{ids['k3']}"
+
+
+@pytest.mark.db
+def test_canonicals_survive_a_rebuild_that_renumbers_every_planet(graph):
+    def addresses() -> list[tuple]:
+        """(planet name, host, its designations, the address its pages canonicalise to), for
+        every planet; twins share the first three, so this is a sorted list, not a mapping"""
+        out = []
+        with graph.cursor() as cur:
+            cur.execute("SELECT candidate_id FROM candidate")
+            eids = [r["candidate_id"] for r in cur.fetchall()]
+        for eid in eids:
+            facts = queries.target_head_facts(graph, str(eid))
+            if facts["eid"] != eid:
+                continue  # a pooled twin: its representative speaks for it
+            own = tuple(sorted(i["id_value"] for i in facts["identifiers"]
+                               if i["owner"] == "candidate" and i["id_type"] != "name"))
+            out.append((facts["name"], facts["host"], own, facts["preferred_id"]))
+        return sorted(out, key=repr)
+
+    with graph.cursor() as cur:
+        _plant(cur)
+    before = addresses()
+    assert queries.graph_stamp(graph) is not None
+    stamp = queries.graph_stamp(graph)
+    # the nightly rebuild: everything truncated and renumbered, and tonight one more planet
+    # comes first, so every candidate_id now names a different planet than it did
+    with graph.cursor() as cur:
+        cur.execute("TRUNCATE merge_log, source_assertion, entity_identifier, candidate, star "
+                    "RESTART IDENTITY CASCADE")
+        _candidate(cur, _star(cur, "New-1"), "New-1 b", "CANDIDATE")
+        _plant(cur)
+    after = addresses()
+    after.remove(("New-1 b", "New-1", (), "New-1 b"))
+    assert after == before
+    assert all(a[-1] is None or ascii_int(a[-1]) is None for a in after)
+    assert queries.graph_stamp(graph) != stamp
 
 
 @pytest.mark.db
@@ -473,7 +607,8 @@ def test_sitemap_targets_keep_substantive_pages_only(graph):
     assert rows[ids["e"]]["reason"] == "confirmed"
     assert rows[ids["hot_b"]]["reason"] == "conflict"  # through its host's Teff
     assert rows[ids["k1"]]["preferred_id"] == "Kepler-9 b"
-    assert rows[ids["k2"]]["preferred_id"] == str(ids["k2"])
+    assert rows[ids["k2"]]["preferred_id"] == "K00377.01"
+    assert ids["k3"] not in rows  # no address that survives a rebuild
     assert ids["thin"] not in rows and ids["bare"] not in rows
     # every listed address is the canonical its page declares
     for eid, row in rows.items():

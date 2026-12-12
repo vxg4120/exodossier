@@ -939,12 +939,14 @@ def target_conflicts(db: psycopg.Connection, ident: str | int) -> dict[str, Any]
 # public addresses — one preferred /target/{id} per planet, the page heads and the sitemap
 # ---------------------------------------------------------------------------------------------
 # Every identifier of a planet resolves to the same dossier (TOI, KOI, TIC, planet name, the
-# numeric id), so each page needs ONE canonical address. The graph's canonical_name is already
-# the preferred designation (identity.normalize.canonical_candidate_name: published planet name >
-# TOI > KOI > CTOI); it is used as the address only when _resolve_candidate_id brings it back to
-# the same planet, else the planet's stable numeric id is. A name the resolver would send
-# elsewhere (a same-name planet under an unanchored twin host, an identifier another candidate
-# also carries) therefore never becomes a canonical that shows a different page.
+# numeric id), so each page needs ONE canonical address, and it must name the same planet after
+# the nightly rebuild. The numeric candidate_id cannot be one: identity/build.py renumbers
+# candidates (TRUNCATE ... RESTART IDENTITY). The graph's canonical_name is the preferred
+# designation (identity.normalize.canonical_candidate_name: published planet name > TOI > KOI >
+# CTOI) and is the address when _resolve_candidate_id brings it back to the same planet; failing
+# that, the planet's own TOI, KOI or CTOI designation is, under the same condition. A planet with
+# none of these (a second, unanchored "Kepler-9 b" with no designation of its own) has no stable
+# address: its pages canonicalise to themselves and it stays out of the sitemap.
 
 # The name lookup _resolve_candidate_id performs for a token, as a correlated expression over a
 # name column: the lowest candidate whose canonical name or candidate-level identifier matches.
@@ -959,21 +961,55 @@ _NAME_OWNER_SQL = """
 
 _FALLBACK_NAME = re.compile(r"^star \d+$")
 
+# candidate-level designations that survive a rebuild, most preferred first
+STABLE_ID_TYPES = ("toi", "koi", "ctoi")
 
-def preferred_target_id(eid: int, name: str | None, name_owner_eid: int | None) -> str:
-    """The one path token a planet's pages canonicalise to: its canonical name when that name
-    resolves back to this planet (``name_owner_eid == eid``) and survives a path segment, else
-    the planet's stable numeric id. Pure; the owner comes from the queries below."""
-    if (
-        name
-        and name == name.strip()
-        and name_owner_eid == eid
-        and ascii_int(name) is None  # a numeric name would resolve as a candidate_id
-        and "/" not in name  # a path segment cannot carry one
-        and not _FALLBACK_NAME.match(name)  # "star 123" is the build's placeholder, not a name
-    ):
+
+def _path_token(token: str | None) -> bool:
+    """A token the resolver reads back as itself from one path segment."""
+    return bool(
+        token
+        and token == token.strip()
+        and ascii_int(token) is None  # a numeric token would resolve as a candidate_id
+        and "/" not in token  # a path segment cannot carry one
+    )
+
+
+def preferred_target_id(
+    eid: int,
+    name: str | None,
+    name_owner_eid: int | None,
+    designations: list[dict[str, Any]] | tuple = (),
+) -> str | None:
+    """The one path token a planet's pages canonicalise to, or None when it has no stable one.
+
+    Its canonical name when that name resolves back to this planet (``name_owner_eid == eid``),
+    else the first of its TOI, KOI and CTOI designations (``{"id_type", "id_value",
+    "owner_eid"}``, the owner found the same way) that does. Never the numeric id, which the
+    rebuild reassigns. Pure; the owners come from the queries below."""
+    if _path_token(name) and name_owner_eid == eid and not _FALLBACK_NAME.match(name or ""):
         return name
-    return str(eid)
+    rank = {t: i for i, t in enumerate(STABLE_ID_TYPES)}
+    for d in sorted(
+        (d for d in designations if d["id_type"] in rank),
+        key=lambda d: (rank[d["id_type"]], d["id_value"]),
+    ):
+        if _path_token(d["id_value"]) and d["owner_eid"] == eid:
+            return d["id_value"]
+    return None
+
+
+def graph_stamp(db: psycopg.Connection) -> str | None:
+    """What changes when the graph is rebuilt: the first candidate's insert time and the highest
+    candidate_id (both read off the primary key). None for an empty graph."""
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT (SELECT created_at FROM candidate ORDER BY candidate_id LIMIT 1) AS t, "
+            "(SELECT max(candidate_id) FROM candidate) AS n"
+        )
+        row = cur.fetchone()
+    t, n = (row["t"], row["n"]) if isinstance(row, dict) else row
+    return None if t is None else f"{t.isoformat()}#{n}"
 
 
 def target_head_facts(db: psycopg.Connection, ident: str) -> dict[str, Any] | None:
@@ -982,9 +1018,10 @@ def target_head_facts(db: psycopg.Connection, ident: str) -> dict[str, Any] | No
     After the resolver's indexed lookups, one statement gathers the planet's representative row
     and host, every claim on the planet and its host (the conflict flags come from the same
     ``_attribute_conflict`` the dossier uses, so the head and the page agree), the crosswalk,
-    the discovery facility and the owner of its canonical name. Every lookup inside it goes
-    through an index (candidate_id, star_id, pl_name) except the name-owner lookup, which
-    matches case-insensitively exactly as the resolver does."""
+    the discovery facility, and the owner of its canonical name and of each of its TOI, KOI and
+    CTOI designations (for ``preferred_target_id``). Every lookup inside it goes through an
+    index (candidate_id, star_id, pl_name) except the owner lookups, which match
+    case-insensitively exactly as the resolver does."""
     cid = _resolve_candidate_id(db, ident)
     if cid is None:
         return None
@@ -1032,7 +1069,16 @@ def target_head_facts(db: psycopg.Connection, ident: str) -> dict[str, Any] | No
                     ORDER BY p.ingest_run_id DESC LIMIT 1) AS disc_facility,
                    (SELECT oi.eid FROM candidate_identity oi
                     WHERE oi.candidate_id = {_NAME_OWNER_SQL.format(col='rep.canonical_name')}
-                   ) AS name_owner_eid
+                   ) AS name_owner_eid,
+                   (SELECT coalesce(json_agg(json_build_object(
+                               'id_type', ei.id_type, 'id_value', ei.id_value,
+                               'owner_eid', (SELECT oi.eid FROM candidate_identity oi
+                                             WHERE oi.candidate_id =
+                                             {_NAME_OWNER_SQL.format(col='ei.id_value')}))
+                           ORDER BY ei.id_type, ei.id_value), '[]'::json)
+                    FROM entity_identifier ei
+                    WHERE ei.candidate_id IN (SELECT candidate_id FROM cids)
+                      AND ei.id_type IN ('toi', 'koi', 'ctoi')) AS designations
             FROM grp
             JOIN candidate rep ON rep.candidate_id = grp.eid
             JOIN star s ON s.star_id = rep.star_id
@@ -1052,7 +1098,8 @@ def target_head_facts(db: psycopg.Connection, ident: str) -> dict[str, Any] | No
     ]
     return {
         "eid": row["eid"],
-        "preferred_id": preferred_target_id(row["eid"], row["name"], row["name_owner_eid"]),
+        "preferred_id": preferred_target_id(row["eid"], row["name"], row["name_owner_eid"],
+                                            row["designations"]),
         "name": row["name"],
         "disposition": row["disposition"],
         "period_days": _f(row["period_days"]),
@@ -1075,7 +1122,8 @@ _DESIGNATION = re.compile(r"^(?:TOI|KOI|CTOI) |^star \d+$")
 
 def sitemap_targets(db: psycopg.Connection) -> list[dict[str, Any]]:
     """The planets whose pages carry something worth indexing, one row per planet:
-    ``{"eid", "preferred_id", "name", "reason"}``, ordered by eid.
+    ``{"eid", "preferred_id", "name", "reason"}``, ordered by eid. A planet with no stable
+    address (``preferred_target_id`` is None) is left out: its only address is renumbered.
 
     Kept: named confirmed planets (CONFIRMED or KNOWN_PLANET), and every planet or host with at
     least one recorded conflict (any attribute with a threshold in ``ATTRIBUTES``, counted on the
@@ -1105,6 +1153,13 @@ def sitemap_targets(db: psycopg.Connection) -> list[dict[str, Any]]:
                 WHERE c.candidate_id = ANY(%(conflicted)s)
                    OR c.disposition IN ('CONFIRMED', 'KNOWN_PLANET')
             ),
+            designations AS (
+                SELECT ci.eid, ei.id_type, ei.id_value
+                FROM candidate_identity ci
+                JOIN entity_identifier ei ON ei.candidate_id = ci.candidate_id
+                WHERE ci.eid IN (SELECT eid FROM listed)
+                  AND ei.id_type IN ('toi', 'koi', 'ctoi')
+            ),
             hits AS (
                 SELECT lower(canonical_name) AS k, candidate_id FROM candidate
                 UNION ALL
@@ -1113,10 +1168,18 @@ def sitemap_targets(db: psycopg.Connection) -> list[dict[str, Any]]:
             ),
             owner AS (
                 SELECT k, min(candidate_id) AS candidate_id FROM hits
-                WHERE k IN (SELECT lower(name) FROM listed)
+                WHERE k IN (SELECT lower(name) FROM listed
+                            UNION SELECT lower(id_value) FROM designations)
                 GROUP BY k
             )
-            SELECT l.eid, l.name, l.disposition, oi.eid AS name_owner_eid
+            SELECT l.eid, l.name, l.disposition, oi.eid AS name_owner_eid,
+                   (SELECT coalesce(json_agg(json_build_object(
+                               'id_type', d.id_type, 'id_value', d.id_value,
+                               'owner_eid', di.eid)), '[]'::json)
+                    FROM designations d
+                    LEFT JOIN owner o2 ON o2.k = lower(d.id_value)
+                    LEFT JOIN candidate_identity di ON di.candidate_id = o2.candidate_id
+                    WHERE d.eid = l.eid) AS designations
             FROM listed l
             LEFT JOIN owner o ON o.k = lower(l.name)
             LEFT JOIN candidate_identity oi ON oi.candidate_id = o.candidate_id
@@ -1133,12 +1196,12 @@ def sitemap_targets(db: psycopg.Connection) -> list[dict[str, Any]]:
             reason = "confirmed"
         else:
             continue  # confirmed, but known only by a designation: a thin page
-        out.append({
-            "eid": r["eid"],
-            "preferred_id": preferred_target_id(r["eid"], r["name"], r["name_owner_eid"]),
-            "name": r["name"],
-            "reason": reason,
-        })
+        preferred = preferred_target_id(r["eid"], r["name"], r["name_owner_eid"],
+                                        r["designations"])
+        if preferred is None:
+            continue  # no address that survives the rebuild: nothing stable to list
+        out.append({"eid": r["eid"], "preferred_id": preferred, "name": r["name"],
+                    "reason": reason})
     return out
 
 

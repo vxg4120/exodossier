@@ -7,6 +7,7 @@ Pure: the renderers take plain values, and the served tests replace the one data
 tested against a planted graph in tests/test_entity_head.py.
 """
 
+import time
 import warnings
 import xml.etree.ElementTree as ET
 
@@ -97,6 +98,7 @@ def crawler(monkeypatch):
     sitemap.sitemap_cache.reset()
     monkeypatch.setattr(sitemap.sitemap_cache, "_refresh", fake_refresh)
     monkeypatch.setattr(sitemap, "_refresh", fake_refresh)
+    monkeypatch.setattr(sitemap.graph_stamp.graph, "check", lambda: None)
     test_client = TestClient(app)
     test_client.calls = calls
     test_client.refresh = fake_refresh
@@ -149,3 +151,22 @@ def test_served_sitemap_without_a_database_lists_the_sections_and_remembers_noth
     assert r.status_code == 200
     assert _locs(r.text) == [f"{ORIGIN}{p}" for p in sitemap.static_paths()]
     assert sitemap.sitemap_cache.value is None
+    # the outage's partial list must not be kept by a crawler or a proxy
+    assert r.headers["cache-control"] == "no-store"
+
+
+def test_a_graph_rebuild_refreshes_the_sitemap_in_the_background(crawler):
+    assert len(_locs(crawler.get("/sitemap.xml").text)) == len(sitemap.static_paths()) + 2
+    crawler.refresh.targets = [{"preferred_id": "TOI-700 d"}]
+    stamp = sitemap.graph_stamp.GraphStamp()
+    stamp.on_change(sitemap.sitemap_cache.expire)
+    stamp.observe("build-1")
+    stamp.observe("build-2")
+    # the previous list is served while one background refresh runs
+    r = crawler.get("/sitemap.xml")
+    assert len(_locs(r.text)) == len(sitemap.static_paths()) + 2
+    for _ in range(200):
+        if not sitemap.sitemap_cache.refreshing and len(crawler.calls) == 2:
+            break
+        time.sleep(0.01)
+    assert len(_locs(crawler.get("/sitemap.xml").text)) == len(sitemap.static_paths()) + 1

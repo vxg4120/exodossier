@@ -5,10 +5,11 @@ each identifier variant (TOI, KOI, TIC, planet name, numeric id) canonicalised t
 crawler saw thousands of near-identical pages competing with each other. ``compose`` turns the
 facts ``api.queries.target_head_facts`` reads into a head that names the planet, says what each
 source claims about it and where they disagree, and canonicalises every variant to the planet's
-one preferred address (``api.queries.preferred_target_id``). ``lookup`` caches the result per
-identifier. api/seo.py writes it into the shell; nothing here formats HTML.
+one preferred address (``api.queries.preferred_target_id``), one that still names the same
+planet after the nightly rebuild. ``lookup`` caches the facts per identifier. api/seo.py writes
+the head into the shell; nothing here formats HTML.
 
-``compose`` is pure; ``lookup`` opens its own connection on a cache miss.
+``compose`` is pure; ``lookup`` opens its own bounded connection on a cache miss.
 """
 
 from __future__ import annotations
@@ -17,9 +18,10 @@ import logging
 import threading
 import time
 from collections import OrderedDict
-from contextlib import contextmanager
 from typing import Any
 from urllib.parse import quote
+
+from api import graph_stamp
 
 log = logging.getLogger("api.entity_head")
 
@@ -239,9 +241,15 @@ def jsonld_for(facts: dict[str, Any], canonical: str, origin: str, title: str,
     }
 
 
-def compose(facts: dict[str, Any], origin: str) -> dict[str, Any]:
-    """The head for one planet: ``{"title", "description", "canonical_path", "jsonld"}``."""
-    path = target_path(facts["preferred_id"])
+def compose(facts: dict[str, Any], origin: str, ident: str | None = None) -> dict[str, Any]:
+    """The head for one planet: ``{"title", "description", "canonical_path", "jsonld"}``.
+
+    The canonical is the planet's preferred address; a planet with none that survives the
+    rebuild (``preferred_id`` None) canonicalises to the address it was asked for, ``ident``."""
+    preferred = facts["preferred_id"]
+    if preferred is None:
+        preferred = ident.strip() if ident is not None else str(facts["eid"])
+    path = target_path(preferred)
     title = title_for(facts)
     description = description_for(facts)
     return {
@@ -255,15 +263,20 @@ def compose(facts: dict[str, Any], origin: str) -> dict[str, Any]:
 # ---- the per-identifier cache ----------------------------------------------------------------
 # A head changes only with the nightly rebuild, and crawlers ask for the same pages again and
 # again. Bounded LRU with a TTL, so an unknown id a scraper invents cannot grow it without limit;
-# "nothing resolves" is cached too, so a burst of 404s costs one lookup each.
+# "nothing resolves" is cached too, for less long (a TOI new in tonight's rebuild should not 404
+# for an hour), so a burst of 404s costs one lookup each. What is cached is the facts, not the
+# head: compose is cheap and needs the identifier the page was asked for. A graph rebuild
+# (api/graph_stamp.py) empties it, since a numeric id may then name another planet.
 
 MISSING: dict[str, Any] = {"missing": True}
+MISSING_TTL_S = 300.0
 
 
 class HeadCache:
     def __init__(self, ttl_s: float = 3600.0, max_entries: int = 4096):
         self.ttl_s = ttl_s
         self.max_entries = max_entries
+        # key -> (expiry on the monotonic clock, value)
         self._items: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
         self._lock = threading.Lock()
 
@@ -272,15 +285,16 @@ class HeadCache:
             hit = self._items.get(key)
             if hit is None:
                 return None
-            if time.monotonic() - hit[0] >= self.ttl_s:
+            if time.monotonic() >= hit[0]:
                 del self._items[key]
                 return None
             self._items.move_to_end(key)
             return hit[1]
 
-    def put(self, key: str, value: dict[str, Any]) -> None:
+    def put(self, key: str, value: dict[str, Any], ttl_s: float | None = None) -> None:
         with self._lock:
-            self._items[key] = (time.monotonic(), value)
+            self._items[key] = (time.monotonic() + (self.ttl_s if ttl_s is None else ttl_s),
+                                value)
             self._items.move_to_end(key)
             while len(self._items) > self.max_entries:
                 self._items.popitem(last=False)
@@ -291,6 +305,7 @@ class HeadCache:
 
 
 head_cache = HeadCache()
+graph_stamp.graph.on_change(head_cache.clear)
 
 
 def _key(ident: str) -> str:
@@ -298,23 +313,41 @@ def _key(ident: str) -> str:
     return ident.strip().lower()
 
 
+def _head(facts: dict[str, Any], ident: str, origin: str) -> dict[str, Any]:
+    return MISSING if facts is MISSING else compose(facts, origin, ident)
+
+
 def lookup(ident: str, origin: str) -> dict[str, Any] | None:
     """The composed head for ``ident``, ``MISSING`` when nothing resolves, or None when the
-    database could not be asked (the caller then serves the route table's generic head)."""
+    database could not be asked in time (the caller then serves the route table's generic head).
+
+    The connection is bounded (api.deps.bounded_db): an unreachable host, the rebuild's lock or
+    a slow statement makes this give up within seconds instead of holding a worker thread."""
     key = _key(ident)
-    cached = head_cache.get(key)
-    if cached is not None:
-        return cached
-    from api.deps import get_db
+    check_stamp = graph_stamp.graph.claim()
+    if not check_stamp:
+        cached = head_cache.get(key)
+        if cached is not None:
+            return _head(cached, ident, origin)
+    from api.deps import bounded_db
+    from api.queries import graph_stamp as read_stamp
     from api.queries import target_head_facts
 
     try:
-        with contextmanager(get_db)() as conn:
-            facts = target_head_facts(conn, ident)
+        with bounded_db() as conn:
+            if check_stamp:
+                graph_stamp.graph.observe(read_stamp(conn))
+            facts = head_cache.get(key)
+            if facts is None:
+                facts = target_head_facts(conn, ident)
+                facts = MISSING if facts is None else facts
+                head_cache.put(key, facts, MISSING_TTL_S if facts is MISSING else None)
     except Exception:
-        # a page must never fail for want of its head: the generic one is still correct
-        log.exception("target head for %r failed; serving the generic head", ident)
-        return None
-    value = MISSING if facts is None else compose(facts, origin)
-    head_cache.put(key, value)
-    return value
+        # a page must never fail for want of its head: the generic one is still correct, and a
+        # head cached before the failure is still the best guess
+        log.warning("target head for %r failed; serving the cached or generic head", ident,
+                    exc_info=True)
+        facts = head_cache.get(key)
+        if facts is None:
+            return None
+    return _head(facts, ident, origin)
