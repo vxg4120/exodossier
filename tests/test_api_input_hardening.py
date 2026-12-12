@@ -11,13 +11,15 @@ from fastapi import HTTPException
 
 from api import queries
 from api.routers import twoskies
-from api.seo import render_head
+from api.seo import load_routes, render_head
 
-SHELL = """<!doctype html><html><head><title>x</title>
+ORIGIN = load_routes()["site"]["origin"]
+
+SHELL = f"""<!doctype html><html><head><title>x</title>
 <meta name="description" content="d" />
-<link rel="canonical" href="https://exo.vibcreates.com/" />
+<link rel="canonical" href="{ORIGIN}/" />
 <meta property="og:title" content="t" /><meta property="og:description" content="d" />
-<meta property="og:url" content="https://exo.vibcreates.com/" />
+<meta property="og:url" content="{ORIGIN}/" />
 <meta name="twitter:title" content="t" /><meta name="twitter:description" content="d" />
 </head><body></body></html>"""
 
@@ -76,7 +78,7 @@ def test_time_grid_is_capped_by_coarsening_the_step():
 def test_canonical_percent_encodes_a_param_with_a_space():
     out, status = render_head(SHELL, "/target/TOI-1836 b")  # the ASGI path is decoded
     assert status == 200
-    assert 'href="https://exo.vibcreates.com/target/TOI-1836%20b"' in out
+    assert f'href="{ORIGIN}/target/TOI-1836%20b"' in out
 
 
 def test_canonical_encodes_like_encode_uri_component():
@@ -84,5 +86,5 @@ def test_canonical_encodes_like_encode_uri_component():
     # encodes + and ,: the server-rendered head must agree character for character
     out, status = render_head(SHELL, "/target/Teegarden's Star b (c), d+e")
     assert status == 200
-    expected = "https://exo.vibcreates.com/target/Teegarden's%20Star%20b%20(c)%2C%20d%2Be"
+    expected = f"{ORIGIN}/target/Teegarden's%20Star%20b%20(c)%2C%20d%2Be"
     assert f'href="{html.escape(expected)}"' in out  # the apostrophe is attribute-escaped
