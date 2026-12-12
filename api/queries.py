@@ -936,6 +936,138 @@ def target_conflicts(db: psycopg.Connection, ident: str | int) -> dict[str, Any]
 
 
 # ---------------------------------------------------------------------------------------------
+# public addresses — one preferred /target/{id} per planet, and the page heads
+# ---------------------------------------------------------------------------------------------
+# Every identifier of a planet resolves to the same dossier (TOI, KOI, TIC, planet name, the
+# numeric id), so each page needs ONE canonical address. The graph's canonical_name is already
+# the preferred designation (identity.normalize.canonical_candidate_name: published planet name >
+# TOI > KOI > CTOI); it is used as the address only when _resolve_candidate_id brings it back to
+# the same planet, else the planet's stable numeric id is. A name the resolver would send
+# elsewhere (a same-name planet under an unanchored twin host, an identifier another candidate
+# also carries) therefore never becomes a canonical that shows a different page.
+
+# The name lookup _resolve_candidate_id performs for a token, as a correlated expression over a
+# name column: the lowest candidate whose canonical name or candidate-level identifier matches.
+_NAME_OWNER_SQL = """
+    (SELECT min(x.candidate_id) FROM (
+         SELECT c2.candidate_id FROM candidate c2
+         WHERE lower(c2.canonical_name) = lower({col})
+         UNION ALL
+         SELECT ei2.candidate_id FROM entity_identifier ei2
+         WHERE ei2.candidate_id IS NOT NULL AND lower(ei2.id_value) = lower({col})
+     ) x)"""
+
+_FALLBACK_NAME = re.compile(r"^star \d+$")
+
+
+def preferred_target_id(eid: int, name: str | None, name_owner_eid: int | None) -> str:
+    """The one path token a planet's pages canonicalise to: its canonical name when that name
+    resolves back to this planet (``name_owner_eid == eid``) and survives a path segment, else
+    the planet's stable numeric id. Pure; the owner comes from the queries below."""
+    if (
+        name
+        and name == name.strip()
+        and name_owner_eid == eid
+        and ascii_int(name) is None  # a numeric name would resolve as a candidate_id
+        and "/" not in name  # a path segment cannot carry one
+        and not _FALLBACK_NAME.match(name)  # "star 123" is the build's placeholder, not a name
+    ):
+        return name
+    return str(eid)
+
+
+def target_head_facts(db: psycopg.Connection, ident: str) -> dict[str, Any] | None:
+    """What a /target/{ident} page head says, or None when nothing resolves.
+
+    After the resolver's indexed lookups, one statement gathers the planet's representative row
+    and host, every claim on the planet and its host (the conflict flags come from the same
+    ``_attribute_conflict`` the dossier uses, so the head and the page agree), the crosswalk,
+    the discovery facility and the owner of its canonical name. Every lookup inside it goes
+    through an index (candidate_id, star_id, pl_name) except the name-owner lookup, which
+    matches case-insensitively exactly as the resolver does."""
+    cid = _resolve_candidate_id(db, ident)
+    if cid is None:
+        return None
+    with db.cursor() as cur:
+        cur.execute(
+            f"""
+            WITH {_identity_cte('candidate_id')},
+            grp AS (SELECT eid, host_id FROM candidate_identity WHERE candidate_id = %(cid)s),
+            cids AS (SELECT t.candidate_id FROM candidate_identity t JOIN grp USING (eid)),
+            sids AS (SELECT h.star_id FROM host_identity h JOIN grp USING (host_id)),
+            claims AS (
+                SELECT sa.attribute, sa.source, sa.value, dm.canonical_disposition
+                FROM source_assertion sa
+                LEFT JOIN disposition_mapping dm
+                  ON sa.attribute = 'disposition'
+                 AND dm.source = sa.source AND dm.source_value = sa.value
+                WHERE sa.candidate_id IN (SELECT candidate_id FROM cids)
+                UNION
+                SELECT sa.attribute, sa.source, sa.value, NULL
+                FROM source_assertion sa
+                WHERE sa.star_id IN (SELECT star_id FROM sids)
+            ),
+            ids AS (
+                SELECT id_type, id_value, 'candidate' AS owner FROM entity_identifier
+                WHERE candidate_id IN (SELECT candidate_id FROM cids)
+                UNION
+                SELECT id_type, id_value, 'star' FROM entity_identifier
+                WHERE star_id IN (SELECT star_id FROM sids)
+            )
+            SELECT rep.candidate_id AS eid, rep.canonical_name AS name, rep.disposition,
+                   rep.period_days, rep.planet_radius_re,
+                   s.canonical_name AS host, s.tic_id, s.teff_k,
+                   (SELECT coalesce(json_agg(json_build_object(
+                               'attribute', attribute, 'source', source, 'value', value,
+                               'canonical_disposition', canonical_disposition)
+                           ORDER BY attribute, source, value), '[]'::json)
+                    FROM claims) AS claims,
+                   (SELECT coalesce(json_agg(json_build_object(
+                               'id_type', id_type, 'id_value', id_value, 'owner', owner)
+                           ORDER BY owner, id_type, id_value), '[]'::json)
+                    FROM ids) AS identifiers,
+                   (SELECT p.disc_facility FROM raw_pscomppars p
+                    WHERE p.pl_name = rep.canonical_name AND p.disc_facility IS NOT NULL
+                      AND p.disc_facility <> ''
+                    ORDER BY p.ingest_run_id DESC LIMIT 1) AS disc_facility,
+                   (SELECT oi.eid FROM candidate_identity oi
+                    WHERE oi.candidate_id = {_NAME_OWNER_SQL.format(col='rep.canonical_name')}
+                   ) AS name_owner_eid
+            FROM grp
+            JOIN candidate rep ON rep.candidate_id = grp.eid
+            JOIN star s ON s.star_id = rep.star_id
+            """,
+            {"cid": cid, "ids": [cid]},
+        )
+        row = cur.fetchone()
+    if row is None:
+        return None
+    claims = row["claims"]
+    by_attr: dict[str, list[dict]] = {}
+    for c in claims:
+        by_attr.setdefault(c["attribute"], []).append(c)
+    conflicts = [
+        attr for attr, meta in ATTRIBUTES.items()
+        if attr in by_attr and _attribute_conflict(attr, meta, by_attr[attr])
+    ]
+    return {
+        "eid": row["eid"],
+        "preferred_id": preferred_target_id(row["eid"], row["name"], row["name_owner_eid"]),
+        "name": row["name"],
+        "disposition": row["disposition"],
+        "period_days": _f(row["period_days"]),
+        "planet_radius_re": _f(row["planet_radius_re"]),
+        "host": row["host"],
+        "tic_id": str(row["tic_id"]) if row["tic_id"] is not None else None,
+        "teff_k": _f(row["teff_k"]),
+        "disc_facility": row["disc_facility"],
+        "claims": claims,
+        "identifiers": row["identifiers"],
+        "conflict_attributes": conflicts,
+    }
+
+
+# ---------------------------------------------------------------------------------------------
 # attribution
 # ---------------------------------------------------------------------------------------------
 # Where the sibling satellite app lives. It moves to its own domain independently of this one, so

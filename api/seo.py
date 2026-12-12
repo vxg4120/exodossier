@@ -102,11 +102,39 @@ def _drop(shell: str, kind: str, attr: str, key: str) -> str:
     )
 
 
-def render_head(shell: str, path: str) -> tuple[str, int]:
-    """The shell with its head rewritten for ``path``, and the status to serve it with."""
-    origin = load_routes()["site"]["origin"].rstrip("/")
+def site_origin() -> str:
+    """Where the site is served: the table's ``site.origin``, the one source of truth for it
+    (scripts/set_origin.py moves it), without a trailing slash."""
+    return load_routes()["site"]["origin"].rstrip("/")
+
+
+def json_for_script(value: Any) -> str:
+    """JSON safe inside a <script> element: no "</script>", no "<!--", no stray entity."""
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+
+def render_head(
+    shell: str,
+    path: str,
+    head: dict[str, Any] | None = None,
+    missing: bool = False,
+) -> tuple[str, int]:
+    """The shell with its head rewritten for ``path``, and the status to serve it with.
+
+    ``head`` (api/entity_head.compose) replaces a matched route's generic title, description and
+    canonical with an entity's own and adds its JSON-LD, plus a marker naming the path it was
+    rendered for, so the client leaves a head the server knows more about in place
+    (web/src/seo.ts). ``missing`` says the route matched but its entity does not exist: a 404
+    with noindex, like an unmatched path."""
+    origin = site_origin()
     entry = match(path)
-    if entry is None:
+    if entry is not None and head is not None and not missing and not entry.get("noindex"):
+        entry = {**entry, "title": head["title"], "description": head["description"],
+                 "canonical_path": head["canonical_path"]}
+    else:
+        head = None
+    if entry is None or missing:
         entry = {**_catch_all(), "noindex": True}
         status = 404
         canonical = None
@@ -136,6 +164,15 @@ def render_head(shell: str, path: str) -> tuple[str, int]:
         out = _drop(out, "meta", "property", "og:url")
         out = out.replace(
             "</head>", '  <meta name="robots" content="noindex" data-route-meta="" />\n</head>', 1
+        )
+    if head is not None:
+        marker = html.escape(path, quote=True)
+        out = out.replace(
+            "</head>",
+            f'  <meta name="exo:head-path" content="{marker}" data-route-meta="" />\n'
+            f'  <script type="application/ld+json" data-route-meta="">'
+            f"{json_for_script(head['jsonld'])}</script>\n</head>",
+            1,
         )
     return out, status
 

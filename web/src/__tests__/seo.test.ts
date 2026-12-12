@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import indexHtml from "../../index.html?raw";
-import { canonicalFor, metaForPath, ROUTE_META, SITE_ORIGIN } from "../seo";
+import { canonicalFor, metaForPath, ROUTE_META, serverHeadOwns, SITE_ORIGIN } from "../seo";
 
 /** index.html carries the root copy for whoever reads the raw file (static hosting, view-source,
     a fetcher that runs neither api/seo.py nor the app); the served shell and the mounted head
@@ -67,5 +67,21 @@ describe("canonicalFor", () => {
   it("never ends in a slash except at the root", () => {
     expect(canonicalFor("/conflicts/")).toBe(`${SITE_ORIGIN}/conflicts`);
     expect(canonicalFor("/")).toBe(`${SITE_ORIGIN}/`);
+  });
+});
+
+/** A target page's head comes from the server (the planet's own title and its one canonical);
+    the client keeps it on the path it was rendered for and only there. */
+describe("serverHeadOwns", () => {
+  it("owns the path it was rendered for, encoded or not", () => {
+    expect(serverHeadOwns("/target/TOI-700 d", "/target/TOI-700%20d")).toBe(true);
+    expect(serverHeadOwns("/target/TOI-700 d", "/target/TOI-700 d")).toBe(true);
+    expect(serverHeadOwns("/target/100%", "/target/100%")).toBe(true);
+  });
+  it("owns nothing else, and nothing without a marker", () => {
+    expect(serverHeadOwns("/target/TOI-700 d", "/target/TOI-700 e")).toBe(false);
+    expect(serverHeadOwns("/target/TOI-700 d", "/conflicts")).toBe(false);
+    expect(serverHeadOwns(null, "/target/TOI-700 d")).toBe(false);
+    expect(serverHeadOwns(undefined, "/")).toBe(false);
   });
 });

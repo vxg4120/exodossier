@@ -116,11 +116,15 @@ _DIST = pathlib.Path(__file__).resolve().parent.parent / "web" / "dist" / "index
 
 
 @pytest.mark.skipif(not _DIST.exists(), reason="web/dist/index.html absent; build the web first")
-def test_served_shell_heads():
+def test_served_shell_heads(monkeypatch):
     from fastapi.testclient import TestClient
 
+    from api import entity_head
     from api.main import app
 
+    # the target's own head needs the database (tests/test_entity_head.py); without one the
+    # route's generic head is served, which is what this test pins
+    monkeypatch.setattr(entity_head, "lookup", lambda ident, origin: None)
     client = TestClient(app)
 
     r = client.get("/target/1")
