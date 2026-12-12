@@ -35,6 +35,8 @@ async def lifespan(_app: FastAPI):
     stats.stats_cache.warm(keep_warm=True)
     stories.stories_cache.warm(keep_warm=True)
     conflicts.first_disposition_page.warm(keep_warm=True)
+    # the first crawler to ask for /sitemap.xml must not wait on its full-graph scans
+    sitemap.sitemap_cache.warm(keep_warm=True)
     yield
 
 
@@ -75,9 +77,11 @@ def health():
 
 _WEB_DIST = pathlib.Path(__file__).resolve().parent.parent / "web" / "dist"
 if (_WEB_DIST / "index.html").exists():
+    import anyio
+    import anyio.to_thread
+    from anyio.lowlevel import RunVar
     from fastapi.responses import HTMLResponse
     from fastapi.staticfiles import StaticFiles
-    from starlette.concurrency import run_in_threadpool
 
     from api import entity_head
     from api.seo import match, render_head, site_origin
@@ -85,17 +89,34 @@ if (_WEB_DIST / "index.html").exists():
     # The shell is read once here; every SPA response is rendered from this string.
     _SHELL = (_WEB_DIST / "index.html").read_text(encoding="utf-8")
 
+    # Head lookups get a few threads of their own rather than the shared pool (40 threads, also
+    # serving every sync endpoint and StaticFiles' reads of /assets/*): a crawler sweeping target
+    # pages while the database is slow queues here instead of stalling the bundles. One per
+    # event loop, as anyio keeps its own default limiter.
+    _HEAD_THREADS = 8
+    _head_limiter: RunVar[anyio.CapacityLimiter] = RunVar("exo_head_limiter")
+
+    def _limiter() -> anyio.CapacityLimiter:
+        try:
+            return _head_limiter.get()
+        except LookupError:
+            limiter = anyio.CapacityLimiter(_HEAD_THREADS)
+            _head_limiter.set(limiter)
+            return limiter
+
     async def _shell_response(path: str) -> HTMLResponse:
         """The shell with its head rewritten for ``path`` (api/seo.py): a deep link carries its own
         title and canonical, and a path no route matches is a real 404 with noindex, while the
         SPA inside still renders its NotFound view. A target page gets its planet's own head
         (api/entity_head.py), and an id that resolves to nothing is a 404 with noindex too; when
-        the database cannot be asked, the route's generic head is served instead."""
+        the database cannot be asked within its bounds, the route's generic head is served
+        instead."""
         head = None
         entry = match(path)
         if entry is not None and entry["pattern"] == "/target/:id":
-            head = await run_in_threadpool(entity_head.lookup, entry["params"]["id"],
-                                           site_origin())
+            head = await anyio.to_thread.run_sync(
+                entity_head.lookup, entry["params"]["id"], site_origin(), limiter=_limiter()
+            )
         missing = head is entity_head.MISSING
         body, status = render_head(_SHELL, path, head=None if missing else head, missing=missing)
         return HTMLResponse(body, status_code=status, headers={"cache-control": "no-cache"})
