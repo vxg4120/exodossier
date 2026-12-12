@@ -43,5 +43,16 @@ def test_the_notes_do_not_claim_the_live_counts_track_the_v0_report():
     assert "no longer match the figures in the frozen v0 conflict report" in notes
 
 
-def test_the_mock_fixture_matches_the_api():
+def test_the_mock_fixture_matches_the_api(monkeypatch):
+    monkeypatch.delenv("ORBITAL_ORIGIN", raising=False)
     assert json.loads(FIXTURE.read_text()) == attribution()
+
+
+def test_the_satellite_link_follows_orbital_origin(monkeypatch):
+    """The satellite app moves domains on its own schedule, so its link is configuration; the
+    default is where it is served today (and what the web fixture says)."""
+    sat = "CelesTrak, Space-Track and GCAT"
+    monkeypatch.delenv("ORBITAL_ORIGIN", raising=False)
+    assert _source(sat)["url"] == "https://orbital.vibcreates.com/"
+    monkeypatch.setenv("ORBITAL_ORIGIN", "https://orbit.example/")
+    assert _source(sat)["url"] == "https://orbit.example/"

@@ -24,6 +24,7 @@ Disagreements are surfaced, never adjudicated.
 from __future__ import annotations
 
 import html
+import os
 import re
 from decimal import Decimal
 from fractions import Fraction
@@ -937,8 +938,18 @@ def target_conflicts(db: psycopg.Connection, ident: str | int) -> dict[str, Any]
 # ---------------------------------------------------------------------------------------------
 # attribution
 # ---------------------------------------------------------------------------------------------
+# Where the sibling satellite app lives. It moves to its own domain independently of this one, so
+# the link is configuration, not code: ORBITAL_ORIGIN (scheme + host, no path) overrides it.
+ORBITAL_ORIGIN_DEFAULT = "https://orbital.vibcreates.com"
+
+
+def orbital_origin() -> str:
+    """The satellite app's origin, from ORBITAL_ORIGIN, without a trailing slash."""
+    return (os.environ.get("ORBITAL_ORIGIN") or ORBITAL_ORIGIN_DEFAULT).strip().rstrip("/")
+
+
 def attribution() -> dict[str, Any]:
-    """Data provenance + citations. Static; no DB access."""
+    """Data provenance + citations. No DB access; static but for the satellite app's origin."""
     return {
         "summary": (
             "ExoDossier surfaces where the exoplanet archives disagree, with full provenance. It "
@@ -1009,7 +1020,7 @@ def attribution() -> dict[str, Any]:
                             "element sets and the owners from Orbital Economy Intelligence, which "
                             "builds them from CelesTrak's satellite catalog and element sets, "
                             "Space-Track's element-set history and Jonathan McDowell's GCAT.",
-                "url": "https://orbital.vibcreates.com/",
+                "url": f"{orbital_origin()}/",
                 "citation": (
                     "Satellite catalog and element-set data from CelesTrak (celestrak.org), "
                     "maintained by Dr. T.S. Kelso, and from Space-Track (space-track.org). "
