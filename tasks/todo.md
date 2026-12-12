@@ -192,3 +192,23 @@ closed port all passed; `pnpm build` clean.
       real graph first.
 - [ ] F. og:image is still the site-wide card on target pages; a per-planet card would need an
       image renderer.
+
+# Domain-ready SEO, review fixes, 2026-12-12 (same branch)
+
+- [x] G. B's numeric fallback was not stable: the rebuild renumbers candidates. A planet whose
+      name another planet answers to first is now addressed by its own TOI, KOI or CTOI (when
+      that resolves back to it); with none, its page canonicalises to itself and the sitemap
+      leaves it out. A DB test renumbers the graph and checks no canonical moves.
+- [x] H. A rebuild is noticed (api/graph_stamp.py, a primary-key read once a minute): cached
+      heads are dropped and the sitemap recomputes in the background. A miss is cached 5 min.
+- [x] I. Head lookups and the sitemap refresh use bounded connections (connect, lock and
+      statement timeouts) and the head lookups their own 8 threads, so the rebuild's lock or
+      a dead database host cannot stall the site. The sitemap is warmed at start-up; its
+      sections-only outage fallback is sent no-store.
+- [x] J. A backslash in a planet or facility name no longer 500s the page (function
+      replacements in render_head); a trailing-slash URL keeps the server's head.
+- [ ] K. Which twin owns a shared name is still the lowest candidate_id (the resolver's own
+      rule, shared with /api/target); a rebuild can hand the name to the other twin. Both
+      canonicals stay self-consistent; a stable tie-break belongs in the resolver.
+- [ ] L. Measure the sitemap's cold compute and the head query on the real graph (E still
+      applies: the owner lookups match lower() without an index).
