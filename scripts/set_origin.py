@@ -1,13 +1,14 @@
 """Move the site to a new origin in one command: ``python scripts/set_origin.py https://new.domain``.
 
 ``web/public/seo-routes.json`` ``site.origin`` is the one source of truth for where ExoDossier is
-served. Everything computed at run time reads it: the server-rendered heads (api/seo.py) and the
-client's canonicals (web/src/seo.ts). A
-few files must still spell the origin out, because they are read by something that runs neither
-(the raw ``web/index.html`` a crawler or view-source sees, its JSON-LD, the README). This script
-rewrites every copy of the current origin in those files, records the old origin under
-``site.former_origins``, and prints what it changed. ``tests/test_origin.py`` fails while any
-copy disagrees with the table, so a hand edit that misses one is caught in CI.
+served. Everything computed at run time reads it: the server-rendered heads (api/seo.py,
+api/entity_head.py), robots.txt and the sitemap (api/routers/sitemap.py) and the client's
+canonicals (web/src/seo.ts). A few files must still spell the origin out, because they are read
+by something that runs neither (the raw ``web/index.html`` a crawler or view-source sees, its
+JSON-LD, the README). This script rewrites every copy of the current origin in those files,
+records the old origin under ``site.former_origins``, and prints what it changed.
+``tests/test_origin.py`` fails while any copy disagrees with the table, so a hand edit that
+misses one is caught in CI.
 
 What it does not touch, on purpose:
   * the author entity ``https://vibcreates.com/#vib`` and any other vibcreates.com URL, which

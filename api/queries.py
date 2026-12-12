@@ -936,7 +936,7 @@ def target_conflicts(db: psycopg.Connection, ident: str | int) -> dict[str, Any]
 
 
 # ---------------------------------------------------------------------------------------------
-# public addresses — one preferred /target/{id} per planet, and the page heads
+# public addresses — one preferred /target/{id} per planet, the page heads and the sitemap
 # ---------------------------------------------------------------------------------------------
 # Every identifier of a planet resolves to the same dossier (TOI, KOI, TIC, planet name, the
 # numeric id), so each page needs ONE canonical address. The graph's canonical_name is already
@@ -1065,6 +1065,81 @@ def target_head_facts(db: psycopg.Connection, ident: str) -> dict[str, Any] | No
         "identifiers": row["identifiers"],
         "conflict_attributes": conflicts,
     }
+
+
+# Confirmed planets whose canonical name is a designation, not a name, stay out of the sitemap:
+# the build spells those "TOI 700.01", "KOI K00752.01", "CTOI ..." or "star 12" (with a space),
+# while a published name such as "TOI-700 d" or "KOI-142 c" takes a hyphen.
+_DESIGNATION = re.compile(r"^(?:TOI|KOI|CTOI) |^star \d+$")
+
+
+def sitemap_targets(db: psycopg.Connection) -> list[dict[str, Any]]:
+    """The planets whose pages carry something worth indexing, one row per planet:
+    ``{"eid", "preferred_id", "name", "reason"}``, ordered by eid.
+
+    Kept: named confirmed planets (CONFIRMED or KNOWN_PLANET), and every planet or host with at
+    least one recorded conflict (any attribute with a threshold in ``ATTRIBUTES``, counted on the
+    same guarded identity as the corpus; a host's conflict lists its representative planet).
+    Thin pages (an unconflicted candidate, a false positive nobody disputes) are left out. Full
+    scans, one per conflict attribute: the caller caches the result."""
+    conflicted: set[int] = set()
+    with db.cursor() as cur:
+        cur.execute(f"{_DISPO_CTE} SELECT eid FROM conflicted")
+        conflicted.update(r["eid"] for r in cur.fetchall())
+        for attr, meta in ATTRIBUTES.items():
+            if meta["kind"] != "numeric" or meta.get("threshold") is None:
+                continue
+            level = "candidate_id" if meta["level"] == "candidate" else "star_id"
+            cur.execute(
+                f"{_numeric_conflict_cte(level)} SELECT eid FROM conflicted",
+                {"attr": attr, "numre": NUM_RE, "threshold": meta["threshold"]},
+            )
+            conflicted.update(r["eid"] for r in cur.fetchall())
+        cur.execute(
+            f"""
+            WITH {_identity_cte()},
+            reps AS (SELECT DISTINCT eid FROM candidate_identity),
+            listed AS (
+                SELECT c.candidate_id AS eid, c.canonical_name AS name, c.disposition
+                FROM reps JOIN candidate c ON c.candidate_id = reps.eid
+                WHERE c.candidate_id = ANY(%(conflicted)s)
+                   OR c.disposition IN ('CONFIRMED', 'KNOWN_PLANET')
+            ),
+            hits AS (
+                SELECT lower(canonical_name) AS k, candidate_id FROM candidate
+                UNION ALL
+                SELECT lower(id_value), candidate_id FROM entity_identifier
+                WHERE candidate_id IS NOT NULL
+            ),
+            owner AS (
+                SELECT k, min(candidate_id) AS candidate_id FROM hits
+                WHERE k IN (SELECT lower(name) FROM listed)
+                GROUP BY k
+            )
+            SELECT l.eid, l.name, l.disposition, oi.eid AS name_owner_eid
+            FROM listed l
+            LEFT JOIN owner o ON o.k = lower(l.name)
+            LEFT JOIN candidate_identity oi ON oi.candidate_id = o.candidate_id
+            ORDER BY l.eid
+            """,
+            {"conflicted": sorted(conflicted)},
+        )
+        rows = cur.fetchall()
+    out = []
+    for r in rows:
+        if r["eid"] in conflicted:
+            reason = "conflict"
+        elif not _DESIGNATION.match(r["name"] or ""):
+            reason = "confirmed"
+        else:
+            continue  # confirmed, but known only by a designation: a thin page
+        out.append({
+            "eid": r["eid"],
+            "preferred_id": preferred_target_id(r["eid"], r["name"], r["name_owner_eid"]),
+            "name": r["name"],
+            "reason": reason,
+        })
+    return out
 
 
 # ---------------------------------------------------------------------------------------------

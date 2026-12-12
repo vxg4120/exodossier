@@ -446,3 +446,20 @@ def test_a_name_another_planet_answers_to_canonicalises_to_the_numeric_id(graph)
     # and each canonical resolves back to its own planet
     assert queries.target_head_facts(graph, first["preferred_id"])["eid"] == ids["k1"]
     assert queries.target_head_facts(graph, second["preferred_id"])["eid"] == ids["k2"]
+
+
+@pytest.mark.db
+def test_sitemap_targets_keep_substantive_pages_only(graph):
+    with graph.cursor() as cur:
+        ids = _plant(cur)
+    rows = {r["eid"]: r for r in queries.sitemap_targets(graph)}
+    assert rows[ids["d"]] == {"eid": ids["d"], "preferred_id": "TOI-700 d", "name": "TOI-700 d",
+                              "reason": "conflict"}
+    assert rows[ids["e"]]["reason"] == "confirmed"
+    assert rows[ids["hot_b"]]["reason"] == "conflict"  # through its host's Teff
+    assert rows[ids["k1"]]["preferred_id"] == "Kepler-9 b"
+    assert rows[ids["k2"]]["preferred_id"] == str(ids["k2"])
+    assert ids["thin"] not in rows and ids["bare"] not in rows
+    # every listed address is the canonical its page declares
+    for eid, row in rows.items():
+        assert queries.target_head_facts(graph, row["preferred_id"])["eid"] == eid

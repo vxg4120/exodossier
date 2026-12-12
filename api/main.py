@@ -20,6 +20,7 @@ from api.routers import (
     conflicts,
     lightcurves,
     search,
+    sitemap,
     stats,
     stories,
     target,
@@ -63,6 +64,8 @@ app.include_router(conflicts.router, prefix="/api")
 app.include_router(attribution.router, prefix="/api")
 app.include_router(twoskies.router, prefix="/api")
 app.include_router(lightcurves.router, prefix="/api")
+# /robots.txt and /sitemap.xml at the root, ahead of the SPA mount below
+app.include_router(sitemap.router)
 
 
 @app.get("/api/health", tags=["health"])

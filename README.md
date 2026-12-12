@@ -88,8 +88,11 @@ copy disagrees.
 
 Endpoints: `/api/health`, `/api/stats`, `/api/stories`, `/api/search?q=`, `/api/target/{id}`,
 `/api/conflicts?type=disposition|radius|teff&limit&offset`, `/api/attribution`,
-`/api/lightcurves/*`, `/api/twoskies/*`. The MCP server in [`mcp/`](mcp/README.md) exposes the
-same graph to agents as five read-only tools.
+`/api/lightcurves/*`, `/api/twoskies/*`. For crawlers, `/robots.txt` and `/sitemap.xml` (the
+sections plus every named confirmed planet and every planet or host with a recorded conflict, at
+its one canonical address; a sitemap index over `/sitemap-N.xml` past 45,000 URLs), and each
+`/target/:id` is served with the planet's own title, description, canonical and JSON-LD. The
+MCP server in [`mcp/`](mcp/README.md) exposes the same graph to agents as five read-only tools.
 
 CI (`.github/workflows/ci.yml`) runs ruff and the network-free unit tests, a Postgres 16 job that
 migrates the schema and runs the full suite (tests marked `graph` need a built catalog and skip on
