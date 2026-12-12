@@ -171,3 +171,24 @@ closed port all passed; `pnpm build` clean.
 - [x] O. The 404 page opens with the chapter head like every other view (it was an empty state
       with no h1, the one route whose heading outline differed): "Page not found" as the h1,
       the path in the description, the two ways back beneath.
+
+# Domain-ready SEO, 2026-12-12 (branch claude/domain-ready-seo; the apex domain is not bought yet)
+
+- [x] A. One origin: `site.origin` in web/public/seo-routes.json; `scripts/set_origin.py
+      https://new.domain` (with `--dry-run`) moves every copy and records the old one under
+      `site.former_origins`; tests/test_origin.py holds index.html, the README and the script
+      to the table. The satellite link reads ORBITAL_ORIGIN (default today's orbital host).
+- [x] B. Target pages carry the planet's own head: title, description from per-source claims,
+      one canonical per planet (canonical name when it resolves back, else the numeric id),
+      JSON-LD; an unknown id is a 404 with noindex. Cached per identifier.
+- [x] C. /robots.txt and /sitemap.xml (index over /sitemap-N.xml past 45,000 URLs) served by
+      the app: sections, named confirmed planets, planets and hosts with a recorded conflict.
+- [ ] D. On the switch day: run set_origin.py, rebuild web, restart; the Caddyfile (orbital
+      repo deploy/) proxies the new host and 301s exo.vibcreates.com to it, path kept; submit
+      the new sitemap in Search Console (a new property; the verification meta is per account).
+- [ ] E. The canonical-name check and the resolver match lower(name) without an index (a scan
+      of candidate and entity_identifier per uncached head); expression indexes on
+      lower(canonical_name) / lower(id_value) would make both index lookups. Measure on the
+      real graph first.
+- [ ] F. og:image is still the site-wide card on target pages; a per-planet card would need an
+      image renderer.
