@@ -171,3 +171,13 @@ closed port all passed; `pnpm build` clean.
 - [x] O. The 404 page opens with the chapter head like every other view (it was an empty state
       with no h1, the one route whose heading outline differed): "Page not found" as the h1,
       the path in the description, the two ways back beneath.
+
+# Testing gaps closed, 2026-12-16
+- [x] useApi has its own tests (jsdom, five cases: plain clear, kept page, new keepKey, failed run
+      and Retry, stale answer). Writing them found a latent trap: with a loader function that
+      keeps its identity across renders the hook never refetched, because useCallback(loader,
+      deps) handed the same function back; the loader is wrapped now.
+- [x] The offline fixture mode's pagers count the rows the mock can serve, not the real
+      corpus's total, so Next no longer lands on "Nothing on this page".
+- [x] CI's web job runs the Python tests that serve the built shell (they skipped in every
+      Python job, which has no build); REQUIRE_WEB_DIST turns a missing build into a failure.
