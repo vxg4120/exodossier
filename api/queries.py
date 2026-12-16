@@ -1013,56 +1013,78 @@ def graph_stamp(db: psycopg.Connection) -> str | None:
 
 
 def target_head_facts(db: psycopg.Connection, ident: str) -> dict[str, Any] | None:
-    """What a /target/{ident} page head says, or None when nothing resolves.
-
-    After the resolver's indexed lookups, one statement gathers the planet's representative row
-    and host, every claim on the planet and its host (the conflict flags come from the same
-    ``_attribute_conflict`` the dossier uses, so the head and the page agree), the crosswalk,
-    the discovery facility, and the owner of its canonical name and of each of its TOI, KOI and
-    CTOI designations (for ``preferred_target_id``). Every lookup inside it goes through an
-    index (candidate_id, star_id, pl_name) except the owner lookups, which match
-    case-insensitively exactly as the resolver does."""
+    """What a /target/{ident} page head and its prerendered body say, or None when nothing
+    resolves: the resolver's indexed lookups, then ``head_facts_for`` (one statement)."""
     cid = _resolve_candidate_id(db, ident)
     if cid is None:
         return None
+    return head_facts_for(db, [cid]).get(cid)
+
+
+def head_facts_for(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[str, Any]]:
+    """The head facts of each planet in ``cids``, keyed by the candidate_id asked for (a twin
+    maps to its representative's facts). One statement, whatever the number of planets.
+
+    Per planet it gathers the representative row and host, every claim on the planet and its
+    host (the conflict flags come from the same ``_attribute_conflict`` the dossier uses, so the
+    head and the page agree), how many distinct publications the Archive's per-publication table
+    (ps) cites for each attribute, the crosswalk, the discovery facility, and the owner of its
+    canonical name and of each of its TOI, KOI and CTOI designations (for
+    ``preferred_target_id``). Every lookup inside it goes through an index (candidate_id,
+    star_id, pl_name) except the owner lookups, which match case-insensitively exactly as the
+    resolver does."""
+    if not cids:
+        return {}
     with db.cursor() as cur:
         cur.execute(
             f"""
             WITH {_identity_cte('candidate_id')},
-            grp AS (SELECT eid, host_id FROM candidate_identity WHERE candidate_id = %(cid)s),
-            cids AS (SELECT t.candidate_id FROM candidate_identity t JOIN grp USING (eid)),
-            sids AS (SELECT h.star_id FROM host_identity h JOIN grp USING (host_id)),
-            claims AS (
-                SELECT sa.attribute, sa.source, sa.value, dm.canonical_disposition
-                FROM source_assertion sa
-                LEFT JOIN disposition_mapping dm
-                  ON sa.attribute = 'disposition'
-                 AND dm.source = sa.source AND dm.source_value = sa.value
-                WHERE sa.candidate_id IN (SELECT candidate_id FROM cids)
-                UNION
-                SELECT sa.attribute, sa.source, sa.value, NULL
-                FROM source_assertion sa
-                WHERE sa.star_id IN (SELECT star_id FROM sids)
-            ),
-            ids AS (
-                SELECT id_type, id_value, 'candidate' AS owner FROM entity_identifier
-                WHERE candidate_id IN (SELECT candidate_id FROM cids)
-                UNION
-                SELECT id_type, id_value, 'star' FROM entity_identifier
-                WHERE star_id IN (SELECT star_id FROM sids)
+            grp AS (
+                SELECT candidate_id AS asked, eid, host_id FROM candidate_identity
+                WHERE candidate_id = ANY(%(ids)s)
             )
-            SELECT rep.candidate_id AS eid, rep.canonical_name AS name, rep.disposition,
-                   rep.period_days, rep.planet_radius_re,
+            SELECT grp.asked, rep.candidate_id AS eid, rep.canonical_name AS name,
+                   rep.disposition, rep.period_days, rep.planet_radius_re,
                    s.canonical_name AS host, s.tic_id, s.teff_k,
                    (SELECT coalesce(json_agg(json_build_object(
                                'attribute', attribute, 'source', source, 'value', value,
                                'canonical_disposition', canonical_disposition)
                            ORDER BY attribute, source, value), '[]'::json)
-                    FROM claims) AS claims,
+                    FROM (
+                        SELECT sa.attribute, sa.source, sa.value, dm.canonical_disposition
+                        FROM source_assertion sa
+                        LEFT JOIN disposition_mapping dm
+                          ON sa.attribute = 'disposition'
+                         AND dm.source = sa.source AND dm.source_value = sa.value
+                        WHERE sa.candidate_id = ANY(m.cids)
+                        UNION
+                        SELECT sa.attribute, sa.source, sa.value, NULL
+                        FROM source_assertion sa
+                        WHERE sa.star_id = ANY(m.sids)
+                    ) claims) AS claims,
+                   (SELECT coalesce(json_object_agg(attribute, n), '{{}}'::json)
+                    FROM (
+                        SELECT x.attribute, count(DISTINCT x.source_ref) AS n
+                        FROM (
+                            SELECT sa.attribute, sa.source_ref FROM source_assertion sa
+                            WHERE sa.candidate_id = ANY(m.cids) AND sa.source = 'ps'
+                            UNION ALL
+                            SELECT sa.attribute, sa.source_ref FROM source_assertion sa
+                            WHERE sa.star_id = ANY(m.sids) AND sa.source = 'ps'
+                        ) x
+                        WHERE x.source_ref IS NOT NULL
+                        GROUP BY x.attribute
+                    ) pubs) AS ps_publications,
                    (SELECT coalesce(json_agg(json_build_object(
                                'id_type', id_type, 'id_value', id_value, 'owner', owner)
                            ORDER BY owner, id_type, id_value), '[]'::json)
-                    FROM ids) AS identifiers,
+                    FROM (
+                        SELECT id_type, id_value, 'candidate' AS owner FROM entity_identifier
+                        WHERE candidate_id = ANY(m.cids)
+                        UNION
+                        SELECT id_type, id_value, 'star' FROM entity_identifier
+                        WHERE star_id = ANY(m.sids)
+                    ) ids) AS identifiers,
                    (SELECT p.disc_facility FROM raw_pscomppars p
                     WHERE p.pl_name = rep.canonical_name AND p.disc_facility IS NOT NULL
                       AND p.disc_facility <> ''
@@ -1077,17 +1099,25 @@ def target_head_facts(db: psycopg.Connection, ident: str) -> dict[str, Any] | No
                                              {_NAME_OWNER_SQL.format(col='ei.id_value')}))
                            ORDER BY ei.id_type, ei.id_value), '[]'::json)
                     FROM entity_identifier ei
-                    WHERE ei.candidate_id IN (SELECT candidate_id FROM cids)
+                    WHERE ei.candidate_id = ANY(m.cids)
                       AND ei.id_type IN ('toi', 'koi', 'ctoi')) AS designations
             FROM grp
             JOIN candidate rep ON rep.candidate_id = grp.eid
             JOIN star s ON s.star_id = rep.star_id
+            CROSS JOIN LATERAL (
+                SELECT ARRAY(SELECT t.candidate_id FROM candidate_identity t
+                             WHERE t.eid = grp.eid) AS cids,
+                       ARRAY(SELECT h.star_id FROM host_identity h
+                             WHERE h.host_id = grp.host_id) AS sids
+            ) m
             """,
-            {"cid": cid, "ids": [cid]},
+            {"ids": list(cids)},
         )
-        row = cur.fetchone()
-    if row is None:
-        return None
+        rows = cur.fetchall()
+    return {row["asked"]: _head_facts(row) for row in rows}
+
+
+def _head_facts(row: dict[str, Any]) -> dict[str, Any]:
     claims = row["claims"]
     by_attr: dict[str, list[dict]] = {}
     for c in claims:
@@ -1109,9 +1139,46 @@ def target_head_facts(db: psycopg.Connection, ident: str) -> dict[str, Any] | No
         "teff_k": _f(row["teff_k"]),
         "disc_facility": row["disc_facility"],
         "claims": claims,
+        "ps_publications": row["ps_publications"],
         "identifiers": row["identifiers"],
         "conflict_attributes": conflicts,
     }
+
+
+def resolve_names(db: psycopg.Connection, names: list[str]) -> dict[str, int]:
+    """Each name's candidate_id as ``_resolve_candidate_id`` finds it, for a list of names at
+    once: one statement matches them all against candidate names and candidate-level
+    identifiers (the lowest candidate_id wins, as in the resolver); a name that matches neither
+    goes through the resolver itself (its numeric and host steps). Names that resolve to
+    nothing are absent."""
+    if not names:
+        return {}
+    with db.cursor() as cur:
+        cur.execute(
+            """
+            WITH n AS (
+                SELECT DISTINCT name, lower(trim(name)) AS key
+                FROM unnest(%(names)s::text[]) AS u(name)
+            ),
+            hits AS (
+                SELECT n.name, c.candidate_id FROM n
+                JOIN candidate c ON lower(c.canonical_name) = n.key
+                UNION ALL
+                SELECT n.name, ei.candidate_id FROM n
+                JOIN entity_identifier ei ON lower(ei.id_value) = n.key
+                WHERE ei.candidate_id IS NOT NULL
+            )
+            SELECT name, min(candidate_id) AS cid FROM hits GROUP BY name
+            """,
+            {"names": list(names)},
+        )
+        found = {r["name"]: r["cid"] for r in cur.fetchall()}
+    for name in names:
+        if name not in found:
+            cid = _resolve_candidate_id(db, name)
+            if cid is not None:
+                found[name] = cid
+    return found
 
 
 # Confirmed planets whose canonical name is a designation, not a name, stay out of the sitemap:

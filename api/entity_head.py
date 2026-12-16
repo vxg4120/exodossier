@@ -129,7 +129,7 @@ def _dispositions(claims: list[dict]) -> str | None:
 
 def _range(values: list[float]) -> str:
     lo, hi = min(values), max(values)
-    return fmt(lo) if fmt(lo) == fmt(hi) else f"{fmt(lo)}–{fmt(hi)}"
+    return fmt(lo) if fmt(lo) == fmt(hi) else f"{fmt(lo)} to {fmt(hi)}"
 
 
 def _numeric(claims: list[dict], attribute: str, unit: str, lead: str) -> str | None:
@@ -241,8 +241,210 @@ def jsonld_for(facts: dict[str, Any], canonical: str, origin: str, title: str,
     }
 
 
+# ---- the prerendered body --------------------------------------------------------------------
+# What a crawler that runs no script reads inside the page's .prerender block (api/seo.py renders
+# it; React clears it). Structured blocks, not HTML: every string here is entity text that seo.py
+# escapes. Each value is one a source row asserts, or the graph's own row for the planet.
+
+# source -> its column in "What each archive says", in column order (NASA, ExoFOP, KOI)
+_COLUMN = {
+    "pscomppars": "NASA Archive, composite table",
+    "ps": "NASA Archive, per publication",
+    "nea_toi": "NASA TOI table",
+    "exofop_toi": "ExoFOP TOI",
+    "exofop_ctoi": "ExoFOP CTOI",
+    "koi": "Kepler KOI table",
+}
+
+# source -> how the summary sentence cites it
+_CITE = {
+    "pscomppars": "the NASA Archive's composite table",
+    "ps": "the NASA Archive's per-publication table",
+    "nea_toi": "NASA's TOI table",
+    "exofop_toi": "ExoFOP's TOI table",
+    "exofop_ctoi": "ExoFOP's CTOI table",
+    "koi": "the Kepler KOI table",
+}
+
+# attribute -> its row label; the order is the table's
+_ROW = {
+    "disposition": "Disposition",
+    "planet_radius_re": "Planet radius (Earth radii)",
+    "period_days": "Orbital period (days)",
+    "depth_ppm": "Transit depth (ppm)",
+    "teff_k": "Host Teff (K)",
+}
+
+# crosswalk: (owner, id_type) -> label, in the order listed
+_CROSSWALK = (
+    (("candidate", "toi"), "TOI"),
+    (("candidate", "koi"), "KOI"),
+    (("candidate", "ctoi"), "CTOI"),
+    (("star", "tic"), "TIC"),
+    (("star", "kic"), "KIC"),
+    (("star", "epic"), "EPIC"),
+    (("star", "gaia_dr3"), "Gaia DR3"),
+    (("star", "hd"), "HD"),
+    (("star", "hip"), "HIP"),
+    (("candidate", "name"), "Planet names"),
+    (("star", "name"), "Host names"),
+)
+
+PLANETS_LINK = {"href": "/planets", "text": "Famous exoplanets: what each archive says"}
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def _disposition_cell(items: list[dict]) -> str:
+    """Each value as the source writes it, with the canonical reading when it says more."""
+    parts = []
+    for raw in sorted({i["value"] for i in items}):
+        canon = {i["canonical_disposition"] for i in items
+                 if i["value"] == raw and i["canonical_disposition"]}
+        words = sorted(_DISPOSITION.get(c, c.lower()) for c in canon)
+        if words and " / ".join(words).lower() != raw.lower():
+            parts.append(f"{raw} ({' / '.join(words)})")
+        else:
+            parts.append(raw)
+    return " / ".join(parts)
+
+
+def _numeric_cell(items: list[dict], publications: int | None) -> str:
+    """The value as the source writes it; several values as their range (the source's own text
+    for the lowest and the highest), with how many publications (ps) or values stand behind it."""
+    raw = sorted({i["value"] for i in items})
+    numeric = sorted(((v, r) for r in raw if (v := _num(r)) is not None), key=lambda t: t[0])
+    other = [r for r in raw if _num(r) is None]
+    if not numeric:
+        text = " / ".join(other)
+    elif numeric[0][0] == numeric[-1][0]:
+        text = numeric[0][1]
+    else:
+        text = f"{numeric[0][1]} to {numeric[-1][1]}"
+    if other and numeric:
+        text = " / ".join([text, *other])
+    if publications and publications > 1:
+        text += f" ({_plural(publications, 'publication')})"
+    else:
+        # distinct numbers, not distinct texts: "1.5" and "1.50" are one value
+        count = len({v for v, _r in numeric}) + len(other)
+        if count > 1:
+            text += f" ({_plural(count, 'value')})"
+    return text
+
+
+def archive_table(facts: dict[str, Any]) -> dict[str, Any] | None:
+    """``{"caption", "columns", "rows"}``: one row per attribute any source speaks to, one column
+    per source that speaks to any of them; None when no source does."""
+    claims = [c for c in facts["claims"] if c["attribute"] in _ROW and c["source"] in _COLUMN]
+    if not claims:
+        return None
+    sources = [s for s in _COLUMN if any(c["source"] == s for c in claims)]
+    pubs = facts.get("ps_publications") or {}
+    rows = []
+    for attr, label in _ROW.items():
+        per_source = {s: [c for c in claims if c["attribute"] == attr and c["source"] == s]
+                      for s in sources}
+        if not any(per_source.values()):
+            continue
+        cells = []
+        for s in sources:
+            items = per_source[s]
+            if not items:
+                cells.append("")
+            elif attr == "disposition":
+                cells.append(_disposition_cell(items))
+            else:
+                cells.append(_numeric_cell(items, pubs.get(attr) if s == "ps" else None))
+        rows.append({"label": label, "cells": cells})
+    return {"caption": "What each archive says", "columns": [_COLUMN[s] for s in sources],
+            "rows": rows}
+
+
+def _source_of(facts: dict[str, Any], attribute: str, value: Any) -> str | None:
+    """The first source, in column order, whose claim is the value the graph keeps for the
+    planet: the citation for that value in the summary sentence."""
+    for s in _COLUMN:
+        for c in facts["claims"]:
+            if c["attribute"] != attribute or c["source"] != s:
+                continue
+            if attribute == "disposition":
+                if c["canonical_disposition"] == value:
+                    return _CITE[s]
+            elif (v := _num(c["value"])) is not None and v == value:
+                return _CITE[s]
+    return None
+
+
+def summary_for(facts: dict[str, Any]) -> str | None:
+    """One sentence: the disposition, host, radius and period the dossier shows, each with the
+    source that asserts that value (once, at the end, when one source asserts them all)."""
+    parts: list[tuple[str, str | None]] = []  # (text, its source; None for the host)
+    if facts.get("disposition"):
+        word = _DISPOSITION.get(facts["disposition"], facts["disposition"].lower())
+        parts.append((f"is listed as {word}",
+                      _source_of(facts, "disposition", facts["disposition"])))
+    if facts.get("host"):
+        parts.append((f"orbits {facts['host']}", None))  # the host needs no citation
+    if facts.get("planet_radius_re") is not None:
+        parts.append((f"has a radius of {fmt(facts['planet_radius_re'])} Earth radii",
+                      _source_of(facts, "planet_radius_re", facts["planet_radius_re"])))
+    if facts.get("period_days") is not None:
+        parts.append((f"has an orbital period of {fmt(facts['period_days'])} days",
+                      _source_of(facts, "period_days", facts["period_days"])))
+    if not parts:
+        return None
+    # every value the same source's: cite it once; otherwise each value its own source, and a
+    # value no claim carries (the graph's own row) is stated without one
+    cited = {src for text, src in parts if not text.startswith("orbits ")}
+    if len(cited) == 1 and None not in cited:
+        return f"{facts['name']} {_join([t for t, _s in parts])}, according to {cited.pop()}."
+    texts = [f"{t} ({src})" if src else t for t, src in parts]
+    return f"{facts['name']} {_join(texts)}."
+
+
+def conflict_line(facts: dict[str, Any]) -> str:
+    words = [_CONFLICT_WORD[a] for a in _CONFLICT_WORD if a in facts["conflict_attributes"]]
+    if words:
+        return f"The sources disagree on {_join(words)}."
+    return "No disagreement between these sources is recorded for this planet."
+
+
+def crosswalk(facts: dict[str, Any]) -> list[dict[str, str]]:
+    """``[{"text": "TOI: 700.01"}, ...]``: every identifier the graph links to the planet or its
+    host, grouped by kind."""
+    out = []
+    for (owner, id_type), label in _CROSSWALK:
+        values = sorted({i["id_value"] for i in facts["identifiers"]
+                         if i["owner"] == owner and i["id_type"] == id_type})
+        if values:
+            out.append({"text": f"{label}: {', '.join(values)}"})
+    return out
+
+
+def dossier_body(facts: dict[str, Any]) -> dict[str, Any]:
+    """``{"heading", "blocks"}`` for api/seo.py: the summary, the per-archive table, the
+    disagreement line, the crosswalk and the link to the famous planets."""
+    blocks: list[dict[str, Any]] = []
+    summary = summary_for(facts)
+    if summary:
+        blocks.append({"type": "p", "text": summary})
+    table = archive_table(facts)
+    if table:
+        blocks.append({"type": "table", **table})
+    blocks.append({"type": "p", "text": conflict_line(facts)})
+    ids = crosswalk(facts)
+    if ids:
+        blocks.append({"type": "list", "title": "Identifiers", "items": ids})
+    blocks.append({"type": "list", "items": [PLANETS_LINK]})
+    return {"heading": facts["name"], "blocks": blocks}
+
+
 def compose(facts: dict[str, Any], origin: str, ident: str | None = None) -> dict[str, Any]:
-    """The head for one planet: ``{"title", "description", "canonical_path", "jsonld"}``.
+    """The head for one planet: ``{"title", "description", "canonical_path", "jsonld", "body"}``
+    (``body``: the prerendered dossier, ``dossier_body``).
 
     The canonical is the planet's preferred address; a planet with none that survives the
     rebuild (``preferred_id`` None) canonicalises to the address it was asked for, ``ident``."""
@@ -257,6 +459,7 @@ def compose(facts: dict[str, Any], origin: str, ident: str | None = None) -> dic
         "description": description,
         "canonical_path": path,
         "jsonld": jsonld_for(facts, f"{origin}{path}", origin, title, description),
+        "body": dossier_body(facts),
     }
 
 

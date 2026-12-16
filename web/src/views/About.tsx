@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { getAttribution, getStats } from "../api/client";
 import { useApi } from "../hooks/useApi";
 import { fmtInt } from "../lib/format";
@@ -41,6 +42,11 @@ export function About() {
             ground-based follow-up window. The agent tools, an MCP server, are in the open-source
             repository. AI-orchestrated dossiers that weigh the evidence come later, and even then a
             human adjudicates.
+          </p>
+          <p>
+            For the exoplanets people search for by name, the{" "}
+            <Link to="/planets">famous planets</Link> page lists what each archive says about them
+            side by side, and where the sources disagree.
           </p>
         </div>
       </Panel>

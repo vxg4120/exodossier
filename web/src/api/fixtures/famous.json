@@ -1,0 +1,78 @@
+{
+  "planets": [
+    {
+      "name": "TRAPPIST-1 b",
+      "aliases": [
+        "TRAPPIST-1b"
+      ],
+      "path": "/target/TRAPPIST-1%20b",
+      "host": "TRAPPIST-1",
+      "disposition": "CONFIRMED",
+      "radius_re": 1.116,
+      "period_days": 1.510826,
+      "disc_facility": null,
+      "sources": [
+        "NASA",
+        "ExoFOP"
+      ],
+      "conflicts": [
+        "disposition",
+        "depth_ppm",
+        "teff_k"
+      ],
+      "radius_range": [
+        1.086,
+        1.20389172
+      ]
+    },
+    {
+      "name": "TRAPPIST-1 c",
+      "aliases": [
+        "TRAPPIST-1c"
+      ],
+      "path": "/target/TRAPPIST-1%20c",
+      "host": "TRAPPIST-1",
+      "disposition": "CONFIRMED",
+      "radius_re": 1.097,
+      "period_days": 2.421937,
+      "disc_facility": null,
+      "sources": [
+        "NASA",
+        "ExoFOP"
+      ],
+      "conflicts": [
+        "teff_k"
+      ],
+      "radius_range": [
+        1.049,
+        1.097
+      ]
+    },
+    {
+      "name": "55 Cnc e",
+      "aliases": [
+        "55 Cancri e"
+      ],
+      "path": "/target/55%20Cnc%20e",
+      "host": "55 Cnc",
+      "disposition": "CONFIRMED",
+      "radius_re": 1.875,
+      "period_days": 0.7365474,
+      "disc_facility": null,
+      "sources": [
+        "NASA",
+        "ExoFOP"
+      ],
+      "conflicts": [
+        "disposition",
+        "period_days",
+        "planet_radius_re"
+      ],
+      "radius_range": [
+        1.856,
+        2.173
+      ]
+    }
+  ],
+  "missing": []
+}

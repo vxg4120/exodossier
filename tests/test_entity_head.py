@@ -124,7 +124,7 @@ def test_the_description_leads_with_the_disagreement_and_says_who_claims_what():
     assert "ExoFOP: candidate" in d and "the NASA Archive: confirmed" in d
     assert "the Kepler KOI table: confirmed" in d
     # every source's radius, the Archive's two tables folded into one range
-    assert "Radius: 1.07–1.19 Earth radii (the NASA Archive), 1.32 (ExoFOP)." in d
+    assert "Radius: 1.07 to 1.19 Earth radii (the NASA Archive), 1.32 (ExoFOP)." in d
     assert "Host star TOI-700 (TIC 150428135)." in d
     assert len(d) <= entity_head.DESCRIPTION_MAX
     assert d.endswith(".")
@@ -229,8 +229,9 @@ def test_every_identifier_variant_gets_the_same_canonical_and_the_planets_own_he
         assert _attr(out, 'name="exo:head-path"', "content") == path
         assert _jsonld(out) == head["jsonld"]
         assert 'name="robots"' not in out
-        # the prerendered body carries the planet's heading too
-        assert "<h1>TOI-700 d: what NASA, ExoFOP and KOI each say</h1>" in out
+        # the prerendered body is the planet's dossier, headed by its name
+        assert "<h1>TOI-700 d</h1>" in out
+        assert "<caption>What each archive says</caption>" in out
 
 
 def test_entity_text_is_escaped_in_attributes_text_and_json_ld():

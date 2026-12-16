@@ -27,7 +27,7 @@ describe("index.html root copy", () => {
 describe("route table", () => {
   it("has one entry per view App.tsx routes, plus the catch-all", () => {
     const patterns = ROUTE_META.map((m) => m.pattern);
-    for (const p of ["/", "/search", "/target/:id", "/conflicts", "/lightcurves", "/followup", "/about", "*"]) {
+    for (const p of ["/", "/search", "/target/:id", "/conflicts", "/lightcurves", "/followup", "/about", "/planets", "*"]) {
       expect(patterns).toContain(p);
     }
   });

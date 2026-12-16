@@ -3,8 +3,8 @@
 identity/build.py rebuilds the derived graph from scratch (``TRUNCATE ... RESTART IDENTITY``),
 so after a rebuild a numeric candidate_id can name a different planet, a TOI that is new tonight
 resolves for the first time, and which of two same-name twins owns a name can change. The page
-heads (api/entity_head.py) and the sitemap (api/routers/sitemap.py) are cached for longer than
-that is tolerable, so they subscribe here.
+heads (api/entity_head.py), the famous planets (api/famous.py) and the sitemap
+(api/routers/sitemap.py) are cached for longer than that is tolerable, so they subscribe here.
 
 The stamp is ``api.queries.graph_stamp``: one primary-key read. ``claim`` hands the check to one
 caller per ``CHECK_S``; that caller reads the stamp on a connection it already holds or opens a

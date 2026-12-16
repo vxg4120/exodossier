@@ -1,10 +1,11 @@
 import { useMemo } from "react";
 import { Link, useParams } from "react-router-dom";
-import { getTarget } from "../api/client";
-import type { Identifier, Sibling, TargetDetail } from "../api/types";
+import { getFamousPlanets, getTarget } from "../api/client";
+import type { FamousPlanet, Identifier, Sibling, TargetDetail } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { fmtNum } from "../lib/format";
 import { dispositionMeta } from "../lib/dispositions";
+import { famousEntry } from "../lib/famous";
 import { Panel } from "../components/Panel";
 import { DispositionBadge } from "../components/DispositionBadge";
 import { SourceBadge } from "../components/SourceBadge";
@@ -49,17 +50,26 @@ export function followupHref(
 export function Target() {
   const { id = "" } = useParams<{ id: string }>();
   const detail = useApi<TargetDetail>(() => getTarget(id), [id]);
+  // only for the link back to /planets: a failed or slow list leaves the dossier as it was
+  const famous = useApi(() => getFamousPlanets(), []);
 
   return (
     <div className="view fadein">
       <Async state={detail} loadingLabel="Resolving target" loadingRows={10}>
-        {(t) => <TargetCard detail={t} />}
+        {(t) => (
+          <TargetCard
+            detail={t}
+            famous={famous.data ? famousEntry(famous.data.planets, id, t.candidate.name) : undefined}
+          />
+        )}
       </Async>
     </div>
   );
 }
 
-function TargetCard({ detail }: { detail: TargetDetail }) {
+/** The dossier itself, with the link back to /planets when the target is on the famous list.
+    Exported for its unit test. */
+export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: FamousPlanet }) {
   const { candidate, star } = detail;
   useDocumentTitle(candidate.name ? `${candidate.name} · ExoDossier` : undefined);
   const nConflict = detail.conflict_attributes.length;
@@ -82,6 +92,16 @@ function TargetCard({ detail }: { detail: TargetDetail }) {
             ·
           </span>
           <span className="hint">candidate #{candidate.candidate_id}</span>
+          {famous ? (
+            <>
+              <span className="hint" aria-hidden="true">
+                ·
+              </span>
+              <Link to="/planets" className="hint back-link">
+                Famous planets
+              </Link>
+            </>
+          ) : null}
         </div>
       </header>
 

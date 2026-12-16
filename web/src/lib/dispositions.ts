@@ -26,6 +26,8 @@ export function sourceClass(source: string): string {
   const s = source.toLowerCase();
   if (s.startsWith("exofop")) return "src-exofop";
   if (s === "nea_toi" || s === "nea") return "src-nea";
+  // the archive family on the famous-planets list: the NASA Exoplanet Archive tables together
+  if (s === "nasa") return "src-ps";
   if (s === "pscomppars") return "src-pscomppars";
   if (s === "ps") return "src-ps";
   if (s === "koi") return "src-koi";
