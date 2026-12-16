@@ -64,7 +64,7 @@ The pipeline's recovery results are on the site at `/lightcurves`, read from
 A read-only FastAPI service (`api/`, every query parameterized and LIMIT-bounded) over the graph,
 and a Vite + React + TypeScript SPA (`web/`) served from the same process, sharing one
 instrument-style design with the satellite terminal (dark plate, Fraunces headings, mono data).
-Live at <https://exo.vibcreates.com>.
+Live at <https://exoplanetdata.org>.
 The origin has one source of truth, `site.origin` in `web/public/seo-routes.json`;
 `python scripts/set_origin.py https://new.domain` moves every copy of it (the static shell's
 canonical, share tags and JSON-LD, this line) at once, and `tests/test_origin.py` fails while any

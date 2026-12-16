@@ -14,7 +14,7 @@
     <meta name="author" content="Vibhav Gupta" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="theme-color" content="#07090c" />
-    <link rel="canonical" href="https://exo.vibcreates.com/" />
+    <link rel="canonical" href="https://exoplanetdata.org/" />
 
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="ExoDossier" />
@@ -23,8 +23,8 @@
       property="og:description"
       content="What changed across the retained archive snapshots: the confirmed list's growth, the new planets and who found them, TESS follow-up verdicts, the candidate queue and the conflict corpus."
     />
-    <meta property="og:url" content="https://exo.vibcreates.com/" />
-    <meta property="og:image" content="https://exo.vibcreates.com/og.png" />
+    <meta property="og:url" content="https://exoplanetdata.org/" />
+    <meta property="og:image" content="https://exoplanetdata.org/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="The ExoDossier overview page, showing its catalog counts on the day the image was captured." />
@@ -35,7 +35,7 @@
       name="twitter:description"
       content="What changed across the retained archive snapshots: the confirmed list's growth, the new planets and who found them, TESS follow-up verdicts, the candidate queue and the conflict corpus."
     />
-    <meta name="twitter:image" content="https://exo.vibcreates.com/og.png" />
+    <meta name="twitter:image" content="https://exoplanetdata.org/og.png" />
 
     <script type="application/ld+json">
     {
@@ -43,9 +43,9 @@
       "@graph": [
         {
           "@type": "WebSite",
-          "@id": "https://exo.vibcreates.com/#website",
+          "@id": "https://exoplanetdata.org/#website",
           "name": "ExoDossier",
-          "url": "https://exo.vibcreates.com/",
+          "url": "https://exoplanetdata.org/",
           "description": "A read-only catalog over the exoplanet identity graph. It crosswalks TIC, TOI, CTOI, KOI and Gaia identifiers, records what each source asserts with its provenance, and shows where the NASA Exoplanet Archive, ExoFOP and the Kepler KOI table disagree about the same star or candidate. It surfaces disagreement and does not adjudicate.",
           "author": { "@id": "https://vibcreates.com/#vib" }
         },
@@ -57,10 +57,10 @@
         },
         {
           "@type": "Dataset",
-          "@id": "https://exo.vibcreates.com/#dataset",
+          "@id": "https://exoplanetdata.org/#dataset",
           "name": "ExoDossier exoplanet identity graph",
           "description": "One resolved record per host star and candidate, stitched from the NASA Exoplanet Archive, ExoFOP and the Kepler KOI table, with every source assertion kept alongside its provenance and the cross-source conflicts in disposition, planet radius and host temperature computed from them. The catalog is read-only and recomputed as the archives refresh. The source values come from their archives and are reused under each archive's public-use terms, and only ExoDossier's own code and derived outputs are MIT-licensed.",
-          "url": "https://exo.vibcreates.com/",
+          "url": "https://exoplanetdata.org/",
           "creator": { "@id": "https://vibcreates.com/#vib" },
           "isAccessibleForFree": true,
           "license": {
@@ -92,31 +92,31 @@
             {
               "@type": "DataDownload",
               "name": "Catalog statistics",
-              "contentUrl": "https://exo.vibcreates.com/api/stats",
+              "contentUrl": "https://exoplanetdata.org/api/stats",
               "encodingFormat": "application/json"
             },
             {
               "@type": "DataDownload",
               "name": "Cross-source conflicts",
-              "contentUrl": "https://exo.vibcreates.com/api/conflicts",
+              "contentUrl": "https://exoplanetdata.org/api/conflicts",
               "encodingFormat": "application/json"
             },
             {
               "@type": "DataDownload",
               "name": "Conflict types and counts",
-              "contentUrl": "https://exo.vibcreates.com/api/conflicts/types",
+              "contentUrl": "https://exoplanetdata.org/api/conflicts/types",
               "encodingFormat": "application/json"
             },
             {
               "@type": "DataDownload",
               "name": "Light-curve recovery summary",
-              "contentUrl": "https://exo.vibcreates.com/api/lightcurves/summary",
+              "contentUrl": "https://exoplanetdata.org/api/lightcurves/summary",
               "encodingFormat": "application/json"
             },
             {
               "@type": "DataDownload",
               "name": "Data source attribution",
-              "contentUrl": "https://exo.vibcreates.com/api/attribution",
+              "contentUrl": "https://exoplanetdata.org/api/attribution",
               "encodingFormat": "application/json"
             }
           ]
