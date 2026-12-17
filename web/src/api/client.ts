@@ -152,7 +152,11 @@ function mockTarget(id: string): TargetDetail {
 
 function mockConflicts(type: ConflictType, limit: number, offset: number): ConflictsResponse {
   const f = conflictFixtures[type];
-  return { ...f, rows: f.rows.slice(offset, offset + limit), limit, offset };
+  // The fixture keeps the real corpus's total (thousands) but ships one page of rows, so the
+  // pager would offer pages the mock cannot fill and land on "Nothing on this page", a state
+  // that means the list shrank. The total here counts the rows the mock can serve, as the
+  // light-curve mock already does; the tab badges still show the snapshot's counts.
+  return { ...f, rows: f.rows.slice(offset, offset + limit), total: f.rows.length, limit, offset };
 }
 
 /* ---- public API ----------------------------------------------------------- */

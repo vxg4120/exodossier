@@ -6,6 +6,7 @@ The unit tests run on a small inline shell and need no build. The TestClient tes
 """
 
 import html
+import os
 import pathlib
 import re
 import warnings
@@ -115,7 +116,12 @@ def test_values_are_html_escaped():
 _DIST = pathlib.Path(__file__).resolve().parent.parent / "web" / "dist" / "index.html"
 
 
-@pytest.mark.skipif(not _DIST.exists(), reason="web/dist/index.html absent; build the web first")
+# CI's web job builds the SPA and sets REQUIRE_WEB_DIST, so there a missing build fails this test
+# instead of skipping it.
+@pytest.mark.skipif(
+    not _DIST.exists() and not os.environ.get("REQUIRE_WEB_DIST"),
+    reason="web/dist/index.html absent; build the web first",
+)
 def test_served_shell_heads(monkeypatch):
     from fastapi.testclient import TestClient
 

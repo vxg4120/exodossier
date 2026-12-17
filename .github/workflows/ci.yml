@@ -9,7 +9,8 @@ name: CI
 #                    assert on the populated catalog and skip on this empty database; everything
 #                    else (schema, planted fixtures, API contracts, the MCP server's own
 #                    error paths) runs for real. No live network pulls ever happen here.
-#   web            — the SPA: pnpm install, the vitest unit tests, then tsc + vite build.
+#   web            — the SPA: pnpm install, the vitest unit tests, tsc + vite build, then the
+#                    Python tests that serve the built shell.
 
 on:
   push:
@@ -106,3 +107,20 @@ jobs:
 
       - name: Type-check and build
         run: pnpm build
+
+      # The tests that serve the built SPA (the per-route head, the 404 shell, the root page)
+      # skip wherever web/dist is absent, which is every Python job above. They run here, on the
+      # build just made; REQUIRE_WEB_DIST turns a missing build into a failure, not a skip.
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Served-shell tests against the build
+        working-directory: .
+        env:
+          REQUIRE_WEB_DIST: "1"
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt -r requirements-api.txt
+          pytest -W error -rs tests/test_seo_head.py

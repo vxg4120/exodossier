@@ -212,3 +212,13 @@ closed port all passed; `pnpm build` clean.
       canonicals stay self-consistent; a stable tie-break belongs in the resolver.
 - [ ] L. Measure the sitemap's cold compute and the head query on the real graph (E still
       applies: the owner lookups match lower() without an index).
+
+# Testing gaps closed, 2026-12-16
+- [x] useApi has its own tests (jsdom, five cases: plain clear, kept page, new keepKey, failed run
+      and Retry, stale answer). Writing them found a latent trap: with a loader function that
+      keeps its identity across renders the hook never refetched, because useCallback(loader,
+      deps) handed the same function back; the loader is wrapped now.
+- [x] The offline fixture mode's pagers count the rows the mock can serve, not the real
+      corpus's total, so Next no longer lands on "Nothing on this page".
+- [x] CI's web job runs the Python tests that serve the built shell (they skipped in every
+      Python job, which has no build); REQUIRE_WEB_DIST turns a missing build into a failure.
