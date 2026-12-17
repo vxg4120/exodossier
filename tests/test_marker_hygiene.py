@@ -26,9 +26,15 @@ _DB_FIXTURES = {"db_conn", "clean_graph", "client", "planted", "lc_db", "synthet
 _CLIENT_NAMES = {"client", "TestClient"}
 # Tests that build the app client on purpose without a database: the shell-head test serves a
 # static file, and the lifespan test monkeypatches every cache warmer before the app starts.
+# The target-head and crawler tests replace the one database lookup each route makes.
 # Listing them here is the declaration; a new entry needs the same kind of justification.
 _DB_FREE_API_TESTS = {
     "test_seo_head.py::test_served_shell_heads",
+    "test_entity_head.py::test_served_target_heads",
+    "test_sitemap.py::test_served_robots_txt",
+    "test_sitemap.py::test_served_sitemap_is_one_urlset_and_is_memoised",
+    "test_sitemap.py::test_served_sitemap_becomes_an_index_past_the_chunk_size",
+    "test_sitemap.py::test_served_sitemap_without_a_database_lists_the_sections_and_remembers_nothing",
     "test_stories_cache.py::test_the_lifespan_warms_the_stories_cache",
 }
 

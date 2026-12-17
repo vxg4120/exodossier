@@ -24,6 +24,7 @@ Disagreements are surfaced, never adjudicated.
 from __future__ import annotations
 
 import html
+import os
 import re
 from decimal import Decimal
 from fractions import Fraction
@@ -935,10 +936,290 @@ def target_conflicts(db: psycopg.Connection, ident: str | int) -> dict[str, Any]
 
 
 # ---------------------------------------------------------------------------------------------
+# public addresses — one preferred /target/{id} per planet, the page heads and the sitemap
+# ---------------------------------------------------------------------------------------------
+# Every identifier of a planet resolves to the same dossier (TOI, KOI, TIC, planet name, the
+# numeric id), so each page needs ONE canonical address, and it must name the same planet after
+# the nightly rebuild. The numeric candidate_id cannot be one: identity/build.py renumbers
+# candidates (TRUNCATE ... RESTART IDENTITY). The graph's canonical_name is the preferred
+# designation (identity.normalize.canonical_candidate_name: published planet name > TOI > KOI >
+# CTOI) and is the address when _resolve_candidate_id brings it back to the same planet; failing
+# that, the planet's own TOI, KOI or CTOI designation is, under the same condition. A planet with
+# none of these (a second, unanchored "Kepler-9 b" with no designation of its own) has no stable
+# address: its pages canonicalise to themselves and it stays out of the sitemap.
+
+# The name lookup _resolve_candidate_id performs for a token, as a correlated expression over a
+# name column: the lowest candidate whose canonical name or candidate-level identifier matches.
+_NAME_OWNER_SQL = """
+    (SELECT min(x.candidate_id) FROM (
+         SELECT c2.candidate_id FROM candidate c2
+         WHERE lower(c2.canonical_name) = lower({col})
+         UNION ALL
+         SELECT ei2.candidate_id FROM entity_identifier ei2
+         WHERE ei2.candidate_id IS NOT NULL AND lower(ei2.id_value) = lower({col})
+     ) x)"""
+
+_FALLBACK_NAME = re.compile(r"^star \d+$")
+
+# candidate-level designations that survive a rebuild, most preferred first
+STABLE_ID_TYPES = ("toi", "koi", "ctoi")
+
+
+def _path_token(token: str | None) -> bool:
+    """A token the resolver reads back as itself from one path segment."""
+    return bool(
+        token
+        and token == token.strip()
+        and ascii_int(token) is None  # a numeric token would resolve as a candidate_id
+        and "/" not in token  # a path segment cannot carry one
+    )
+
+
+def preferred_target_id(
+    eid: int,
+    name: str | None,
+    name_owner_eid: int | None,
+    designations: list[dict[str, Any]] | tuple = (),
+) -> str | None:
+    """The one path token a planet's pages canonicalise to, or None when it has no stable one.
+
+    Its canonical name when that name resolves back to this planet (``name_owner_eid == eid``),
+    else the first of its TOI, KOI and CTOI designations (``{"id_type", "id_value",
+    "owner_eid"}``, the owner found the same way) that does. Never the numeric id, which the
+    rebuild reassigns. Pure; the owners come from the queries below."""
+    if _path_token(name) and name_owner_eid == eid and not _FALLBACK_NAME.match(name or ""):
+        return name
+    rank = {t: i for i, t in enumerate(STABLE_ID_TYPES)}
+    for d in sorted(
+        (d for d in designations if d["id_type"] in rank),
+        key=lambda d: (rank[d["id_type"]], d["id_value"]),
+    ):
+        if _path_token(d["id_value"]) and d["owner_eid"] == eid:
+            return d["id_value"]
+    return None
+
+
+def graph_stamp(db: psycopg.Connection) -> str | None:
+    """What changes when the graph is rebuilt: the first candidate's insert time and the highest
+    candidate_id (both read off the primary key). None for an empty graph."""
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT (SELECT created_at FROM candidate ORDER BY candidate_id LIMIT 1) AS t, "
+            "(SELECT max(candidate_id) FROM candidate) AS n"
+        )
+        row = cur.fetchone()
+    t, n = (row["t"], row["n"]) if isinstance(row, dict) else row
+    return None if t is None else f"{t.isoformat()}#{n}"
+
+
+def target_head_facts(db: psycopg.Connection, ident: str) -> dict[str, Any] | None:
+    """What a /target/{ident} page head says, or None when nothing resolves.
+
+    After the resolver's indexed lookups, one statement gathers the planet's representative row
+    and host, every claim on the planet and its host (the conflict flags come from the same
+    ``_attribute_conflict`` the dossier uses, so the head and the page agree), the crosswalk,
+    the discovery facility, and the owner of its canonical name and of each of its TOI, KOI and
+    CTOI designations (for ``preferred_target_id``). Every lookup inside it goes through an
+    index (candidate_id, star_id, pl_name) except the owner lookups, which match
+    case-insensitively exactly as the resolver does."""
+    cid = _resolve_candidate_id(db, ident)
+    if cid is None:
+        return None
+    with db.cursor() as cur:
+        cur.execute(
+            f"""
+            WITH {_identity_cte('candidate_id')},
+            grp AS (SELECT eid, host_id FROM candidate_identity WHERE candidate_id = %(cid)s),
+            cids AS (SELECT t.candidate_id FROM candidate_identity t JOIN grp USING (eid)),
+            sids AS (SELECT h.star_id FROM host_identity h JOIN grp USING (host_id)),
+            claims AS (
+                SELECT sa.attribute, sa.source, sa.value, dm.canonical_disposition
+                FROM source_assertion sa
+                LEFT JOIN disposition_mapping dm
+                  ON sa.attribute = 'disposition'
+                 AND dm.source = sa.source AND dm.source_value = sa.value
+                WHERE sa.candidate_id IN (SELECT candidate_id FROM cids)
+                UNION
+                SELECT sa.attribute, sa.source, sa.value, NULL
+                FROM source_assertion sa
+                WHERE sa.star_id IN (SELECT star_id FROM sids)
+            ),
+            ids AS (
+                SELECT id_type, id_value, 'candidate' AS owner FROM entity_identifier
+                WHERE candidate_id IN (SELECT candidate_id FROM cids)
+                UNION
+                SELECT id_type, id_value, 'star' FROM entity_identifier
+                WHERE star_id IN (SELECT star_id FROM sids)
+            )
+            SELECT rep.candidate_id AS eid, rep.canonical_name AS name, rep.disposition,
+                   rep.period_days, rep.planet_radius_re,
+                   s.canonical_name AS host, s.tic_id, s.teff_k,
+                   (SELECT coalesce(json_agg(json_build_object(
+                               'attribute', attribute, 'source', source, 'value', value,
+                               'canonical_disposition', canonical_disposition)
+                           ORDER BY attribute, source, value), '[]'::json)
+                    FROM claims) AS claims,
+                   (SELECT coalesce(json_agg(json_build_object(
+                               'id_type', id_type, 'id_value', id_value, 'owner', owner)
+                           ORDER BY owner, id_type, id_value), '[]'::json)
+                    FROM ids) AS identifiers,
+                   (SELECT p.disc_facility FROM raw_pscomppars p
+                    WHERE p.pl_name = rep.canonical_name AND p.disc_facility IS NOT NULL
+                      AND p.disc_facility <> ''
+                    ORDER BY p.ingest_run_id DESC LIMIT 1) AS disc_facility,
+                   (SELECT oi.eid FROM candidate_identity oi
+                    WHERE oi.candidate_id = {_NAME_OWNER_SQL.format(col='rep.canonical_name')}
+                   ) AS name_owner_eid,
+                   (SELECT coalesce(json_agg(json_build_object(
+                               'id_type', ei.id_type, 'id_value', ei.id_value,
+                               'owner_eid', (SELECT oi.eid FROM candidate_identity oi
+                                             WHERE oi.candidate_id =
+                                             {_NAME_OWNER_SQL.format(col='ei.id_value')}))
+                           ORDER BY ei.id_type, ei.id_value), '[]'::json)
+                    FROM entity_identifier ei
+                    WHERE ei.candidate_id IN (SELECT candidate_id FROM cids)
+                      AND ei.id_type IN ('toi', 'koi', 'ctoi')) AS designations
+            FROM grp
+            JOIN candidate rep ON rep.candidate_id = grp.eid
+            JOIN star s ON s.star_id = rep.star_id
+            """,
+            {"cid": cid, "ids": [cid]},
+        )
+        row = cur.fetchone()
+    if row is None:
+        return None
+    claims = row["claims"]
+    by_attr: dict[str, list[dict]] = {}
+    for c in claims:
+        by_attr.setdefault(c["attribute"], []).append(c)
+    conflicts = [
+        attr for attr, meta in ATTRIBUTES.items()
+        if attr in by_attr and _attribute_conflict(attr, meta, by_attr[attr])
+    ]
+    return {
+        "eid": row["eid"],
+        "preferred_id": preferred_target_id(row["eid"], row["name"], row["name_owner_eid"],
+                                            row["designations"]),
+        "name": row["name"],
+        "disposition": row["disposition"],
+        "period_days": _f(row["period_days"]),
+        "planet_radius_re": _f(row["planet_radius_re"]),
+        "host": row["host"],
+        "tic_id": str(row["tic_id"]) if row["tic_id"] is not None else None,
+        "teff_k": _f(row["teff_k"]),
+        "disc_facility": row["disc_facility"],
+        "claims": claims,
+        "identifiers": row["identifiers"],
+        "conflict_attributes": conflicts,
+    }
+
+
+# Confirmed planets whose canonical name is a designation, not a name, stay out of the sitemap:
+# the build spells those "TOI 700.01", "KOI K00752.01", "CTOI ..." or "star 12" (with a space),
+# while a published name such as "TOI-700 d" or "KOI-142 c" takes a hyphen.
+_DESIGNATION = re.compile(r"^(?:TOI|KOI|CTOI) |^star \d+$")
+
+
+def sitemap_targets(db: psycopg.Connection) -> list[dict[str, Any]]:
+    """The planets whose pages carry something worth indexing, one row per planet:
+    ``{"eid", "preferred_id", "name", "reason"}``, ordered by eid. A planet with no stable
+    address (``preferred_target_id`` is None) is left out: its only address is renumbered.
+
+    Kept: named confirmed planets (CONFIRMED or KNOWN_PLANET), and every planet or host with at
+    least one recorded conflict (any attribute with a threshold in ``ATTRIBUTES``, counted on the
+    same guarded identity as the corpus; a host's conflict lists its representative planet).
+    Thin pages (an unconflicted candidate, a false positive nobody disputes) are left out. Full
+    scans, one per conflict attribute: the caller caches the result."""
+    conflicted: set[int] = set()
+    with db.cursor() as cur:
+        cur.execute(f"{_DISPO_CTE} SELECT eid FROM conflicted")
+        conflicted.update(r["eid"] for r in cur.fetchall())
+        for attr, meta in ATTRIBUTES.items():
+            if meta["kind"] != "numeric" or meta.get("threshold") is None:
+                continue
+            level = "candidate_id" if meta["level"] == "candidate" else "star_id"
+            cur.execute(
+                f"{_numeric_conflict_cte(level)} SELECT eid FROM conflicted",
+                {"attr": attr, "numre": NUM_RE, "threshold": meta["threshold"]},
+            )
+            conflicted.update(r["eid"] for r in cur.fetchall())
+        cur.execute(
+            f"""
+            WITH {_identity_cte()},
+            reps AS (SELECT DISTINCT eid FROM candidate_identity),
+            listed AS (
+                SELECT c.candidate_id AS eid, c.canonical_name AS name, c.disposition
+                FROM reps JOIN candidate c ON c.candidate_id = reps.eid
+                WHERE c.candidate_id = ANY(%(conflicted)s)
+                   OR c.disposition IN ('CONFIRMED', 'KNOWN_PLANET')
+            ),
+            designations AS (
+                SELECT ci.eid, ei.id_type, ei.id_value
+                FROM candidate_identity ci
+                JOIN entity_identifier ei ON ei.candidate_id = ci.candidate_id
+                WHERE ci.eid IN (SELECT eid FROM listed)
+                  AND ei.id_type IN ('toi', 'koi', 'ctoi')
+            ),
+            hits AS (
+                SELECT lower(canonical_name) AS k, candidate_id FROM candidate
+                UNION ALL
+                SELECT lower(id_value), candidate_id FROM entity_identifier
+                WHERE candidate_id IS NOT NULL
+            ),
+            owner AS (
+                SELECT k, min(candidate_id) AS candidate_id FROM hits
+                WHERE k IN (SELECT lower(name) FROM listed
+                            UNION SELECT lower(id_value) FROM designations)
+                GROUP BY k
+            )
+            SELECT l.eid, l.name, l.disposition, oi.eid AS name_owner_eid,
+                   (SELECT coalesce(json_agg(json_build_object(
+                               'id_type', d.id_type, 'id_value', d.id_value,
+                               'owner_eid', di.eid)), '[]'::json)
+                    FROM designations d
+                    LEFT JOIN owner o2 ON o2.k = lower(d.id_value)
+                    LEFT JOIN candidate_identity di ON di.candidate_id = o2.candidate_id
+                    WHERE d.eid = l.eid) AS designations
+            FROM listed l
+            LEFT JOIN owner o ON o.k = lower(l.name)
+            LEFT JOIN candidate_identity oi ON oi.candidate_id = o.candidate_id
+            ORDER BY l.eid
+            """,
+            {"conflicted": sorted(conflicted)},
+        )
+        rows = cur.fetchall()
+    out = []
+    for r in rows:
+        if r["eid"] in conflicted:
+            reason = "conflict"
+        elif not _DESIGNATION.match(r["name"] or ""):
+            reason = "confirmed"
+        else:
+            continue  # confirmed, but known only by a designation: a thin page
+        preferred = preferred_target_id(r["eid"], r["name"], r["name_owner_eid"],
+                                        r["designations"])
+        if preferred is None:
+            continue  # no address that survives the rebuild: nothing stable to list
+        out.append({"eid": r["eid"], "preferred_id": preferred, "name": r["name"],
+                    "reason": reason})
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
 # attribution
 # ---------------------------------------------------------------------------------------------
+# Where the sibling satellite app lives. It moves to its own domain independently of this one, so
+# the link is configuration, not code: ORBITAL_ORIGIN (scheme + host, no path) overrides it.
+ORBITAL_ORIGIN_DEFAULT = "https://orbital.vibcreates.com"
+
+
+def orbital_origin() -> str:
+    """The satellite app's origin, from ORBITAL_ORIGIN, without a trailing slash."""
+    return (os.environ.get("ORBITAL_ORIGIN") or ORBITAL_ORIGIN_DEFAULT).strip().rstrip("/")
+
+
 def attribution() -> dict[str, Any]:
-    """Data provenance + citations. Static; no DB access."""
+    """Data provenance + citations. No DB access; static but for the satellite app's origin."""
     return {
         "summary": (
             "ExoDossier surfaces where the exoplanet archives disagree, with full provenance. It "
@@ -1009,7 +1290,7 @@ def attribution() -> dict[str, Any]:
                             "element sets and the owners from Orbital Economy Intelligence, which "
                             "builds them from CelesTrak's satellite catalog and element sets, "
                             "Space-Track's element-set history and Jonathan McDowell's GCAT.",
-                "url": "https://orbital.vibcreates.com/",
+                "url": f"{orbital_origin()}/",
                 "citation": (
                     "Satellite catalog and element-set data from CelesTrak (celestrak.org), "
                     "maintained by Dr. T.S. Kelso, and from Space-Track (space-track.org). "

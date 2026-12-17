@@ -18,17 +18,20 @@ from api.seo import load_routes, match, render_head  # noqa: E402
 
 pytestmark = pytest.mark.filterwarnings(r"ignore:Using `httpx`")
 
-SHELL = """<!doctype html>
+# the route table's origin, so the expectations follow scripts/set_origin.py
+ORIGIN = load_routes()["site"]["origin"]
+
+SHELL = f"""<!doctype html>
 <html><head>
 <title>ExoDossier · Exoplanet Conflict Explorer</title>
 <meta
   name="description"
   content="root description"
 />
-<link rel="canonical" href="https://exo.vibcreates.com/" />
+<link rel="canonical" href="{ORIGIN}/" />
 <meta property="og:title" content="root" />
 <meta property="og:description" content="root description" />
-<meta property="og:url" content="https://exo.vibcreates.com/" />
+<meta property="og:url" content="{ORIGIN}/" />
 <meta name="twitter:title" content="root" />
 <meta name="twitter:description" content="root description" />
 </head><body><div id="root"></div></body></html>"""
@@ -50,8 +53,8 @@ def test_root():
     out, status = render_head(SHELL, "/")
     assert status == 200
     assert _title(out) == "ExoDossier · Exoplanet Conflict Explorer"
-    assert _attr(out, 'rel="canonical"', "href") == "https://exo.vibcreates.com/"
-    assert _attr(out, 'property="og:url"', "content") == "https://exo.vibcreates.com/"
+    assert _attr(out, 'rel="canonical"', "href") == f"{ORIGIN}/"
+    assert _attr(out, 'property="og:url"', "content") == f"{ORIGIN}/"
     assert 'name="robots"' not in out
     # the landing is a story page: its own description from the route table, not the site's line
     desc = html.unescape(_attr(out, 'name="description"', "content"))
@@ -63,7 +66,7 @@ def test_target_keeps_param_case_and_sets_title():
     out, status = render_head(SHELL, "/target/123")
     assert status == 200
     assert _title(out) == "Target · ExoDossier"
-    assert _attr(out, 'rel="canonical"', "href") == "https://exo.vibcreates.com/target/123"
+    assert _attr(out, 'rel="canonical"', "href") == f"{ORIGIN}/target/123"
     assert _attr(out, 'property="og:title"', "content") == "Target · ExoDossier"
     assert _attr(out, 'name="twitter:title"', "content") == "Target · ExoDossier"
     assert _attr(out, 'name="description"', "content").startswith("One candidate and its host star")
@@ -71,21 +74,21 @@ def test_target_keeps_param_case_and_sets_title():
         out, 'name="description"', "content"
     )
     out, _ = render_head(SHELL, "/target/TOI-1234.01")
-    assert _attr(out, 'rel="canonical"', "href") == "https://exo.vibcreates.com/target/TOI-1234.01"
+    assert _attr(out, 'rel="canonical"', "href") == f"{ORIGIN}/target/TOI-1234.01"
 
 
 def test_trailing_slash_is_optional_and_stripped():
     out, status = render_head(SHELL, "/conflicts/")
     assert status == 200
     assert _title(out) == "Conflicts · ExoDossier"
-    assert _attr(out, 'rel="canonical"', "href") == "https://exo.vibcreates.com/conflicts"
+    assert _attr(out, 'rel="canonical"', "href") == f"{ORIGIN}/conflicts"
 
 
 def test_static_segments_match_case_insensitively_and_canonicalize_lowercase():
     out, status = render_head(SHELL, "/LightCurves")
     assert status == 200
     assert _title(out) == "Light curves · ExoDossier"
-    assert _attr(out, 'rel="canonical"', "href") == "https://exo.vibcreates.com/lightcurves"
+    assert _attr(out, 'rel="canonical"', "href") == f"{ORIGIN}/lightcurves"
     assert match("/Target/9")["canonical_path"] == "/target/9"
 
 
@@ -113,18 +116,22 @@ _DIST = pathlib.Path(__file__).resolve().parent.parent / "web" / "dist" / "index
 
 
 @pytest.mark.skipif(not _DIST.exists(), reason="web/dist/index.html absent; build the web first")
-def test_served_shell_heads():
+def test_served_shell_heads(monkeypatch):
     from fastapi.testclient import TestClient
 
+    from api import entity_head
     from api.main import app
 
+    # the target's own head needs the database (tests/test_entity_head.py); without one the
+    # route's generic head is served, which is what this test pins
+    monkeypatch.setattr(entity_head, "lookup", lambda ident, origin: None)
     client = TestClient(app)
 
     r = client.get("/target/1")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/html")
     assert _title(r.text) == "Target · ExoDossier"
-    assert _attr(r.text, 'rel="canonical"', "href") == "https://exo.vibcreates.com/target/1"
+    assert _attr(r.text, 'rel="canonical"', "href") == f"{ORIGIN}/target/1"
     assert 'name="robots"' not in r.text
 
     r = client.get("/nope")

@@ -13,6 +13,7 @@ connection strictly READ ONLY — ExoDossier never writes to ``oei`` and never m
 
 import os
 from collections.abc import Iterator
+from contextlib import contextmanager
 
 import psycopg
 from psycopg.rows import dict_row
@@ -31,6 +32,27 @@ def get_db() -> Iterator[psycopg.Connection]:
         conn.row_factory = dict_row
         # Applied to the transaction the first SELECT opens; belt-and-suspenders against writes.
         conn.read_only = True
+        yield conn
+    finally:
+        conn.close()
+
+
+@contextmanager
+def bounded_db(
+    connect_timeout_s: int = 2, lock_timeout_ms: int = 500, statement_timeout_ms: int = 2000
+) -> Iterator[psycopg.Connection]:
+    """A read-only connection like ``get_db`` that gives up instead of waiting: on connecting
+    (an unreachable host), on a lock (the nightly rebuild's TRUNCATE holds ACCESS EXCLUSIVE on
+    the graph until it commits) and on a slow statement. For work that has something to serve
+    without the database (a page head, the sitemap), so it never ties up a worker thread."""
+    conn = get_conn(connect_timeout=connect_timeout_s)
+    try:
+        conn.row_factory = dict_row
+        conn.read_only = True
+        with conn.cursor() as cur:
+            # SET LOCAL lasts for the transaction the first statement opened: this one's
+            cur.execute(f"SET LOCAL lock_timeout = {int(lock_timeout_ms)}")
+            cur.execute(f"SET LOCAL statement_timeout = {int(statement_timeout_ms)}")
         yield conn
     finally:
         conn.close()
