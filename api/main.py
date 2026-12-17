@@ -19,6 +19,7 @@ from api.routers import (
     attribution,
     conflicts,
     lightcurves,
+    planets,
     search,
     sitemap,
     stats,
@@ -66,6 +67,7 @@ app.include_router(conflicts.router, prefix="/api")
 app.include_router(attribution.router, prefix="/api")
 app.include_router(twoskies.router, prefix="/api")
 app.include_router(lightcurves.router, prefix="/api")
+app.include_router(planets.router, prefix="/api")
 # /robots.txt and /sitemap.xml at the root, ahead of the SPA mount below
 app.include_router(sitemap.router)
 
@@ -83,7 +85,7 @@ if (_WEB_DIST / "index.html").exists():
     from fastapi.responses import HTMLResponse
     from fastapi.staticfiles import StaticFiles
 
-    from api import entity_head
+    from api import entity_head, famous
     from api.seo import match, render_head, site_origin
 
     # The shell is read once here; every SPA response is rendered from this string.
@@ -108,14 +110,18 @@ if (_WEB_DIST / "index.html").exists():
         """The shell with its head rewritten for ``path`` (api/seo.py): a deep link carries its own
         title and canonical, and a path no route matches is a real 404 with noindex, while the
         SPA inside still renders its NotFound view. A target page gets its planet's own head
-        (api/entity_head.py), and an id that resolves to nothing is a 404 with noindex too; when
-        the database cannot be asked within its bounds, the route's generic head is served
-        instead."""
+        (api/entity_head.py), and an id that resolves to nothing is a 404 with noindex too; /planets
+        gets the famous planets' list (api/famous.py). When the database cannot be asked within
+        its bounds, the route's generic head is served instead."""
         head = None
         entry = match(path)
         if entry is not None and entry["pattern"] == "/target/:id":
             head = await anyio.to_thread.run_sync(
                 entity_head.lookup, entry["params"]["id"], site_origin(), limiter=_limiter()
+            )
+        elif entry is not None and entry["pattern"] == famous.PATH:
+            head = await anyio.to_thread.run_sync(
+                famous.lookup_head, site_origin(), limiter=_limiter()
             )
         missing = head is entity_head.MISSING
         body, status = render_head(_SHELL, path, head=None if missing else head, missing=missing)

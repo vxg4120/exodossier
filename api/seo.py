@@ -125,11 +125,12 @@ def render_head(
 ) -> tuple[str, int]:
     """The shell with its head rewritten for ``path``, and the status to serve it with.
 
-    ``head`` (api/entity_head.compose) replaces a matched route's generic title, description and
-    canonical with an entity's own and adds its JSON-LD, plus a marker naming the path it was
-    rendered for, so the client leaves a head the server knows more about in place
-    (web/src/seo.ts). ``missing`` says the route matched but its entity does not exist: a 404
-    with noindex, like an unmatched path."""
+    ``head`` (api/entity_head.compose, api/famous.planets_head) replaces a matched route's generic
+    title, description and canonical with an entity's own and adds its JSON-LD, plus a marker
+    naming the path it was rendered for, so the client leaves a head the server knows more about
+    in place (web/src/seo.ts); its ``body``, when it has one, replaces the generic prerendered
+    heading and description (``render_body``). ``missing`` says the route matched but its entity
+    does not exist: a 404 with noindex, like an unmatched path."""
     origin = site_origin()
     entry = match(path)
     if entry is not None and head is not None and not missing and not entry.get("noindex"):
@@ -158,7 +159,8 @@ def render_head(
     out = _set_attr(out, "meta", "property", "og:description", "content", entry["description"])
     out = _set_attr(out, "meta", "name", "twitter:title", "content", entry["title"])
     out = _set_attr(out, "meta", "name", "twitter:description", "content", entry["description"])
-    out = _fill_root(out, entry["title"], entry["description"])
+    out = _fill_root(out, entry["title"], entry["description"],
+                     head.get("body") if head is not None else None)
     out = _ROBOTS.sub("", out)
     if canonical:
         out = _set_attr(out, "link", "rel", "canonical", "href", canonical)
@@ -200,8 +202,7 @@ def _heading(site: str, title: str) -> str:
     return title[: -len(suffix)] if title.endswith(suffix) else title
 
 
-def _fill_root(shell: str, title: str, description: str) -> str:
-    table = load_routes()
+def _nav(table: dict[str, Any]) -> str:
     site = table["site"]["name"]
     links = []
     for r in table["routes"]:
@@ -212,11 +213,66 @@ def _fill_root(shell: str, title: str, description: str) -> str:
         links.append(
             f'<li><a href="{html.escape(pattern, quote=True)}">{html.escape(label)}</a></li>'
         )
+    return f'<nav aria-label="{html.escape(site, quote=True)}"><ul>{"".join(links)}</ul></nav>'
+
+
+# a site-relative path: one leading slash not followed by another slash or a backslash (browsers
+# read "/\\host" as "//host"), and no backslash, whitespace or control character anywhere
+_SITE_PATH = re.compile(r"/(?![/\\])[^\\\s\x00-\x1f\x7f]*\Z")
+
+
+def _item(item: dict[str, Any]) -> str:
+    """One list entry: plain text, or a link (site-relative paths only) and the text after it."""
+    href = item.get("href")
+    text = html.escape(item.get("text", ""))
+    if href and _SITE_PATH.match(href):
+        text = f'<a href="{html.escape(href, quote=True)}">{text}</a>'
+    details = " ".join(html.escape(d) for d in item.get("details", ()) if d)
+    return f"<li>{text}{' ' + details if details else ''}</li>"
+
+
+def _block(block: dict[str, Any]) -> str:
+    kind = block.get("type")
+    if kind == "p":
+        return f"<p>{html.escape(block['text'])}</p>"
+    if kind == "h2":
+        return f"<h2>{html.escape(block['text'])}</h2>"
+    if kind == "list":
+        title = f"<h2>{html.escape(block['title'])}</h2>" if block.get("title") else ""
+        return f"{title}<ul>{''.join(_item(i) for i in block['items'])}</ul>"
+    if kind == "table":
+        columns = ["Attribute", *block["columns"]]
+        head = "".join(f'<th scope="col">{html.escape(c)}</th>' for c in columns)
+        rows = "".join(
+            f'<tr><th scope="row">{html.escape(r["label"])}</th>'
+            + "".join(f"<td>{html.escape(c)}</td>" for c in r["cells"])
+            + "</tr>"
+            for r in block["rows"]
+        )
+        return (f"<table><caption>{html.escape(block['caption'])}</caption>"
+                f"<thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>")
+    return ""
+
+
+def render_body(body: dict[str, Any]) -> str:
+    """An entity's prerendered content (``{"heading", "blocks"}``; api/entity_head.dossier_body,
+    api/famous.planets_body): every string escaped here, whatever the database held."""
+    return f"<h1>{html.escape(body['heading'])}</h1>" + "".join(
+        _block(b) for b in body.get("blocks", ())
+    )
+
+
+def _fill_root(shell: str, title: str, description: str,
+               body: dict[str, Any] | None = None) -> str:
+    table = load_routes()
+    site = table["site"]["name"]
+    content = (
+        render_body(body) if body is not None
+        else f"<h1>{html.escape(_heading(site, title))}</h1><p>{html.escape(description)}</p>"
+    )
     block = (
         '<div id="root"{attrs}><div class="prerender">'
-        f"<h1>{html.escape(_heading(site, title))}</h1>"
-        f"<p>{html.escape(description)}</p>"
-        f'<nav aria-label="{html.escape(site, quote=True)}"><ul>{"".join(links)}</ul></nav>'
+        f"{content}{_nav(table)}"
         "<!-- /prerender --></div></div>"
     )
     return _ROOT_DIV.sub(lambda m: block.replace("{attrs}", m.group("attrs"), 1), shell, count=1)

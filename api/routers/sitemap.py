@@ -4,7 +4,8 @@ Both are built from the route table's origin (``api.seo.site_origin``), so a dom
 (scripts/set_origin.py) moves them with everything else. The sitemap lists the static sections
 from the same table, then the substantive target pages from ``api.queries.sitemap_targets``:
 named confirmed planets and every planet or host with a recorded conflict, each at its one
-preferred address (the canonical its page head declares). Thin pages stay out.
+preferred address (the canonical its page head declares), with the famous planets that /planets
+lists (api/famous.py) first among them. Thin pages stay out.
 
 The protocol caps a sitemap at 50,000 URLs; past ``CHUNK`` URLs, /sitemap.xml becomes a sitemap
 index over /sitemap-1.xml, /sitemap-2.xml, ... The URL list is a handful of full-graph scans that
@@ -20,13 +21,14 @@ These routes sit outside /api and are registered before the SPA mount, so they w
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from xml.sax.saxutils import escape
 
 import psycopg
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 
-from api import graph_stamp
+from api import famous, graph_stamp
 from api.cache import RefreshingCache
 from api.deps import bounded_db
 from api.entity_head import target_path
@@ -54,11 +56,13 @@ def static_paths() -> list[str]:
     ]
 
 
-def all_paths(targets: list[dict]) -> list[str]:
-    """Sections first, then one path per planet, each once."""
+def all_paths(targets: list[dict], famous_paths: Sequence[str] = ()) -> list[str]:
+    """Sections first, then the famous planets (api/famous.py), then one path per planet, each
+    once."""
     seen: set[str] = set()
     out = []
-    for p in [*static_paths(), *(target_path(t["preferred_id"]) for t in targets)]:
+    for p in [*static_paths(), *famous_paths,
+              *(target_path(t["preferred_id"]) for t in targets)]:
         if p not in seen:
             seen.add(p)
             out.append(p)
@@ -96,7 +100,11 @@ def _refresh() -> list[str]:
     # full-graph scans: minutes are allowed, a lock held by the rebuild is not waited on
     with bounded_db(connect_timeout_s=5, lock_timeout_ms=5000,
                     statement_timeout_ms=300_000) as conn:
-        return all_paths(sitemap_targets(conn))
+        # the famous planets are named confirmed planets, so sitemap_targets lists them already;
+        # they are added by their own paths as well so that a change to its filter (or a famous
+        # planet the graph holds as a candidate) cannot drop the pages /planets links to
+        famous_paths = [p["path"] for p in famous.compute(conn)["planets"]]
+        return all_paths(sitemap_targets(conn), famous_paths)
 
 
 sitemap_cache: RefreshingCache[list[str]] = RefreshingCache("sitemap", SITEMAP_TTL_S, _refresh)
