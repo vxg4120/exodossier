@@ -16,9 +16,10 @@ def _database_url() -> str:
     return os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL)
 
 
-def get_conn() -> psycopg.Connection:
-    """Return a psycopg connection to DATABASE_URL, autocommit off (the default)."""
-    return psycopg.connect(_database_url())
+def get_conn(**kwargs) -> psycopg.Connection:
+    """Return a psycopg connection to DATABASE_URL, autocommit off (the default). Keyword
+    arguments (e.g. ``connect_timeout``) go to ``psycopg.connect``."""
+    return psycopg.connect(_database_url(), **kwargs)
 
 
 def get_autocommit_conn() -> psycopg.Connection:

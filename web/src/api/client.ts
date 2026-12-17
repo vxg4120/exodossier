@@ -10,6 +10,7 @@ import type {
   Attribution,
   ConflictsResponse,
   ConflictType,
+  FamousPlanetsResponse,
   LightcurveCohort,
   LightcurveResults,
   LightcurveSummary,
@@ -29,6 +30,7 @@ import conflictsTeff from "./fixtures/conflicts_teff.json";
 import attributionFixture from "./fixtures/attribution.json";
 import storiesFixture from "./fixtures/stories.json";
 import lightcurvesFixture from "./fixtures/lightcurves.json";
+import famousFixture from "./fixtures/famous.json";
 
 export const MOCK = import.meta.env.VITE_API_MOCK === "1";
 
@@ -242,4 +244,11 @@ export function getLightcurveResults(
 export function getStories(): Promise<Stories> {
   if (MOCK) return delay(storiesFixture as Stories);
   return realGet<Stories>("/stories");
+}
+
+/* The famous-planets list lives in api/famous.py; the SPA only renders what the API resolved.
+   The fixture is a few of the mock targets, its figures taken from their claims in targets.json. */
+export function getFamousPlanets(): Promise<FamousPlanetsResponse> {
+  if (MOCK) return delay(famousFixture as unknown as FamousPlanetsResponse);
+  return realGet<FamousPlanetsResponse>("/planets/famous");
 }

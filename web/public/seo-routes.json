@@ -30,6 +30,12 @@
       "description": "This page lists the candidates and host stars whose sources disagree on disposition, on planet radius by more than 10 percent, or on host temperature by more than 5 percent, as ExoFOP, the NASA TOI table, the Kepler KOI table and the Archive's per-publication and composite tables describe them."
     },
     {
+      "pattern": "/planets",
+      "end": true,
+      "title": "Famous exoplanets: what each archive says · ExoDossier",
+      "description": "The exoplanets people search for by name, with what the NASA Exoplanet Archive, NASA's TOI table, ExoFOP and the Kepler KOI table each assert about them, side by side, and where those archives disagree."
+    },
+    {
       "pattern": "/lightcurves",
       "end": true,
       "title": "Light curves · ExoDossier",

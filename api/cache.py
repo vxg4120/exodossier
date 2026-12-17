@@ -41,6 +41,13 @@ class RefreshingCache[T]:
             self._entry = None
             self.refreshing = False
 
+    def expire(self) -> None:
+        """Mark the value stale: the next ``get`` still serves it and starts one background
+        refresh (a source rebuilt under it, e.g. api/graph_stamp.py)."""
+        with self._state:
+            if self._entry is not None:
+                self._entry = (float("-inf"), self._entry[1])
+
     def get(self, compute: Callable[[], T]) -> T:
         with self._state:
             entry = self._entry

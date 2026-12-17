@@ -19,7 +19,9 @@ from api.routers import (
     attribution,
     conflicts,
     lightcurves,
+    planets,
     search,
+    sitemap,
     stats,
     stories,
     target,
@@ -34,6 +36,8 @@ async def lifespan(_app: FastAPI):
     stats.stats_cache.warm(keep_warm=True)
     stories.stories_cache.warm(keep_warm=True)
     conflicts.first_disposition_page.warm(keep_warm=True)
+    # the first crawler to ask for /sitemap.xml must not wait on its full-graph scans
+    sitemap.sitemap_cache.warm(keep_warm=True)
     yield
 
 
@@ -63,6 +67,9 @@ app.include_router(conflicts.router, prefix="/api")
 app.include_router(attribution.router, prefix="/api")
 app.include_router(twoskies.router, prefix="/api")
 app.include_router(lightcurves.router, prefix="/api")
+app.include_router(planets.router, prefix="/api")
+# /robots.txt and /sitemap.xml at the root, ahead of the SPA mount below
+app.include_router(sitemap.router)
 
 
 @app.get("/api/health", tags=["health"])
@@ -72,19 +79,52 @@ def health():
 
 _WEB_DIST = pathlib.Path(__file__).resolve().parent.parent / "web" / "dist"
 if (_WEB_DIST / "index.html").exists():
+    import anyio
+    import anyio.to_thread
+    from anyio.lowlevel import RunVar
     from fastapi.responses import HTMLResponse
     from fastapi.staticfiles import StaticFiles
 
-    from api.seo import render_head
+    from api import entity_head, famous
+    from api.seo import match, render_head, site_origin
 
     # The shell is read once here; every SPA response is rendered from this string.
     _SHELL = (_WEB_DIST / "index.html").read_text(encoding="utf-8")
 
-    def _shell_response(path: str) -> HTMLResponse:
+    # Head lookups get a few threads of their own rather than the shared pool (40 threads, also
+    # serving every sync endpoint and StaticFiles' reads of /assets/*): a crawler sweeping target
+    # pages while the database is slow queues here instead of stalling the bundles. One per
+    # event loop, as anyio keeps its own default limiter.
+    _HEAD_THREADS = 8
+    _head_limiter: RunVar[anyio.CapacityLimiter] = RunVar("exo_head_limiter")
+
+    def _limiter() -> anyio.CapacityLimiter:
+        try:
+            return _head_limiter.get()
+        except LookupError:
+            limiter = anyio.CapacityLimiter(_HEAD_THREADS)
+            _head_limiter.set(limiter)
+            return limiter
+
+    async def _shell_response(path: str) -> HTMLResponse:
         """The shell with its head rewritten for ``path`` (api/seo.py): a deep link carries its own
         title and canonical, and a path no route matches is a real 404 with noindex, while the
-        SPA inside still renders its NotFound view."""
-        body, status = render_head(_SHELL, path)
+        SPA inside still renders its NotFound view. A target page gets its planet's own head
+        (api/entity_head.py), and an id that resolves to nothing is a 404 with noindex too; /planets
+        gets the famous planets' list (api/famous.py). When the database cannot be asked within
+        its bounds, the route's generic head is served instead."""
+        head = None
+        entry = match(path)
+        if entry is not None and entry["pattern"] == "/target/:id":
+            head = await anyio.to_thread.run_sync(
+                entity_head.lookup, entry["params"]["id"], site_origin(), limiter=_limiter()
+            )
+        elif entry is not None and entry["pattern"] == famous.PATH:
+            head = await anyio.to_thread.run_sync(
+                famous.lookup_head, site_origin(), limiter=_limiter()
+            )
+        missing = head is entity_head.MISSING
+        body, status = render_head(_SHELL, path, head=None if missing else head, missing=missing)
         return HTMLResponse(body, status_code=status, headers={"cache-control": "no-cache"})
 
     class _SpaStaticFiles(StaticFiles):
@@ -98,15 +138,15 @@ if (_WEB_DIST / "index.html").exists():
             # Starlette normalises the mount root to "." before this call, so without it GET /
             # was the one shell served verbatim (and without no-cache) rather than rendered
             if not is_api and path in ("", ".", "index.html"):
-                return _shell_response("/")
+                return await _shell_response("/")
             try:
                 response = await super().get_response(path, scope)
             except StarletteHTTPException as exc:
                 if is_api or exc.status_code != 404:
                     raise
-                return _shell_response("/" + path)
+                return await _shell_response("/" + path)
             if response.status_code == 404 and not is_api:
-                response = _shell_response("/" + path)
+                response = await _shell_response("/" + path)
             return response
 
     app.mount("/", _SpaStaticFiles(directory=str(_WEB_DIST), html=True), name="spa")

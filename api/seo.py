@@ -91,7 +91,10 @@ def _set_attr(shell: str, kind: str, attr: str, key: str, target: str, value: st
 
     def rewrite(m: re.Match[str]) -> str:
         tag = m.group(0)
-        return re.sub(rf"\b{target}=\"[^\"]*\"", f'{target}="{esc}"', tag, count=1, flags=re.S)
+        # a function replacement: entity text (a planet or facility name from the database) may
+        # hold a backslash, which a replacement string would read as an escape or group reference
+        return re.sub(rf"\b{target}=\"[^\"]*\"", lambda _m: f'{target}="{esc}"', tag, count=1,
+                      flags=re.S)
 
     return _tag(kind, attr, key).sub(rewrite, shell, count=1)
 
@@ -102,11 +105,40 @@ def _drop(shell: str, kind: str, attr: str, key: str) -> str:
     )
 
 
-def render_head(shell: str, path: str) -> tuple[str, int]:
-    """The shell with its head rewritten for ``path``, and the status to serve it with."""
-    origin = load_routes()["site"]["origin"].rstrip("/")
+def site_origin() -> str:
+    """Where the site is served: the table's ``site.origin``, the one source of truth for it
+    (scripts/set_origin.py moves it), without a trailing slash."""
+    return load_routes()["site"]["origin"].rstrip("/")
+
+
+def json_for_script(value: Any) -> str:
+    """JSON safe inside a <script> element: no "</script>", no "<!--", no stray entity."""
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+
+def render_head(
+    shell: str,
+    path: str,
+    head: dict[str, Any] | None = None,
+    missing: bool = False,
+) -> tuple[str, int]:
+    """The shell with its head rewritten for ``path``, and the status to serve it with.
+
+    ``head`` (api/entity_head.compose, api/famous.planets_head) replaces a matched route's generic
+    title, description and canonical with an entity's own and adds its JSON-LD, plus a marker
+    naming the path it was rendered for, so the client leaves a head the server knows more about
+    in place (web/src/seo.ts); its ``body``, when it has one, replaces the generic prerendered
+    heading and description (``render_body``). ``missing`` says the route matched but its entity
+    does not exist: a 404 with noindex, like an unmatched path."""
+    origin = site_origin()
     entry = match(path)
-    if entry is None:
+    if entry is not None and head is not None and not missing and not entry.get("noindex"):
+        entry = {**entry, "title": head["title"], "description": head["description"],
+                 "canonical_path": head["canonical_path"]}
+    else:
+        head = None
+    if entry is None or missing:
         entry = {**_catch_all(), "noindex": True}
         status = 404
         canonical = None
@@ -120,13 +152,15 @@ def render_head(shell: str, path: str) -> tuple[str, int]:
         cpath = entry["canonical_path"].rstrip("/")
         canonical = f"{origin}{cpath}" if cpath else f"{origin}/"
 
-    out = _TITLE.sub(f"<title>{html.escape(entry['title'])}</title>", shell, count=1)
+    title_tag = f"<title>{html.escape(entry['title'])}</title>"
+    out = _TITLE.sub(lambda _m: title_tag, shell, count=1)
     out = _set_attr(out, "meta", "name", "description", "content", entry["description"])
     out = _set_attr(out, "meta", "property", "og:title", "content", entry["title"])
     out = _set_attr(out, "meta", "property", "og:description", "content", entry["description"])
     out = _set_attr(out, "meta", "name", "twitter:title", "content", entry["title"])
     out = _set_attr(out, "meta", "name", "twitter:description", "content", entry["description"])
-    out = _fill_root(out, entry["title"], entry["description"])
+    out = _fill_root(out, entry["title"], entry["description"],
+                     head.get("body") if head is not None else None)
     out = _ROBOTS.sub("", out)
     if canonical:
         out = _set_attr(out, "link", "rel", "canonical", "href", canonical)
@@ -136,6 +170,15 @@ def render_head(shell: str, path: str) -> tuple[str, int]:
         out = _drop(out, "meta", "property", "og:url")
         out = out.replace(
             "</head>", '  <meta name="robots" content="noindex" data-route-meta="" />\n</head>', 1
+        )
+    if head is not None:
+        marker = html.escape(path, quote=True)
+        out = out.replace(
+            "</head>",
+            f'  <meta name="exo:head-path" content="{marker}" data-route-meta="" />\n'
+            f'  <script type="application/ld+json" data-route-meta="">'
+            f"{json_for_script(head['jsonld'])}</script>\n</head>",
+            1,
         )
     return out, status
 
@@ -159,8 +202,7 @@ def _heading(site: str, title: str) -> str:
     return title[: -len(suffix)] if title.endswith(suffix) else title
 
 
-def _fill_root(shell: str, title: str, description: str) -> str:
-    table = load_routes()
+def _nav(table: dict[str, Any]) -> str:
     site = table["site"]["name"]
     links = []
     for r in table["routes"]:
@@ -171,11 +213,66 @@ def _fill_root(shell: str, title: str, description: str) -> str:
         links.append(
             f'<li><a href="{html.escape(pattern, quote=True)}">{html.escape(label)}</a></li>'
         )
+    return f'<nav aria-label="{html.escape(site, quote=True)}"><ul>{"".join(links)}</ul></nav>'
+
+
+# a site-relative path: one leading slash not followed by another slash or a backslash (browsers
+# read "/\\host" as "//host"), and no backslash, whitespace or control character anywhere
+_SITE_PATH = re.compile(r"/(?![/\\])[^\\\s\x00-\x1f\x7f]*\Z")
+
+
+def _item(item: dict[str, Any]) -> str:
+    """One list entry: plain text, or a link (site-relative paths only) and the text after it."""
+    href = item.get("href")
+    text = html.escape(item.get("text", ""))
+    if href and _SITE_PATH.match(href):
+        text = f'<a href="{html.escape(href, quote=True)}">{text}</a>'
+    details = " ".join(html.escape(d) for d in item.get("details", ()) if d)
+    return f"<li>{text}{' ' + details if details else ''}</li>"
+
+
+def _block(block: dict[str, Any]) -> str:
+    kind = block.get("type")
+    if kind == "p":
+        return f"<p>{html.escape(block['text'])}</p>"
+    if kind == "h2":
+        return f"<h2>{html.escape(block['text'])}</h2>"
+    if kind == "list":
+        title = f"<h2>{html.escape(block['title'])}</h2>" if block.get("title") else ""
+        return f"{title}<ul>{''.join(_item(i) for i in block['items'])}</ul>"
+    if kind == "table":
+        columns = ["Attribute", *block["columns"]]
+        head = "".join(f'<th scope="col">{html.escape(c)}</th>' for c in columns)
+        rows = "".join(
+            f'<tr><th scope="row">{html.escape(r["label"])}</th>'
+            + "".join(f"<td>{html.escape(c)}</td>" for c in r["cells"])
+            + "</tr>"
+            for r in block["rows"]
+        )
+        return (f"<table><caption>{html.escape(block['caption'])}</caption>"
+                f"<thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>")
+    return ""
+
+
+def render_body(body: dict[str, Any]) -> str:
+    """An entity's prerendered content (``{"heading", "blocks"}``; api/entity_head.dossier_body,
+    api/famous.planets_body): every string escaped here, whatever the database held."""
+    return f"<h1>{html.escape(body['heading'])}</h1>" + "".join(
+        _block(b) for b in body.get("blocks", ())
+    )
+
+
+def _fill_root(shell: str, title: str, description: str,
+               body: dict[str, Any] | None = None) -> str:
+    table = load_routes()
+    site = table["site"]["name"]
+    content = (
+        render_body(body) if body is not None
+        else f"<h1>{html.escape(_heading(site, title))}</h1><p>{html.escape(description)}</p>"
+    )
     block = (
         '<div id="root"{attrs}><div class="prerender">'
-        f"<h1>{html.escape(_heading(site, title))}</h1>"
-        f"<p>{html.escape(description)}</p>"
-        f'<nav aria-label="{html.escape(site, quote=True)}"><ul>{"".join(links)}</ul></nav>'
+        f"{content}{_nav(table)}"
         "<!-- /prerender --></div></div>"
     )
     return _ROOT_DIV.sub(lambda m: block.replace("{attrs}", m.group("attrs"), 1), shell, count=1)

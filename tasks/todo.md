@@ -172,6 +172,47 @@ closed port all passed; `pnpm build` clean.
       with no h1, the one route whose heading outline differed): "Page not found" as the h1,
       the path in the description, the two ways back beneath.
 
+# Domain-ready SEO, 2026-12-12 (branch claude/domain-ready-seo; the apex domain is not bought yet)
+
+- [x] A. One origin: `site.origin` in web/public/seo-routes.json; `scripts/set_origin.py
+      https://new.domain` (with `--dry-run`) moves every copy and records the old one under
+      `site.former_origins`; tests/test_origin.py holds index.html, the README and the script
+      to the table. The satellite link reads ORBITAL_ORIGIN (default today's orbital host).
+- [x] B. Target pages carry the planet's own head: title, description from per-source claims,
+      one canonical per planet (canonical name when it resolves back, else the numeric id),
+      JSON-LD; an unknown id is a 404 with noindex. Cached per identifier.
+- [x] C. /robots.txt and /sitemap.xml (index over /sitemap-N.xml past 45,000 URLs) served by
+      the app: sections, named confirmed planets, planets and hosts with a recorded conflict.
+- [ ] D. On the switch day: run set_origin.py, rebuild web, restart; the Caddyfile (orbital
+      repo deploy/) proxies the new host and 301s exo.vibcreates.com to it, path kept; submit
+      the new sitemap in Search Console (a new property; the verification meta is per account).
+- [ ] E. The canonical-name check and the resolver match lower(name) without an index (a scan
+      of candidate and entity_identifier per uncached head); expression indexes on
+      lower(canonical_name) / lower(id_value) would make both index lookups. Measure on the
+      real graph first.
+- [ ] F. og:image is still the site-wide card on target pages; a per-planet card would need an
+      image renderer.
+
+# Domain-ready SEO, review fixes, 2026-12-12 (same branch)
+
+- [x] G. B's numeric fallback was not stable: the rebuild renumbers candidates. A planet whose
+      name another planet answers to first is now addressed by its own TOI, KOI or CTOI (when
+      that resolves back to it); with none, its page canonicalises to itself and the sitemap
+      leaves it out. A DB test renumbers the graph and checks no canonical moves.
+- [x] H. A rebuild is noticed (api/graph_stamp.py, a primary-key read once a minute): cached
+      heads are dropped and the sitemap recomputes in the background. A miss is cached 5 min.
+- [x] I. Head lookups and the sitemap refresh use bounded connections (connect, lock and
+      statement timeouts) and the head lookups their own 8 threads, so the rebuild's lock or
+      a dead database host cannot stall the site. The sitemap is warmed at start-up; its
+      sections-only outage fallback is sent no-store.
+- [x] J. A backslash in a planet or facility name no longer 500s the page (function
+      replacements in render_head); a trailing-slash URL keeps the server's head.
+- [ ] K. Which twin owns a shared name is still the lowest candidate_id (the resolver's own
+      rule, shared with /api/target); a rebuild can hand the name to the other twin. Both
+      canonicals stay self-consistent; a stable tie-break belongs in the resolver.
+- [ ] L. Measure the sitemap's cold compute and the head query on the real graph (E still
+      applies: the owner lookups match lower() without an index).
+
 # Testing gaps closed, 2026-12-16
 - [x] useApi has its own tests (jsdom, five cases: plain clear, kept page, new keepKey, failed run
       and Retry, stale answer). Writing them found a latent trap: with a loader function that

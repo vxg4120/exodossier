@@ -301,3 +301,34 @@ export interface Stories {
   toi_mix: { disposition: TfopwgCode; count: number }[];
   toi_alerts_monthly: { month: string; count: number; partial: boolean }[];
 }
+
+/** An archive family with at least one claim about a planet (GET /api/planets/famous). */
+export type ArchiveFamily = "NASA" | "ExoFOP" | "KOI";
+
+/** One entry of the famous-planets list (api/famous.py), resolved against the graph. */
+export interface FamousPlanet {
+  /** Canonical name as the graph has it. */
+  name: string;
+  /** Common search spellings from the list ("Kepler-452b", "Proxima b"). */
+  aliases: string[];
+  /** The planet's preferred /target/... path, percent-encoded as the head's canonical is. */
+  path: string;
+  host: string | null;
+  /** The representative disposition the dossier shows. */
+  disposition: string | null;
+  radius_re: number | null;
+  period_days: number | null;
+  disc_facility: string | null;
+  /** Families with any claim, in the order NASA, ExoFOP, KOI. */
+  sources: ArchiveFamily[];
+  /** Attribute codes the sources disagree on (the dossier's own conflict test). */
+  conflicts: string[];
+  /** Min and max of every radius claim, present only when there are 2+ distinct values. */
+  radius_range: [number, number] | null;
+}
+
+export interface FamousPlanetsResponse {
+  planets: FamousPlanet[];
+  /** List names that did not resolve. Kept for the logs; the UI shows them nowhere. */
+  missing: string[];
+}
