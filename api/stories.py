@@ -188,9 +188,11 @@ def release_day(dates: list[str], absent: str | None, seen: str) -> str | None:
 def newest_arrivals(rows: list[dict], n: int = NEWEST_SHOWN) -> tuple[list[dict], int]:
     """The ``n`` newest planets, and how many more have the last one's date, so that a list cut
     inside one day can say so. Dated by the archive's release where that is known; within a day
-    there is no finer order, so by name."""
-    def day(row: dict) -> str:
-        return row["released"] or row["first_seen"]
+    there is no finer order, so by name. A planet whose release is not known comes after those
+    released on the day of its first snapshot, and is not counted with them: all that is known of
+    it is that it arrived by then."""
+    def day(row: dict) -> tuple[str, bool]:
+        return row["released"] or row["first_seen"], row["released"] is not None
 
     ranked = sorted(sorted(rows, key=lambda r: r["pl_name"]), key=day, reverse=True)
     shown = ranked[:n]

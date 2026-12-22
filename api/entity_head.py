@@ -572,6 +572,7 @@ class HeadCache:
         # key -> (expiry on the monotonic clock, value)
         self._items: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
         self._lock = threading.Lock()
+        self.cleared = 0  # how many times clear() was called
 
     def get(self, key: str) -> dict[str, Any] | None:
         with self._lock:
@@ -584,8 +585,14 @@ class HeadCache:
             self._items.move_to_end(key)
             return hit[1]
 
-    def put(self, key: str, value: dict[str, Any], ttl_s: float | None = None) -> None:
+    def put(self, key: str, value: dict[str, Any], ttl_s: float | None = None,
+            cleared: int | None = None) -> None:
+        """Keep ``value``. ``cleared`` is the count from before it was read: when the cache has
+        been cleared since, the value is dropped, because a rebuild does not wait for its readers
+        and this one may be of the graph before it."""
         with self._lock:
+            if cleared is not None and cleared != self.cleared:
+                return
             self._items[key] = (time.monotonic() + (self.ttl_s if ttl_s is None else ttl_s),
                                 value)
             self._items.move_to_end(key)
@@ -595,6 +602,7 @@ class HeadCache:
     def clear(self) -> None:
         with self._lock:
             self._items.clear()
+            self.cleared += 1
 
 
 head_cache = HeadCache()
@@ -630,11 +638,12 @@ def lookup(ident: str, origin: str) -> dict[str, Any] | None:
         with bounded_db() as conn:
             if check_stamp:
                 graph_stamp.graph.observe(read_stamp(conn))
+            cleared = head_cache.cleared
             facts = head_cache.get(key)
             if facts is None:
                 facts = target_head_facts(conn, ident)
                 facts = MISSING if facts is None else facts
-                head_cache.put(key, facts, MISSING_TTL_S if facts is MISSING else None)
+                head_cache.put(key, facts, MISSING_TTL_S if facts is MISSING else None, cleared)
     except Exception:
         # a page must never fail for want of its head: the generic one is still correct, and a
         # head cached before the failure is still the best guess

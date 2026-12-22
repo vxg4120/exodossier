@@ -457,6 +457,24 @@ def test_a_graph_rebuild_drops_every_cached_head(monkeypatch, fake_db):
 
 
 @pytest.mark.usefixtures("_cold_head_cache")
+def test_a_head_read_before_a_rebuild_is_not_kept_after_it(monkeypatch, fake_db):
+    """The rebuild waits for no reader: a lookup under way when it commits still reads the graph
+    from before, and another request may notice the rebuild before that lookup is done."""
+    planets = {"42": _facts()}
+
+    def facts(conn, ident):
+        read = planets[ident]
+        if read["name"] == "TOI-700 d":
+            planets["42"] = _facts(name="Kepler-9 b", preferred_id="Kepler-9 b")
+            graph_stamp.graph.observe("build-2")
+        return read
+
+    monkeypatch.setattr(queries, "target_head_facts", facts)
+    assert entity_head.lookup("42", ORIGIN)["canonical_path"] == "/target/TOI-700%20d"
+    assert entity_head.lookup("42", ORIGIN)["canonical_path"] == "/target/Kepler-9%20b"
+
+
+@pytest.mark.usefixtures("_cold_head_cache")
 def test_lookup_without_a_database_serves_the_generic_head_and_caches_nothing(monkeypatch):
     import api.deps
 
