@@ -65,6 +65,11 @@ export function coverageSentence(star: string, r: RomanCoverage): string {
   return `${star} falls inside ${n} by the Nancy Grace Roman Space Telescope, taken ${dateSpan(r.first_at, r.last_at)}${time}.`;
 }
 
+/** An observing program by its title and the ID the mission asks to be cited by. */
+export function programName(program: number, title: string | null): string {
+  return title ? `${title}, ID ${program}` : `ID ${program}`;
+}
+
 /** The page's opening finding: how much of the catalog Roman has already looked at. */
 export function overlapSentence(s: RomanSummary): string {
   const { stars, stars_imaged } = s.coverage;

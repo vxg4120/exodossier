@@ -290,6 +290,7 @@ export interface NewPlanet {
   radius_re: number | null;
   radius_qualifier?: Qualifier | null;
   period_days: number | null;
+  period_qualifier?: Qualifier | null;
   first_seen: string;
 }
 
@@ -410,6 +411,8 @@ export interface RomanSummary {
   discoveries: { name: string; method: string | null; year: number | null }[];
   milestones: RomanMilestone[];
   milestones_as_of: string;
+  /** The spacecraft's own record on the sister site, which follows satellites. */
+  spacecraft_url?: string;
 }
 
 /** [name, arcminutes east, arcminutes north, public Roman exposures] */

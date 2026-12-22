@@ -2,17 +2,19 @@
 the end of the nightly rebuild, api/roman.py, the dossier, the page heads and the sitemap."""
 
 import datetime as dt
+import json
 import warnings
 
 warnings.filterwarnings("ignore", message=r"Using `httpx`")
 
 import psycopg  # noqa: E402
 import pytest  # noqa: E402
-from psycopg.rows import dict_row  # noqa: E402
+from psycopg.rows import dict_row, tuple_row  # noqa: E402
 
 from api import queries, roman  # noqa: E402
 from api.entity_head import compose, dossier_body  # noqa: E402
 from api.seo import load_routes, match  # noqa: E402
+from identity.roman import cover  # noqa: E402
 from scripts.build_graph import run_pipeline  # noqa: E402
 from tests.archive_rows import CALCULATED, land, paper  # noqa: E402
 
@@ -119,6 +121,14 @@ def test_its_head_and_its_place_in_the_sitemap(night):
 
 
 @pytest.mark.db
+def test_the_link_to_the_spacecraft_follows_the_sister_site(night, monkeypatch):
+    """The satellite app moves domains on its own schedule (test_attribution.py)."""
+    monkeypatch.setenv("ORBITAL_ORIGIN", "https://orbit.example/")
+    assert roman.summary(night)["spacecraft_url"] == (
+        f"https://orbit.example{roman.SPACECRAFT_PATH}")
+
+
+@pytest.mark.db
 def test_the_summary_counts_stars_planets_and_exposures(night):
     s = roman.summary(night)
     assert s["exposures"] == {"total": 3, "first_at": "2026-11-09T00:00:00+00:00",
@@ -179,11 +189,60 @@ def test_the_map_places_stars_by_their_offset_from_the_fields_centre(night):
     assert fields["kepler"]["outlines"] == []
 
 
+def _look(night, key, ra, dec, program, *exposures):
+    """One more pointing of a single detector, 8.4 by 7.2 arcmin, with these exposures."""
+    pointing = night.execute(
+        "INSERT INTO roman_pointing (pointing_key, ra_deg, dec_deg, outlined_from) "
+        "VALUES (%s, %s, %s, now()) RETURNING pointing_id AS id", (key, ra, dec)).fetchone()["id"]
+    night.execute("INSERT INTO roman_footprint VALUES (%s, 1, %s)",
+                  (pointing, [ra - .07, dec - .06, ra + .07, dec - .06, ra + .07, dec + .06,
+                              ra - .07, dec + .06]))
+    for day in exposures:
+        night.execute(
+            "INSERT INTO roman_exposure SELECT %s, 'v', %s, %s, 'COM', 'F146', %s, 54.7, true, "
+            "'PUBLIC', now(), %s, max(ingest_run_id) FROM ingest_run",
+            (f"r{program}_{key}_{day:04d}", program, f"Program {program}", _at(day), pointing))
+    night.row_factory = tuple_row
+    cover(night)
+    night.row_factory = dict_row
+
+
+@pytest.mark.db
+def test_every_program_behind_the_images_is_named(night):
+    """The mission asks whoever uses its data to name the program ids, so none may be missing."""
+    for program in range(1101, 1107):
+        _look(night, f"again-{program}", 290.0, 44.0, program, program - 1100)
+    assert [(p["program"], p["title"], p["stars"]) for p in roman.summary(night)["programs"]] == [
+        (n, f"Program {n}", 1) for n in (1043, 1087, *range(1101, 1107))]
+
+
+@pytest.mark.db
+def test_the_map_shows_the_detector_every_imaged_star_was_in(night):
+    """Two pointings a few arcminutes apart: the outlines are thinned, but not until the sky
+    under an imaged star looks as if Roman had never been there."""
+    night.execute("INSERT INTO star (canonical_name, ra_deg, dec_deg) "
+                  "VALUES ('TEST-NEXT-DOOR', 268.0, -29.2)")
+    _look(night, "next door", 268.0, -29.2, 1043, 17)
+    bulge = next(f for f in roman.sky(night)["fields"] if f["key"] == "bulge")
+    imaged = {name: (x, y) for name, x, y, n in bulge["stars"] if n}
+    assert set(imaged) == {"TEST-2027-BLG-1L", "TEST-NEXT-DOOR"}
+    for name, (x, y) in imaged.items():
+        assert any(min(o[::2]) <= x <= max(o[::2]) and min(o[1::2]) <= y <= max(o[1::2])
+                   for o in bulge["outlines"]), name
+    # the same detector a hair further on is drawn once
+    _look(night, "a hair further", 268.001, -29.2, 1043, 18)
+    bulge = next(f for f in roman.sky(night)["fields"] if f["key"] == "bulge")
+    assert len(bulge["outlines"]) == 2
+
+
 @pytest.mark.db
 def test_twin_rows_of_a_star_are_one_host(night):
     """A Kepler host whose coordinates did not match its TIC star is in the graph twice, with
     the same planets under both (see test_api_conflicts_dedupe.py). It counts and lists once."""
-    before = roman.summary(night)["coverage"]
+    night.execute("UPDATE candidate SET disc_facility = %s WHERE canonical_name = 'Kepler-9001 b'",
+                  (FACILITY,))
+    before = roman.summary(night)
+    dots = [f["stars"] for f in roman.sky(night)["fields"]]
     night.execute(
         """
         WITH twin AS (
@@ -191,8 +250,11 @@ def test_twin_rows_of_a_star_are_one_host(night):
             SELECT canonical_name, ra_deg, dec_deg FROM star WHERE canonical_name = 'Kepler-9001'
             RETURNING star_id
         ), planet AS (
-            INSERT INTO candidate (star_id, canonical_name, disposition)
-            SELECT star_id, 'Kepler-9001 b', 'CONFIRMED' FROM twin
+            INSERT INTO candidate (star_id, canonical_name, disposition, discovery_method,
+                                   disc_year, disc_facility)
+            SELECT twin.star_id, c.canonical_name, c.disposition, c.discovery_method, c.disc_year,
+                   c.disc_facility
+            FROM twin, candidate c WHERE c.canonical_name = 'Kepler-9001 b'
         )
         INSERT INTO star_roman
         SELECT twin.star_id, r.n_exposures, r.first_at, r.last_at, r.exposure_s, r.filters,
@@ -201,7 +263,9 @@ def test_twin_rows_of_a_star_are_one_host(night):
         WHERE s.canonical_name = 'Kepler-9001'
         """)
     assert night.execute("SELECT count(*) AS n FROM star_roman").fetchone()["n"] == 3
-    assert roman.summary(night)["coverage"] == before
+    assert len(before["discoveries"]) == 3
+    assert roman.summary(night) == before
+    assert [f["stars"] for f in roman.sky(night)["fields"]] == dots
     page = roman.targets(night, "planets", 50, 0)
     assert ([r["host"] for r in page["rows"]], page["total"]) == (
         ["TEST-2027-BLG-1L", "Kepler-9001"], 2)
@@ -253,6 +317,8 @@ def test_the_page_says_what_is_covered_in_plain_numbers():
     assert "No planet in the NASA Exoplanet Archive is credited to Roman yet." in text
     assert "Launch: August 30, 2026." in text
     assert "Science operations begin: January 1, 2027 (planned)." in text
+    dates = roman.page_body(SUMMARY, "h")["blocks"][-1]
+    assert dates["title"] == "Mission dates as of December 22, 2026"
 
 
 def test_the_first_discoveries_are_linked_to_their_pages():
@@ -306,7 +372,7 @@ def test_the_endpoints_answer_on_any_migrated_database(client):
     s = client.get("/api/roman")
     assert s.status_code == 200
     assert set(s.json()) == {"launched", "checked_at", "exposures", "coverage", "programs",
-                             "discoveries", "milestones", "milestones_as_of"}
+                             "discoveries", "milestones", "milestones_as_of", "spacecraft_url"}
     sky = client.get("/api/roman/sky").json()
     assert [f["key"] for f in sky["fields"]] == ["kepler", "bulge"]
     for kind in roman.KINDS:
@@ -321,6 +387,20 @@ def test_a_request_the_list_cannot_answer_is_refused(client):
                    {"offset": 1_000_001}):
         assert client.get("/api/roman/targets", params=params).status_code == 422, params
     assert client.get("/api/target/no-such-planet/roman").status_code == 404
+
+
+def test_the_map_is_answered_ready_made(monkeypatch):
+    """FastAPI looks at every value of a plain answer, on the event loop. The map has some 46,000:
+    that was 56 of its 66 ms, and every other request waited for them."""
+    from fastapi.responses import JSONResponse
+
+    from api.routers.roman import get_roman_sky
+
+    sky = {"fields": [{"key": "bulge", "stars": [["TEST-1", 1.5, -2, 0]]}]}
+    monkeypatch.setattr(roman, "cached_sky", lambda: sky)
+    answer = get_roman_sky()
+    assert isinstance(answer, JSONResponse)
+    assert json.loads(answer.body) == sky
 
 
 def test_without_a_database_the_page_is_told_so(monkeypatch):

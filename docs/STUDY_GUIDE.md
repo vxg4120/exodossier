@@ -162,7 +162,7 @@ method split tells you which techniques do the work
   big, hot, young planets far from bright stars. Rare but spectacular.
 - **Microlensing (~281).** A foreground star+planet magnifies a background star; the planet adds a
   blip. Finds distant, wide-orbit, and free-floating planets. **Roman** (launched 2026-08-30) will do
-  this at industrial scale (https://en.wikipedia.org/wiki/Nancy_Grace_Roman_Space_Telescope, 2026-07-15).
+  this at industrial scale (https://roman.ipac.caltech.edu/page/gbtds, 2026-12-22).
 - **Astrometry (~6 today).** Measure the star's positional wobble; barely productive yet, but **Gaia
   DR4** should deliver the first big batch of astrometric giant-planet candidates.
 
@@ -323,9 +323,10 @@ identity-graph work sitting unglamorously in everyone's way.
 
 ## Upcoming (know the names and rough dates)
 
-- **Roman** — **launched 2026-08-30** to L2, public images since 2026-12-08, science operations from
-  2027-01-01; a microlensing survey expected to find **over a thousand** exoplanets (plus a huge
-  transiting census) — a flood arriving imminently. What ExoDossier does with it:
+- **Roman** — **launched 2026-08-30** to L2, public images since 2026-12-08, science operations
+  planned from 2027-01-01; a microlensing survey predicted to find **about 1,400** exoplanets
+  (https://arxiv.org/abs/1808.02490), plus 60,000 to 200,000 by transit
+  (https://arxiv.org/abs/2305.16204) — a flood arriving imminently. What ExoDossier does with it:
   [`docs/specs/roman.md`](specs/roman.md).
 - **PLATO** (ESA) — spacecraft complete, launching **~early 2027** to L2; 26 cameras aimed at
   Earth-analogs around bright Sun-like stars. No science data yet.

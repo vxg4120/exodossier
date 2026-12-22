@@ -5,15 +5,16 @@
 **Repos touched:** exodossier
 
 ## Goal
-The Nancy Grace Roman Space Telescope launched on 2026-08-30 and starts its science programme on
-2027-01-01. Its Galactic Bulge Time Domain Survey is expected to find planets by microlensing (over
-1,000) and by transit (tens of thousands, possibly over 100,000). This graph was built around
-transits seen by Kepler and TESS: a period, a depth, a radius and a host with a TIC number. This
-work makes it ready for what Roman publishes, and uses what Roman has published already.
+The Nancy Grace Roman Space Telescope launched on 2026-08-30, and its science operations are planned
+to begin on 2027-01-01. Its Galactic Bulge Time Domain Survey is predicted to find about 1,400
+planets by microlensing (Penny et al. 2019) and 60,000 to 200,000 by transit (Wilson et al. 2023).
+This graph was built around transits seen by Kepler and TESS: a period, a depth, a radius and a host
+with a TIC number. This work makes it ready for what Roman publishes, and uses what Roman has
+published already.
 
 ## What Roman data there is, as of 2026-12-22
-- **Images:** public at MAST as soon as they are processed, with no exclusive period; commissioning
-  data since 2026-12-08. MAST lists 15,448 imaging exposures, 15,096 of them calibrated.
+- **Images:** public at MAST as soon as they are processed; commissioning data since 2026-12-08.
+  MAST lists 15,448 imaging exposures, 15,096 of them calibrated.
 - **Planets:** none yet in the NASA Exoplanet Archive. A planet Roman discovers arrives here with
   the Archive's tables, like every other planet, the night after the Archive lists it.
 - **A candidate list** like Kepler's KOI table or the TESS TOI list: none exists. When the mission
@@ -27,8 +28,8 @@ work makes it ready for what Roman publishes, and uses what Roman has published 
   The resolver prefers a measurement to an estimate and an estimate to a limit, whatever the
   source; the conflict counts ignore all four; the site says which it is showing.
 - **Mass, orbit size, stellar mass, distance and how a planet was found are columns now.** They are
-  what a microlensing planet is known by. They are shown, not flagged as conflicts: the published
-  solutions of one event lie a factor of two apart by construction.
+  what a microlensing planet is known by. They are shown, not flagged as conflicts: one event often
+  fits more than one solution, and those can lie a factor of two or more apart.
 - **A host without a TIC number keeps its star's values.** All but a few microlensing hosts have
   none, and star claims were joined by TIC only.
 - **What Roman has imaged is a statement about position.** `star_roman` lists the catalogued stars
@@ -43,7 +44,13 @@ work makes it ready for what Roman publishes, and uses what Roman has published 
 - **The Roman tables are filled a little at a time and never rebuilt.** They are not `raw_*`
   snapshots, so the prune leaves them alone, and nothing in them points at the graph, which is
   renumbered every night. `star_roman` is derived and is refilled at the end of the rebuild.
-- **Coronagraph data are left out.** So far they are of calibration stars.
+- **Coronagraph data are left out.** The counts are of stars inside wide-field images; the
+  coronagraph's files would need a match by target, not by outline. They do show a star of this
+  catalog already: 877 public files taken since 2026-10-18 are of 11 UMi, which has a confirmed
+  planet.
+- **The map shades sky only near catalogued stars.** Outlines are read only there, so the shading
+  under the bulge stars is not all the sky Roman has seen. It is drawn from one outline for every 4
+  arcmin of sky, which keeps 99% of the area at a third of the size.
 
 ## How it runs
 `ingest/roman.py` adds two loaders to `scripts/ingest_all.py`, after the six catalogs:
@@ -68,6 +75,8 @@ Pages: `/roman`, and a panel on each planet's page whose star Roman has imaged. 
   `identity/precedence.yml`.
 - When the Archive credits its first planet to Roman, check the facility name it uses:
   `api/roman.py` recognises any that contains "Roman Space Telescope".
+- `SPACECRAFT_PATH` in `api/roman.py` is the spacecraft's address on the sister site. The number is
+  that site's own: open the link after its catalog is rebuilt.
 
 ## Sources
 - Commissioning data and their caveats:
@@ -77,3 +86,7 @@ Pages: `/roman`, and a panel on each planet's page whose star Roman has imaged. 
 - The first two years' schedule: <https://roman-docs.stsci.edu/roman-community-defined-surveys/roman-observations-in-the-first-two-years-of-science-operations>
 - The bulge survey: <https://roman-docs.stsci.edu/roman-community-defined-surveys/galactic-bulge-time-domain-survey>
   and <https://roman.ipac.caltech.edu/page/gbtds>
+- The predicted yields: Penny et al. 2019 <https://arxiv.org/abs/1808.02490> and Wilson et al. 2023
+  <https://arxiv.org/abs/2305.16204>
+- How to credit the mission:
+  <https://roman-docs.stsci.edu/roman-acknowledgements-and-citation-guidelines>

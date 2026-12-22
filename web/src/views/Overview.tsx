@@ -316,7 +316,16 @@ function ConfirmedPanel({ s }: { s: Stories }) {
         </span>
       ),
     },
-    { key: "period", header: "Period (d)", num: true, render: (p) => <span className="num">{fmtNum(p.period_days)}</span> },
+    {
+      key: "period",
+      header: "Period (d)",
+      num: true,
+      render: (p) => (
+        <span className="num">
+          <Qualified attribute="period_days" value={p.period_days} qualifier={p.period_qualifier} />
+        </span>
+      ),
+    },
     { key: "seen", header: "First seen", num: true, render: (p) => <span className="num">{fmtDayShort(p.first_seen)}</span> },
   ];
 
@@ -390,9 +399,10 @@ function SizesPanel({ s }: { s: Stories }) {
       how={
         <>
           Planets on the {fmtDay(c.series[c.series.length - 1].date)} list that were not on the{" "}
-          {fmtDay(c.baseline_date)} list, binned by radius in Earth radii. A planet that nobody has
-          seen cross its star has no measured radius; the archive estimates one from its mass, and
-          those estimates are kept out of the size bins and the records.
+          {fmtDay(c.baseline_date)} list, binned by radius in Earth radii. Most planets that nobody
+          has seen cross their star have no measured radius, only one the archive estimates from the
+          mass. Those estimates, and values that are only limits, are kept out of the size bins and
+          the records.
         </>
       }
     >

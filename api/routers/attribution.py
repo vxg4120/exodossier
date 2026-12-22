@@ -1,5 +1,6 @@
 """GET /api/attribution -- the citations for every source the site serves (the NASA Exoplanet
-Archive, ExoFOP, TESS, MAST, and the satellite catalogs behind Follow-up) and the honest framing."""
+Archive, ExoFOP, TESS, MAST, Roman, and the satellite catalogs behind Follow-up) and the honest
+framing."""
 
 from fastapi import APIRouter
 

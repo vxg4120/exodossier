@@ -86,9 +86,9 @@ payloads have an owner with a non-null operator_class; constellation series stop
   confirmed: {series: [{date, count}],              // one point per retained pscomppars snapshot
               baseline_date, added_since_baseline, removed_since_baseline,
               newest: [{pl_name, host, facility, radius_re, radius_qualifier, period_days,
-                        first_seen}],           // up to 12, newest first; radius_qualifier is null
-                                                // for a measurement, else calculated | upper_limit |
-                                                // lower_limit
+                        period_qualifier, first_seen}],   // up to 12, newest first; a qualifier is
+                                                // null for a measurement, else calculated |
+                                                // upper_limit | lower_limit
               sizes: [{bin, count}],                // planets added since baseline, by measured radius
               facilities: [{facility, count}],      // planets added since baseline
               records: {smallest, shortest_period, longest_period}},  // among planets added since baseline
@@ -101,7 +101,8 @@ payloads have an owner with a non-null operator_class; constellation series stop
 ```
 Radius bins: Earth-size < 1.25 Re, super-Earth 1.25 to 2, sub-Neptune 2 to 4, Neptune-size 4 to 6,
 giant >= 6, no measured radius. Since 2026-12-22 a radius the Archive calculated from the mass, or a
-limit, is in the last bin and cannot be the smallest planet on record.
+limit, is in the last bin and cannot be the smallest planet on record; a period that is a limit
+cannot be the shortest or the longest year.
 
 ## Edge cases
 - A source with fewer than two retained snapshots: exo change blocks return empty transitions and

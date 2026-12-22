@@ -3,7 +3,8 @@ import {
   useMemo,
   useRef,
   useState,
-  type PointerEvent,
+  type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -45,6 +46,40 @@ export function nearestStar(
   return best;
 }
 
+/** What an arrow key means on the map, in arcminutes east and north: east is to the left. */
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [1, 0],
+  ArrowRight: [-1, 0],
+  ArrowUp: [0, 1],
+  ArrowDown: [0, -1],
+};
+
+/** The star an arrow key moves to: the nearest of those that lie more in its direction than to
+    either side, the same star when there is none, and the one nearest the middle to begin with.
+    Exported for its unit test. */
+export function stepStar(
+  stars: RomanField["stars"],
+  from: number | null,
+  key: string,
+): number | null {
+  const [east, north] = ARROWS[key];
+  const [, x0, y0] = from === null ? ["", 0, 0] : stars[from];
+  let best = from;
+  let bestD = Infinity;
+  stars.forEach(([, x, y], i) => {
+    const dx = x - x0;
+    const dy = y - y0;
+    const along = dx * east + dy * north;
+    if (from !== null && (along <= 0 || Math.abs(dx * north - dy * east) > along)) return;
+    const d = dx * dx + dy * dy;
+    if (d < bestD) {
+      best = i;
+      bestD = d;
+    }
+  });
+  return best;
+}
+
 /** A round length for the scale bar: the largest of these that fits a quarter of the panel. */
 export function scaleDegrees(half: number): number {
   const quarter = half / 60 / 2;
@@ -53,17 +88,19 @@ export function scaleDegrees(half: number): number {
 
 /** One stretch of sky: every catalogued star in it, bright where a public Roman exposure
     contains it. Drawn on a canvas, because the Kepler field alone holds thousands of stars; the
-    table further down the page lists the same stars for anybody who cannot see the picture. */
+    table further down the page lists the bright ones for anybody who cannot see the picture. */
 export function RomanSky({ field }: { field: RomanField }) {
   const { half, stars, outlines } = field;
   const [ref, width] = useWidth<HTMLDivElement>(480);
   const size = Math.min(width, MAX_SIZE);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const navigate = useNavigate();
-  // the star last pointed at or tapped, ringed and named under the map; `over` while a mouse is
-  // on it, which also shows the name beside it
+  // the star last pointed at, tapped or reached with the arrow keys, ringed and named under the
+  // map; `named` while a mouse or the keyboard is on it, which also shows the name beside it
   const [picked, setPicked] = useState<number | null>(null);
-  const [over, setOver] = useState(false);
+  const [named, setNamed] = useState(false);
+  // what pressed on the canvas, and on which star: a click says neither in every browser
+  const press = useRef<{ mouse: boolean; star: number | null }>({ mouse: false, star: null });
   const radius = stars.length > 2000 ? 1.25 : 2.75;
   const [bar, barPx] = useMemo(() => {
     const deg = scaleDegrees(half);
@@ -98,11 +135,20 @@ export function RomanSky({ field }: { field: RomanField }) {
     }
   }, [stars, outlines, half, size, radius]);
 
-  const find = (e: PointerEvent<HTMLCanvasElement>): number | null => {
+  const find = (e: MouseEvent<HTMLCanvasElement>): number | null => {
     const box = e.currentTarget.getBoundingClientRect();
     return nearestStar(stars, half, size, e.clientX - box.left, e.clientY - box.top);
   };
   const star = picked === null ? null : stars[picked];
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key in ARROWS) {
+      e.preventDefault(); // the page would scroll
+      setPicked((was) => stepStar(stars, was, e.key));
+      setNamed(true);
+    } else if (e.key === "Enter" && star) {
+      navigate(starHref(star[0]));
+    }
+  };
 
   return (
     <figure className="sky">
@@ -110,31 +156,42 @@ export function RomanSky({ field }: { field: RomanField }) {
         {field.title} · {fmtInt(field.imaged)} of {fmtInt(stars.length)} imaged
       </figcaption>
       <div className="sky__wrap" ref={ref}>
-        <div className="sky__plot" style={{ width: size, height: size }}>
+        <div
+          className="sky__plot"
+          style={{ width: size, height: size }}
+          role="application"
+          aria-label={`${field.title}: arrow keys move from star to star, Enter opens the star's page`}
+          tabIndex={0}
+          onKeyDown={onKeyDown}
+          onBlur={() => setNamed(false)}
+        >
           <canvas
             ref={canvasRef}
             role="img"
             aria-label={`Map of the ${field.title.toLowerCase()}: ${fmtInt(field.imaged)} of ${fmtInt(stars.length)} catalogued stars fall inside public Roman exposures`}
-            style={{ width: size, height: size, cursor: over ? "pointer" : undefined }}
+            style={{ width: size, height: size, cursor: named ? "pointer" : undefined }}
             onPointerMove={(e) => {
               if (e.pointerType !== "mouse") return;
               const i = find(e);
               setPicked((was) => i ?? was);
-              setOver(i !== null);
+              setNamed(i !== null);
             }}
-            onPointerLeave={() => setOver(false)}
-            onPointerUp={(e) => {
-              // a mouse has read the name already and opens the star; a finger has not, so its
-              // tap picks the star and the line below offers the page
+            onPointerLeave={() => setNamed(false)}
+            onPointerDown={(e) => {
+              press.current = { mouse: e.pointerType === "mouse", star: find(e) };
+            }}
+            onClick={(e) => {
+              // a mouse has read the name already and opens the star it pressed on; a finger has
+              // not, so its tap picks the star and the line below offers the page
               const i = find(e);
               if (i === null) return;
-              if (e.pointerType === "mouse") navigate(starHref(stars[i][0]));
-              else setPicked(i);
+              if (!press.current.mouse) setPicked(i);
+              else if (i === press.current.star) navigate(starHref(stars[i][0]));
             }}
           />
           {star ? (
             <Marker at={place(star[1], star[2], half, size)} size={size}>
-              {over ? (
+              {named ? (
                 <>
                   <div className="hm-tip__v">{star[0]}</div>
                   <div className="hm-tip__k">{starNote(star[3])}</div>
@@ -156,7 +213,7 @@ export function RomanSky({ field }: { field: RomanField }) {
           </svg>
         </div>
       </div>
-      <p className="sky__readout hint">
+      <p className="sky__readout hint" role="status">
         {star ? (
           <>
             <Link to={starHref(star[0])} className="mono-hi">
@@ -165,7 +222,7 @@ export function RomanSky({ field }: { field: RomanField }) {
             {starNote(star[3])}
           </>
         ) : (
-          "Pick a star to see its name."
+          "Point at a star, tap it or use the arrow keys to see its name."
         )}
       </p>
     </figure>
