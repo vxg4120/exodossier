@@ -172,6 +172,8 @@ export function Overview() {
 /* =============================================================================================
    The stories
    ============================================================================================= */
+const AWAITING = "TESS candidates on ExoFOP's list, ambiguous ones included";
+
 function StoryPanels({ s }: { s: Stories }) {
   const c = s.confirmed;
   const v = s.toi_verdicts;
@@ -193,9 +195,9 @@ function StoryPanels({ s }: { s: Stories }) {
           value="—"
           sub="waiting for the first archive snapshot"
         />
-        <StatTile label="Awaiting a verdict" value="—" sub="TESS candidates (PC or APC) on ExoFOP's list" />
-        <StatTile label="Confirmed by follow-up" value="—" sub="TESS candidates moved to CP" />
-        <StatTile label="Ruled out" value="—" sub="TESS candidates moved to FP or FA" />
+        <StatTile label="Awaiting a verdict" value="—" sub={AWAITING} />
+        <StatTile label="Confirmed by follow-up" value="—" sub="TESS candidates marked confirmed" />
+        <StatTile label="Ruled out" value="—" sub="TESS candidates marked false positive or false alarm" />
       </div>
     );
   }
@@ -222,7 +224,7 @@ function StoryPanels({ s }: { s: Stories }) {
         <StatTile
           label="Awaiting a verdict"
           value={awaitingVerdict(s)}
-          sub="TESS candidates (PC or APC) on ExoFOP's list"
+          sub={AWAITING}
         />
         {/* the change tiles need an earlier snapshot; without one they are hidden, not zero */}
         {hasVerdicts && v.from_date ? (
@@ -230,12 +232,12 @@ function StoryPanels({ s }: { s: Stories }) {
             <StatTile
               label="Confirmed by follow-up"
               value={confirmedFromCandidates(v.transitions)}
-              sub={`TESS candidates moved to CP since ${fmtDayShort(v.from_date)}`}
+              sub={`TESS candidates marked confirmed since ${fmtDayShort(v.from_date)}`}
             />
             <StatTile
               label="Ruled out"
               value={ruledOutFromCandidates(v.transitions)}
-              sub={`TESS candidates moved to FP or FA since ${fmtDayShort(v.from_date)}`}
+              sub={`TESS candidates marked false positive or false alarm since ${fmtDayShort(v.from_date)}`}
             />
           </>
         ) : null}

@@ -202,6 +202,18 @@ describe("the landing page", () => {
       ["/conflicts?dramatic=true", "all 5 in the conflict corpus →"],
     ]);
   });
+
+  it("tells in words, not in the working group's codes, how the TESS candidates fared", async () => {
+    await open("/");
+    // a date's blank does not break
+    const words = (e: Element) => e.textContent!.replace(/\s/g, " ");
+    const tiles = [...host.querySelector(".grid--stats")!.children].map(words);
+    expect(tiles.slice(1)).toEqual([
+      "Awaiting a verdict5,310TESS candidates on ExoFOP's list, ambiguous ones included",
+      "Confirmed by follow-up80TESS candidates marked confirmed since Jul 15",
+      "Ruled out63TESS candidates marked false positive or false alarm since Jul 15",
+    ]);
+  });
 });
 
 /** VITE_API_MOCK=1 answers from files, by the API's rules. */
