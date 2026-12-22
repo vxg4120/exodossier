@@ -112,6 +112,22 @@ export function About() {
             nobody has measured (the temperature of the Sun), and a planet radius larger than the
             Sun&rsquo;s, which no planet has.
           </p>
+          <h3>Margins, and how sure a gap is</h3>
+          <p>
+            Most papers and tables also say how far off a value can be. That margin stands beside the
+            value, and in the charts as a line through its dot. Where values disagree, σ counts how
+            many margins two of them are apart: the gap, divided by the two margins that face each
+            other, added as squares. From 3σ on, the margins do not explain the gap. A page names the
+            pair with the most σ, out of the values by different papers that are further apart than
+            the threshold above, and each list can be narrowed to the gaps of 3σ or more.
+          </p>
+          <p>
+            This says where to look, and nothing about who is right. It takes the margins as the
+            sources give them, and as independent of each other. Papers that use the same data, or
+            the same model of the star, share some of their error; and a margin holds what a fit
+            could not tell, not what its authors got wrong.
+          </p>
+          <h3>The counts</h3>
           <p>
             Counts are recomputed live from the graph, so they drift as the catalogs refresh
             {live ? (

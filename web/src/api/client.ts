@@ -176,13 +176,14 @@ function mockConflicts(
   type: ConflictType,
   limit: number,
   offset: number,
-  { q = "", dramatic = false }: ConflictFilters,
+  { q = "", dramatic = false, minSigma = 0 }: ConflictFilters,
 ): ConflictsResponse {
   const f = conflictFixtures[type];
   const typed = bare(q);
   // as the API matches: a name anywhere in it, a catalog number from its beginning
   const rows = f.rows.flatMap((r) => {
     if (dramatic && !r.dramatic) return [];
+    if (minSigma && (r.tension?.sigma ?? 0) < minSigma) return [];
     if ([r.target, r.host].some((name) => bare(name).includes(typed))) return [r];
     const byTic = r.tic_id && [r.tic_id, `tic${r.tic_id}`].some((id) => id.startsWith(typed));
     return byTic ? [{ ...r, found_as: `TIC ${r.tic_id}` }] : [];
@@ -234,11 +235,12 @@ export function getTarget(id: string): Promise<TargetDetail> {
 }
 
 /** The query of a conflict list: which one, and the filters that are set. */
-function conflictParams(type: ConflictType, { q, dramatic }: ConflictFilters) {
+function conflictParams(type: ConflictType, { q, dramatic, minSigma }: ConflictFilters) {
   const params: Record<string, string> = { type };
   if (q?.trim()) params.q = q.trim();
-  // the API refuses it on a list that has no such kind
+  // the API refuses each of them on a list that has no such thing
   if (dramatic && type === "disposition") params.dramatic = "true";
+  if (minSigma && type !== "disposition") params.min_sigma = String(minSigma);
   return params;
 }
 

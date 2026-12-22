@@ -135,7 +135,32 @@ describe("paper by paper", () => {
     const at = [...period.querySelectorAll("circle")].map((c) => Number(c.getAttribute("cy")));
     expect(at.filter((y) => y < 40)).toHaveLength(2);
     expect(Math.min(...at.slice(2))).toBeGreaterThan(80);
-    expect(period.querySelector("title")!.textContent).toMatch(/^2004\n2\.8\d* d, McArthur et al\. 2004/);
+    expect(period.querySelector("title")!.textContent).toMatch(/^2004\n2\.8\d* ± 0\.\d+ d, McArthur et al\. 2004/);
+  });
+
+  it("draws how far off a paper says its value can be, inside the picture, and none for a limit", () => {
+    const box = draw([
+      group("planet_mass_me", [
+        claim("10", 2001, { err_plus: 2, err_minus: 1 }),
+        claim("14", 2005, { err_plus: 500, err_minus: 13.9 }),
+        claim("16", 2007, { err_plus: 1, err_minus: 1, qualifier: "upper_limit" }),
+        claim("12", 2009),
+      ]),
+    ]);
+    const plot = box.querySelector("figure")!;
+    const y = (el: Element, name: string) => Number(el.getAttribute(name));
+    const [first, second, ...others] = plot.querySelectorAll(".chart-margin");
+    expect(others).toHaveLength(0);
+    const at = y(plot.querySelector("circle")!, "cy");
+    expect((at - y(first, "y2")) / (y(first, "y1") - at)).toBeCloseTo(2, 5);
+    for (const end of ["y1", "y2"]) {
+      expect(y(second, end)).toBeGreaterThanOrEqual(0);
+      expect(y(second, end)).toBeLessThanOrEqual(120);
+    }
+    // and the values still use the picture
+    const ys = [...plot.querySelectorAll("circle")].map((c) => y(c, "cy"));
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(25);
+    expect(box.querySelector(".paper-years__key")!.textContent).toContain("value from one paper, and its margin");
   });
 
   it("tells a limit and an estimate from a measurement, and names only the kinds it shows", () => {

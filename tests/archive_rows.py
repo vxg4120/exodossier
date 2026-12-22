@@ -1,9 +1,12 @@
 """Rows of the catalogs for tests, landed the way the loader does it: as a CSV with exactly the
-columns the loader's own query asks for (the Archive's tables) or reads (the two ExoFOP lists)."""
+columns the loader's own query asks for (the Archive's tables), or that the loader and the claims
+read (the two ExoFOP lists)."""
 
 import csv
 import io
+import re
 
+from identity import assertions
 from ingest import loaders
 
 COLMAPS = {"ps": loaders._PS_COLS, "pscomppars": loaders._PSCOMPPARS_COLS,
@@ -22,11 +25,19 @@ def paper(ref: str) -> str:
     return f"<a refstr={slug} href=https://ui.adsabs.harvard.edu/abs/x target=ref> {ref} </a>"
 
 
+def read_by_the_claims(table: str) -> set[str]:
+    """The columns of ``table`` that a claim takes from the raw row as it was landed."""
+    source = {"toi": "nea_toi", "cumulative": "koi"}.get(table, table)
+    specs = [*assertions._CANDIDATE_ATTRS[source], *assertions._STAR_ATTRS.get(source, [])]
+    return set(re.findall(r"extra->>'([^']+)'", str(specs).replace("\\'", "'")))
+
+
 def columns(table: str) -> list[str]:
-    """The column list of the loader's query for ``table``; of an ExoFOP list, the headers it
-    reads."""
+    """The column list of the loader's query for ``table``; of an ExoFOP list, the headers that
+    are read."""
     if table not in loaders.NEA_QUERIES:
-        return [header for _typed, header, _kind in COLMAPS[table]]
+        mapped = [header for _typed, header, _kind in COLMAPS[table]]
+        return [*mapped, *sorted(read_by_the_claims(table) - {*mapped})]
     selected = loaders.NEA_QUERIES[table].removeprefix("select ").removeprefix("distinct ")
     return [c.strip() for c in selected.split(" from ")[0].split(",")]
 

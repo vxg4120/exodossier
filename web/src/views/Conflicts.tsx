@@ -15,6 +15,7 @@ import { fmtInt, fmtNum } from "../lib/format";
 import { plural } from "../lib/stories";
 import { CONFLICT_TABS, dramaticCounterpart, type ConflictTab } from "../lib/conflicts";
 import { dispositionMeta } from "../lib/dispositions";
+import { fmtSigma, SURE, tensionNote } from "../lib/margins";
 import { planetPath } from "../lib/planetLink";
 import { revealActive } from "../lib/revealFocus";
 import { Panel } from "../components/Panel";
@@ -24,7 +25,7 @@ import { Async, EmptyState } from "../components/States";
 
 const LIST = {
   limit: 40,
-  filters: { tab: CONFLICT_TABS.map((t) => t.key), dramatic: ["false", "true"] },
+  filters: { tab: CONFLICT_TABS.map((t) => t.key), dramatic: ["false", "true"], sigma: ["", String(SURE)] },
 } as const;
 
 export function Conflicts() {
@@ -32,17 +33,19 @@ export function Conflicts() {
   const list = useListParams(LIST);
   const tab = CONFLICT_TABS.find((t) => t.key === list.filters.tab)!;
   const q = list.q.trim();
-  // only this list has the dramatic kind, whatever an address asks of another
+  // only the first list has the dramatic kind and only the others have margins, whatever an address
+  // asks of them
   const verdicts = tab.key === "disposition";
   const dramatic = verdicts && list.filters.dramatic === "true";
+  const minSigma = verdicts ? 0 : Number(list.filters.sigma);
   const [typed, setTyped] = useSearchBox(list.q, list.search);
 
   const stats = useApi(() => getStats(), []);
   // keep: the rows stay on screen, dimmed, while the next page loads, so the pager keeps focus;
   // keyed by the tab, so a tab change shows the loader, not the old tab's rows under new headers
   const page = useApi<ConflictsResponse>(
-    () => getConflicts(tab.key, LIST.limit, list.offset, { q, dramatic }),
-    [tab.key, list.offset, q, dramatic],
+    () => getConflicts(tab.key, LIST.limit, list.offset, { q, dramatic, minSigma }),
+    [tab.key, list.offset, q, dramatic, minSigma],
     { keep: true, keepKey: tab.key },
   );
   const counts = stats.data?.conflicts;
@@ -74,7 +77,13 @@ export function Conflicts() {
                 type="button"
                 className={`tab${tab === t ? " is-active" : ""}`}
                 aria-pressed={tab === t}
-                onClick={() => list.openTab({ tab: t.key, dramatic: "false" })}
+                onClick={() =>
+                  list.openTab({
+                    tab: t.key,
+                    dramatic: "false",
+                    sigma: t.key === "disposition" ? "" : list.filters.sigma,
+                  })
+                }
               >
                 {t.tabLabel}
                 {count !== undefined ? (
@@ -103,24 +112,24 @@ export function Conflicts() {
               spellCheck={false}
             />
           </div>
-          {verdicts ? (
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={dramatic}
-                onChange={(e) => list.openTab({ dramatic: e.target.checked ? "true" : "false" })}
-              />
-              False positive against confirmed only
-            </label>
-          ) : null}
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={dramatic || minSigma > 0}
+              onChange={({ target: { checked } }) =>
+                list.openTab(verdicts ? { dramatic: checked ? "true" : "false" } : { sigma: checked ? `${SURE}` : "" })
+              }
+            />
+            {verdicts ? "False positive against confirmed only" : `Only gaps the margins do not explain (${SURE}σ or more)`}
+          </label>
         </div>
 
         <Async state={page} loadingLabel="Loading conflicts" loadingRows={10}>
           {(data) => (
             <>
-              <ListLine tab={tab} data={data} filters={{ q, dramatic }} />
+              <ListLine tab={tab} data={data} filters={{ q, dramatic, minSigma }} />
               {data.total === 0 ? (
-                <NoRows q={q} dramatic={dramatic} />
+                <NoRows q={q} dramatic={dramatic} minSigma={minSigma} />
               ) : pastTheEnd(data.rows.length, data.total) ? (
                 // a page past the end: the list shrank since it was counted
                 <EmptyState
@@ -166,7 +175,7 @@ function ListLine({
   filters: ConflictFilters;
 }) {
   const whole = data.unfiltered_total;
-  const filtered = Boolean(filters.q || filters.dramatic);
+  const filtered = Boolean(filters.q || filters.dramatic || filters.minSigma);
   const csv = conflictsCsvUrl(tab.key, filters);
   return (
     <div className="listline">
@@ -192,7 +201,7 @@ function ListLine({
 }
 
 /** A list with nothing in it. For a name that was typed, mostly because the sources agree on it. */
-function NoRows({ q, dramatic }: { q: string; dramatic: boolean }) {
+function NoRows({ q, dramatic, minSigma }: Required<ConflictFilters>) {
   if (!q)
     return (
       <EmptyState
@@ -200,7 +209,9 @@ function NoRows({ q, dramatic }: { q: string; dramatic: boolean }) {
         message={
           dramatic
             ? "No catalog confirms what another calls a false positive."
-            : "The sources agree on every value they share."
+            : minSigma
+              ? `No two values in it are ${minSigma}σ apart.`
+              : "The sources agree on every value they share."
         }
       />
     );
@@ -215,7 +226,9 @@ function NoRows({ q, dramatic }: { q: string; dramatic: boolean }) {
         <>
           {dramatic
             ? "It has only false positives that another catalog confirms. "
-            : "Planets that the sources agree on are not in it. "}
+            : minSigma
+              ? "It has only values that are too far apart for their margins. "
+              : "Planets that the sources agree on are not in it. "}
           <Link to={`/search?q=${encodeURIComponent(q)}`}>Search the whole catalog</Link> to see what
           each source says.
         </>
@@ -331,6 +344,26 @@ function numericCols(unit: string): Column<ConflictRow>[] {
             <span className="num">{`${fmtNum(r.min)} – ${fmtNum(r.max)}`}</span>
             {r.times ? <span className="hint cell-note">{r.times} times</span> : null}
           </>
+        ),
+    },
+    {
+      key: "sigma",
+      // the headers are in capitals, and a capital σ is a sum
+      header: <>Apart (<span className="as-is">σ</span>)</>,
+      num: true,
+      render: (r) =>
+        r.tension ? (
+          <span
+            className="num"
+            style={r.tension.sigma >= SURE ? { color: "var(--conflict)" } : undefined}
+            title={tensionNote(r.tension) ?? undefined}
+          >
+            {fmtSigma(r.tension.sigma)}
+          </span>
+        ) : (
+          <span className="dash" title="No two of these values have margins">
+            —
+          </span>
         ),
     },
     { key: "host", header: "Host", render: (r) => r.host },

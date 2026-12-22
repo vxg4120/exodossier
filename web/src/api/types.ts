@@ -76,6 +76,25 @@ export interface Assertion {
   qualifier?: Qualifier | null;
   /** null for a claim that counts when the site looks for disagreements. Optional likewise. */
   set_aside?: SetAside | null;
+  /** how much larger and how much smaller the value can be, by its source; null where it gives no
+      margin. Optional likewise. */
+  err_plus?: number | null;
+  err_minus?: number | null;
+}
+
+/** Of the values that disagree, the two that their margins explain least (identity/disagree.py). */
+export interface Tension {
+  /** how many times the margin between them they are apart */
+  sigma: number;
+  low: TensionEnd;
+  high: TensionEnd;
+}
+interface TensionEnd {
+  value: number;
+  /** the one that faces the other value */
+  margin: number;
+  /** the paper, or the source when it cites none */
+  by: string;
 }
 
 /** Why a claim is shown and does not count (identity/disagree.py holds the rule): NASA's label for
@@ -97,6 +116,8 @@ export interface AttributeGroup {
   resolved: string | number | null;
   /** What the resolved number is, when it is not a plain value (see Qualifier). */
   resolved_qualifier?: Qualifier | null;
+  /** null for a group without a conflict, and for one whose values have no margins. */
+  tension?: Tension | null;
   assertions: Assertion[];
 }
 
@@ -207,6 +228,8 @@ export interface ConflictRow {
   min?: number | null;
   max?: number | null;
   spread_pct?: number;
+  /** null when no two of the values that disagree have margins */
+  tension?: Tension | null;
   /** how many of the shortest period the longest is, when every source gives a whole number of it */
   times?: number | null;
   n_sources?: number;
@@ -221,6 +244,8 @@ export interface ConflictFilters {
   q?: string;
   /** only a false positive against a confirmed or known planet (the disposition list) */
   dramatic?: boolean;
+  /** only a tension of at least this many sigma (the lists of numbers) */
+  minSigma?: number;
 }
 
 export interface ConflictsResponse {

@@ -1,8 +1,9 @@
-import type { AttributeGroup, Qualifier } from "../api/types";
+import type { Assertion, AttributeGroup, Qualifier } from "../api/types";
 import { useWidth } from "../hooks/useWidth";
 import { attributeLabel, unitLabel } from "../lib/attributes";
 import { claimLine, isLimit, rangeInWords, references } from "../lib/claims";
 import { fmtNum } from "../lib/format";
+import { hasMargin, spanOf } from "../lib/margins";
 import { histories, valueAxis, yearTicks, type Axis, type History, type PaperValue } from "../lib/papers";
 import { Panel } from "./Panel";
 
@@ -31,19 +32,27 @@ function Mark({ x, y, qualifier }: { x: number; y: number; qualifier?: Qualifier
 interface Dot extends PaperValue {
   x: number;
   y: number;
+  /** the ends of the line that shows its margin, in the picture; null without one */
+  line: [number, number] | null;
 }
+
+/** A limit's own margin would be drawn around a value that nobody claims. */
+const drawsMargin = (claim: Assertion) => hasMargin(claim) && !isLimit(claim.qualifier);
 
 /** Every value in its place. Those of one year that would hide each other stand side by side, in
     three columns at most, and never closer to another year than to their own: on an axis of forty
     years a dot is as wide as a year. */
 function place(values: PaperValue[], x: (year: number) => number, y: (value: number) => number): Dot[] {
+  const inside = (value: number) => Math.min(Math.max(y(value), TOP), TOP + PLOT);
   const last = new Map<string, number>();
   const step = Math.min(2 * R, (x(1) - x(0)) / 3);
   return values.map((v) => {
     const at = y(v.value);
     const free = [0, -1, 1].find((c) => (last.get(`${v.year} ${c}`) ?? Infinity) - at >= 2 * R) ?? 0;
     last.set(`${v.year} ${free}`, at);
-    return { ...v, x: x(v.year) + free * step, y: at };
+    const [low, high] = spanOf(v.claim, v.value);
+    const line: Dot["line"] = drawsMargin(v.claim) ? [inside(low), inside(high)] : null;
+    return { ...v, x: x(v.year) + free * step, y: at, line };
   });
 }
 
@@ -107,6 +116,11 @@ function Plot({ row, method, span, left }: { row: Drawn; method?: string | null;
         {typeof group.resolved === "number" ? (
           <line className="strip__resolved" x1={left} x2={W} y1={y(group.resolved)} y2={y(group.resolved)} />
         ) : null}
+        {dots.map((d, i) =>
+          d.line ? (
+            <line key={i} className="chart-margin" x1={d.x} x2={d.x} y1={d.line[0]} y2={d.line[1]} />
+          ) : null,
+        )}
         {dots.map((d, i) => (
           <Mark key={i} x={d.x} y={d.y} qualifier={d.claim.qualifier} />
         ))}
@@ -125,7 +139,7 @@ function Plot({ row, method, span, left }: { row: Drawn; method?: string | null;
   );
 }
 
-function Key({ rows }: { rows: History[] }) {
+function Key({ rows, lines }: { rows: History[]; lines: boolean }) {
   const kinds = rows.flatMap((r) => r.values.map((v) => v.claim.qualifier ?? null));
   const mark = (qualifier: Qualifier | null) => (
     <svg width={12} height={12} aria-hidden="true">
@@ -134,7 +148,17 @@ function Key({ rows }: { rows: History[] }) {
   );
   return (
     <>
-      <span className="strip-key">{mark(null)} value from one paper</span>
+      <span className="strip-key">
+        {lines ? (
+          <svg width={12} height={20} aria-hidden="true">
+            <line className="chart-margin" x1={6} x2={6} y1={0} y2={20} />
+            <Mark x={6} y={10} />
+          </svg>
+        ) : (
+          mark(null)
+        )}{" "}
+        value from one paper{lines ? ", and its margin" : ""}
+      </span>
       {kinds.some((k) => k !== null && !isLimit(k)) ? (
         <span className="strip-key">{mark("calculated")} minimum or estimate</span>
       ) : null}
@@ -160,7 +184,8 @@ export function PaperYears({ attributes, method }: { attributes: AttributeGroup[
   const rows = histories(attributes).map((h): Drawn => {
     const { resolved } = h.group;
     const numbers = h.values.map((v) => v.value);
-    return { ...h, axis: valueAxis(typeof resolved === "number" ? [...numbers, resolved] : numbers) };
+    const spans = h.values.filter((v) => drawsMargin(v.claim)).map((v) => spanOf(v.claim, v.value));
+    return { ...h, axis: valueAxis(typeof resolved === "number" ? [...numbers, resolved] : numbers, spans) };
   });
   if (rows.length === 0) return null;
   const years = rows.flatMap((r) => r.values.map((v) => v.year));
@@ -170,11 +195,10 @@ export function PaperYears({ attributes, method }: { attributes: AttributeGroup[
   return (
     <Panel title="Paper by paper" meta={`${span[0]} to ${span[1]}`}>
       <p className="hint paper-years__lede">
-        How the numbers moved, by the year each paper came out. The dots carry no error bars: this site
-        keeps the values and not their margins.
+        How the numbers moved, by the year each paper came out.
       </p>
       <div className="paper-years__key">
-        <Key rows={rows} />
+        <Key rows={rows} lines={rows.some((r) => r.values.some((v) => drawsMargin(v.claim)))} />
       </div>
       <div className="paper-years">
         {rows.map((row) => {

@@ -1,0 +1,91 @@
+/* How far off a number can be by whoever published it, and what that says of a disagreement. The
+   rule is the API's (identity/disagree.py); these are its words and its lines in the charts. */
+import type { Assertion, AttributeGroup, Tension } from "../api/types";
+import { sourceName } from "./dispositions";
+import { fmtNum } from "./format";
+
+type Margins = Pick<Assertion, "err_plus" | "err_minus">;
+
+/** The two digits that a margin is good for: "0.11", "210", "0.000054". */
+const twoDigits = (n: number) =>
+  Number(n.toPrecision(2)).toLocaleString("en-US", { maximumFractionDigits: 12 });
+
+/** "± 0.11", or "+0.12 −0.09" where the two sides differ; null where nobody says. */
+export function fmtMargin({ err_plus, err_minus }: Margins): string | null {
+  const [up, down] = [err_plus, err_minus].map((n) => (n ? twoDigits(n) : null));
+  if (up !== null && up === down) return `± ${up}`;
+  return [up && `+${up}`, down && `−${down}`].filter(Boolean).join(" ") || null;
+}
+
+/** What the last of the digits stands for that `fmtNum` prints. */
+const lastDigit = (n: number) => Math.min(10 ** (Math.floor(Math.log10(Math.abs(n))) - 3), n >= 1e5 ? 0.1 : 1);
+
+/** The margin to print beside a number of four digits: that of the claims it stands for, when they
+    agree on one and it is no smaller than what the digits leave out. "21.06 ± 0.000054" would claim
+    more than 21.06 says; the list of claims has all the digits, and the margin with them. */
+export function marginShown(value: number, claims: Margins[]): string | null {
+  const [margin, ...others] = new Set(claims.map(fmtMargin));
+  if (!margin || others.length > 0) return null;
+  const { err_plus, err_minus } = claims[0];
+  return Math.max(err_plus ?? 0, err_minus ?? 0) >= lastDigit(value) / 2 ? margin : null;
+}
+
+/** The margin of the value the page shows first. The site picks NASA's composite before the others,
+    so where that gives the value, its margin is the one. */
+export function resolvedMargin(group: AttributeGroup): string | null {
+  const { resolved, resolved_qualifier } = group;
+  if (typeof resolved !== "number") return null;
+  const same = group.assertions.filter(
+    (c) =>
+      Number(c.value) === resolved && !c.set_aside && (c.qualifier ?? null) === (resolved_qualifier ?? null),
+  );
+  const composite = same.filter((c) => c.source === "pscomppars");
+  return marginShown(resolved, composite.length > 0 ? composite : same);
+}
+
+/* ---- what they say of a disagreement ----------------------------------------------------- */
+
+/** From this many sigma on, the margins do not explain a gap. */
+export const SURE = 3;
+
+/** "5.8", or "> 100": beyond that, the number says nothing more. */
+export const fmtSigma = (sigma: number) => (sigma > 100 ? "> 100" : sigma.toFixed(1));
+
+function told({ value, margin, by }: Tension["low"]): string {
+  const shown = marginShown(value, [{ err_plus: margin, err_minus: margin }]);
+  // a line that breaks inside "0.475 ± 0.04" leaves half a number at its end
+  return `${fmtNum(value)}${shown ? ` ${shown}`.replaceAll(" ", "\u00a0") : ""} (${sourceName(by)})`;
+}
+
+/** Whether the margins explain a disagreement, and by which two values; null when nobody gave any. */
+export function tensionNote(tension?: Tension | null): string | null {
+  if (!tension) return null;
+  const { sigma, low, high } = tension;
+  const apart = `${told(low)} and ${told(high)} are ${sigma > 100 ? "more than 100" : fmtSigma(sigma)}σ apart`;
+  return sigma >= SURE
+    ? `The margins do not explain the gap: ${apart}`
+    : `The margins can explain the gap. Of the values that disagree, they explain these two least: ${apart}`;
+}
+
+/* ---- the lines in the charts ------------------------------------------------------------- */
+
+/** The lowest and the highest that a claim allows. A margin given for one side is meant for both. */
+export function spanOf(claim: Margins, value: number): [low: number, high: number] {
+  const { err_plus: up, err_minus: down } = claim;
+  return [value - (down ?? up ?? 0), value + (up ?? down ?? 0)];
+}
+
+export const hasMargin = ({ err_plus, err_minus }: Margins) => Boolean(err_plus || err_minus);
+
+/** How much of an axis may be added at either end for the lines to end in the picture. */
+const WIDER = 0.35;
+
+/** An axis with room for those lines. One that is far longer than the others runs out of the
+    picture: it must not squeeze all the values into a corner. */
+export function withRoom([from, to]: [number, number], spans: [number, number][]): [number, number] {
+  const room = WIDER * (to - from);
+  return [
+    Math.max(Math.min(from, ...spans.map(([low]) => low)), from - room),
+    Math.min(Math.max(to, ...spans.map(([, high]) => high)), to + room),
+  ];
+}

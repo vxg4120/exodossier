@@ -34,11 +34,27 @@ count all cite one paper (``REFERENCE``), so there is nobody to disagree with it
 
 The reasons are SQL, because the counts and the lists are; a query that hands claims to Python
 selects the same expression, so no reader decides for itself.
+
+How sure a disagreement is, is another question. 1.2 and 1.4 Earth radii contradict each other when
+each is good to 0.02, and not when each is good to 0.2. So a disagreement about a number also has a
+``tension``: of the claims by different references that are too far apart, the two that their
+margins explain least, and how many sigma they are apart. A sigma is the root of the sum of the
+squares of the margins that face each other, the upper one of the lower value and the lower one of
+the higher. Astronomers take 3 of them and more for a gap that the margins do not explain. It
+decides nothing about what is counted and listed here: a margin holds what a fit could not tell,
+and not what its authors got wrong.
+
+"Too far apart" is the threshold of the attribute, for the two as for the whole (``too_far``). Two
+periods good to a second can be ten sigma apart and the same to anyone who points a telescope.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable
+from decimal import ROUND_HALF_UP, Decimal
+from fractions import Fraction
+from typing import NamedTuple
 
 # A source_assertion.value is TEXT; only cast the ones that look numeric. Anchored, allows an
 # optional minus, a decimal point and scientific notation ("1e+04"). The dossier uses this same
@@ -108,3 +124,64 @@ def group_sql(canon: str) -> str:
 
 def groups(verdicts: Iterable[str]) -> set[str]:
     return {"CONFIRMED" if v == "KNOWN_PLANET" else v for v in verdicts}
+
+
+def too_far(low: Decimal, high: Decimal, threshold: float) -> bool:
+    """Whether two numbers are further apart than ``threshold``, as a share of the higher one.
+    Cross-multiplied exactly, like SQL's numeric arithmetic: neither a binary float nor Decimal's
+    default context may round at the threshold."""
+    return high > 0 and Fraction(high) - Fraction(low) > Fraction(high) * Fraction(str(threshold))
+
+
+# SQL: the tension of the claims that a row holds in the arrays ``vs``, ``ups``, ``downs`` and
+# ``refs``, for a LATERAL join in a query with the parameter ``threshold``. A source that gives a
+# margin to one side only is taken to mean both. Within the row, so that no plan can compare the
+# claims of one planet with those of all others.
+TENSION_SQL = """
+    SELECT low, high, low_margin, high_margin, low_ref, high_ref, round(sigma::numeric, 1) AS sigma
+    FROM (
+        SELECT a.v AS low, coalesce(a.up, a.down) AS low_margin, a.ref AS low_ref,
+               b.v AS high, coalesce(b.down, b.up) AS high_margin, b.ref AS high_ref,
+               (b.v - a.v)::float8 / sqrt(coalesce(a.up, a.down)::float8 ^ 2
+                                          + coalesce(b.down, b.up)::float8 ^ 2) AS sigma
+        FROM unnest(vs, ups, downs, refs) a (v, up, down, ref)
+        JOIN unnest(vs, ups, downs, refs) b (v, up, down, ref)
+             ON b.v > 0 AND b.v - a.v > b.v * %(threshold)s::numeric AND b.ref <> a.ref
+    ) pairs
+    WHERE sigma IS NOT NULL
+    ORDER BY pairs.sigma DESC, low, high, low_ref COLLATE "C", high_ref COLLATE "C" LIMIT 1
+"""
+
+
+class Claim(NamedTuple):
+    value: Decimal
+    err_plus: Decimal | None
+    err_minus: Decimal | None
+    reference: str
+
+
+class Tension(NamedTuple):
+    sigma: float
+    low: Claim
+    high: Claim
+
+
+def tension(claims: Iterable[Claim], threshold: float) -> Tension | None:
+    """What ``TENSION_SQL`` finds, for claims that are already in Python. None when no two of them
+    that are too far apart, by different references, have margins."""
+    claims = list(claims)
+    pairs = []
+    for low in claims:
+        for high in claims:
+            up, down = low.err_plus or low.err_minus, high.err_minus or high.err_plus
+            if up and down and high.reference != low.reference and too_far(
+                    low.value, high.value, threshold):
+                gap = float(high.value - low.value) / math.sqrt(float(up) ** 2 + float(down) ** 2)
+                pairs.append((-gap, low.value, high.value, low.reference, high.reference,
+                              Tension(_one_decimal(gap), low, high)))
+    return min(pairs, key=lambda p: p[:-1])[-1] if pairs else None
+
+
+def _one_decimal(x: float) -> float:
+    """``x`` rounded as Postgres rounds it: by its fifteen decimal digits, and a half upwards."""
+    return float(Decimal(f"{x:.15g}").quantize(Decimal("0.1"), ROUND_HALF_UP))

@@ -1348,6 +1348,19 @@ button {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
+/* ± beside a value, in whatever table: quieter than the number and never cut in two */
+.margin {
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+.claims__resolved .margin {
+  /* under it, where the column needs no more room than the number did */
+  display: block;
+}
+/* for a sign that means something else as a capital, in a heading that is set in capitals */
+.as-is {
+  text-transform: none;
+}
 .claims__unit {
   color: var(--ink-faint);
   font-size: var(--fs-xs);
@@ -1500,6 +1513,14 @@ button {
   stroke-width: 1.5;
 }
 .strip__dot.is-aside {
+  opacity: 0.55;
+}
+/* how far off a value can be, by its source: a thin line through its dot */
+.chart-margin {
+  stroke: color-mix(in srgb, var(--dot) 62%, transparent);
+  stroke-width: 1.5;
+}
+.chart-margin.is-aside {
   opacity: 0.55;
 }
 .strip__resolved {
@@ -1966,6 +1987,9 @@ button {
   .claims tbody th.claims__attr,
   .claims tbody td {
     border-bottom: none;
+  }
+  .claims__resolved .margin {
+    text-align: right;
   }
   .claims__resolved::before {
     content: "resolved ";

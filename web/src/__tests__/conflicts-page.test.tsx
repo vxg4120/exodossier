@@ -66,12 +66,15 @@ beforeEach(() => {
   asked = [];
   counts = stats;
   // a list of 197, of which the filters leave three
-  answer = (query) => ({
-    rows: verdicts.rows.slice(0, query.has("q") || query.has("dramatic") ? 3 : 40),
-    total: query.has("q") || query.has("dramatic") ? 3 : 197,
-    unfiltered_total: 197,
-    as_of: "2026-12-22",
-  });
+  answer = (query) => {
+    const filtered = ["q", "dramatic", "min_sigma"].some((name) => query.has(name));
+    return {
+      rows: verdicts.rows.slice(0, filtered ? 3 : 40),
+      total: filtered ? 3 : 197,
+      unfiltered_total: 197,
+      as_of: "2026-12-22",
+    };
+  };
   vi.stubGlobal("fetch", async (url: string) => {
     const at = new URL(url, "http://exo.test");
     if (at.pathname === "/api/conflicts") asked.push(at.search);
@@ -114,15 +117,35 @@ describe("the filters of a conflict list", () => {
     expect([address, only()!.checked]).toEqual(["/conflicts?page=2", false]);
   });
 
-  it("go along to another list, except the switch, which only the dispositions have", async () => {
+  it("go along to another list, except the switch of the verdicts, which only they have", async () => {
     await open("/conflicts?dramatic=true&q=kepler");
     await press("Planet radius");
     expect(address).toBe("/conflicts?tab=radius&q=kepler");
-    expect(only()).toBeNull();
+    expect(only()!.checked).toBe(false);
     // the API refuses it for the other lists, so an address that asks for both must not pass it on
     await navigate("/conflicts?tab=radius&dramatic=true");
     expect(lastAsked()).toBe("?type=radius&limit=40&offset=0");
     expect(count()).toBe("197 planets");
+  });
+
+  it("keep the gaps that the margins do not explain, in every list of numbers and not among the verdicts", async () => {
+    await open("/conflicts?tab=radius&page=2");
+    expect(only()!.parentElement!.textContent).toBe("Only gaps the margins do not explain (3σ or more)");
+    await act(async () => only()!.click());
+    expect(address).toBe("/conflicts?tab=radius&sigma=3");
+    expect(lastAsked()).toBe("?type=radius&min_sigma=3&limit=40&offset=0");
+    expect([only()!.checked, count()]).toEqual([true, "3 of 197 planets"]);
+    expect(file()!.getAttribute("href")).toBe("/api/conflicts.csv?type=radius&min_sigma=3");
+
+    await press("Host Teff");
+    expect(address).toBe("/conflicts?tab=teff&sigma=3");
+    await press("Disposition");
+    expect([address, only()!.checked]).toEqual(["/conflicts", false]);
+    await navigate("/conflicts?sigma=3");
+    expect(lastAsked()).toBe("?type=disposition&limit=40&offset=0");
+
+    await navigate("/conflicts?tab=radius&sigma=2"); // not a number that the page offers
+    expect(lastAsked()).toBe("?type=radius&limit=40&offset=0");
   });
 
   it("send a name that the list does not have to the search", async () => {
@@ -133,6 +156,12 @@ describe("the filters of a conflict list", () => {
     expect(host.querySelector(".state a")!.getAttribute("href")).toBe("/search?q=TOI-700%20d");
     expect(host.querySelector(".pager")).toBeNull();
     expect(file()).toBeUndefined();
+  });
+
+  it("say so when nothing in the list is that sure", async () => {
+    answer = () => ({ rows: [], total: 0, unfiltered_total: 197 });
+    await open("/conflicts?tab=period&sigma=3");
+    expect(host.querySelector(".state")!.textContent).toBe("Nothing in this listNo two values in it are 3σ apart.");
   });
 
   it("say by which name a row was found when it is not one of those it shows", async () => {
@@ -175,11 +204,34 @@ describe("the list of periods", () => {
     ]);
     expect(asked).toEqual(["?type=period&limit=40&offset=0"]);
     expect([...host.querySelectorAll("th")].map((h) => h.textContent)).toEqual([
-      "Candidate", "Spread", "Range (days)", "Host", "Who says what",
+      "Candidate", "Spread", "Range (days)", "Apart (σ)", "Host", "Who says what",
     ]);
     expect(row("TOI-2010 b")[2]).toBe("141.8 – 1,1358 times");
     // 1 day against 3.8 is no multiple
     expect(row("55 Cnc e")[2]).toBe("0.7365 – 2.808");
+  });
+
+  it("says how sure each gap is, and which two values say so", async () => {
+    const tension = {
+      sigma: 7.31,
+      low: { value: 2391, margin: 100, by: "Gregory & Fischer 2010" },
+      high: { value: 7586, margin: 727, by: "Wittenmyer et al. 2007" },
+    };
+    const rows = [
+      { ...period.rows[0], target: "sure b", tension },
+      { ...period.rows[1], target: "unsure b", tension: { ...tension, sigma: 1.8 } },
+      { ...period.rows[2], target: "bare b", tension: null },
+    ];
+    answer = () => ({ rows, total: 3, unfiltered_total: 3 });
+    await open("/conflicts?tab=period");
+    expect(["sure b", "unsure b", "bare b"].map((name) => row(name)[3])).toEqual(["7.3", "1.8", "—"]);
+    const cells = [...host.querySelectorAll<HTMLElement>("tbody td:nth-child(4) > span")];
+    expect(cells.map((c) => c.style.color)).toEqual(["var(--conflict)", "", ""]);
+    expect(cells.map((c) => c.title)).toEqual([
+      "The margins do not explain the gap: 2,391\u00a0±\u00a0100 (Gregory & Fischer 2010) and 7,586\u00a0±\u00a0730 (Wittenmyer et al. 2007) are 7.3σ apart",
+      expect.stringMatching(/^The margins can explain the gap\. /),
+      "No two of these values have margins",
+    ]);
   });
 });
 

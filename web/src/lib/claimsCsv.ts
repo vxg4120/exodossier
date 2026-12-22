@@ -6,6 +6,8 @@ import { kindWord } from "./qualifiers";
 const COLUMNS = [
   "attribute",
   "value",
+  "err_plus",
+  "err_minus",
   "unit",
   "kind",
   "source",
@@ -31,6 +33,8 @@ export function claimsCsv(attributes: AttributeGroup[]): string {
     g.assertions.map((a) => [
       g.attribute,
       a.value,
+      a.err_plus?.toString() ?? "",
+      a.err_minus?.toString() ?? "",
       g.unit ?? "",
       g.kind === "disposition" ? "verdict" : kindWord(a.qualifier),
       a.source,

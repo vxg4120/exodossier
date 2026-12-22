@@ -451,7 +451,27 @@ made in groups and reviewed again. The findings are named by their numbers in th
       planet, "KOI" opened XO-4 b, whose star is Koit, a dot stood at another paper's year, and a
       night that was over was called the next one.
 - [ ] Run `scripts/collect_proper_names.py` again when the IAU has named more worlds.
-- [ ] The values are kept without their uncertainties, so no picture can show error bars. NASA's tables
-      give them (`…err1`, `…err2`); `source_assertion` would need two more columns.
+- [x] The values are kept without their uncertainties, so no picture can show error bars. NASA's tables
+      give them (`…err1`, `…err2`); `source_assertion` would need two more columns. (See the section
+      after this one.)
 - [ ] A page or feed of what each night changed: new planets, verdicts that turned, disagreements that
       came and went. The graph is rebuilt every night and keeps no yesterday to compare with.
+
+# Error bars, 2026-12-22
+
+- [x] Every claim keeps how far off its source says it can be (migration 0013, `err_plus` and
+      `err_minus`), from NASA's tables and from ExoFOP. The pages show it beside the value, at the
+      resolved value, as a line through the dot in both charts, in the claims CSV and in the API.
+- [x] A disagreement about a number says how many sigma the two values are apart that the margins
+      explain least (`tension` in `identity/disagree.py`, the same rule in SQL and in Python, checked
+      against each other on every planet). It changes nothing about what counts as a disagreement.
+      `min_sigma` on `/api/conflicts`, its CSV and the MCP tool, and a switch above the three lists.
+- [x] With NASA's tables of 2026-12-22, and without ExoFOP's: 445 of 2,996 radius gaps are 3 sigma or
+      more, 159 of 371 period gaps and 120 of 768 temperature gaps. 268, 21 and 47 have no two values
+      with margins.
+- [ ] The margins arrive with the first nightly after the deploy, which asks NASA for its tables again
+      because the last pull lacks the new columns. Until then the column says a dash and the switch
+      leaves an empty list.
+- [ ] ExoFOP was not reachable while this was written, so the names of its error columns come from its
+      export as it was known before ("... err" and "... Error" are both read). After that nightly look
+      at a TESS candidate that only ExoFOP lists: its radius should have a margin.

@@ -36,7 +36,6 @@ import html
 import os
 import re
 from decimal import Decimal
-from fractions import Fraction
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -47,11 +46,15 @@ from identity.disagree import (
     NUM_RE,
     PLANET_VERDICTS,
     REFERENCE,
+    TENSION_SQL,
+    Claim,
     group_sql,
     groups,
     label_set_aside,
     number_set_aside,
     set_aside,
+    tension,
+    too_far,
 )
 
 # Canonical disposition taxonomy (mirrors the seed in db/migrations 0004, 0005 and 0009).
@@ -290,8 +293,9 @@ def ascii_int(token: str) -> int | None:
 _NO_ZERO_PERIOD = "(%(attr)s <> 'period_days' OR sa.value ~ '^[0-9.]*[1-9]')"
 
 
-def _numeric_conflict_cte(attr_level: str) -> str:
-    """CTE ``conflicted(eid, mn, mx, spread, n_sources)`` for a numeric attribute.
+def _numeric_conflict_cte(attr_level: str, with_tension: bool = False) -> str:
+    """CTE ``conflicted(eid, mn, mx, spread, n_sources)`` for a numeric attribute, on request with
+    the columns of ``TENSION_SQL`` as well, which a count has no use for.
 
     ``attr_level`` is a trusted internal literal ('candidate_id' or 'star_id'), never user input.
     Claims group on the guarded identity (see ``_IDENTITY``); ``eid`` is the stable
@@ -299,16 +303,23 @@ def _numeric_conflict_cte(attr_level: str) -> str:
     >= 2 distinct sources and references, relative spread over the caller's threshold.
     """
     ident = _IDENTITY[attr_level]
+    arrays, tension_of, tension_join = (
+        """, array_agg(v) AS vs, array_agg(up) AS ups, array_agg(down) AS downs,
+               array_agg(reference) AS refs""",
+        ", t.*", f"LEFT JOIN LATERAL ({TENSION_SQL}) t ON true",
+    ) if with_tension else ("", "", "")
     # Filter attribute before applying numeric regex/casts. This boundary also prevents the
     # planner from evaluating regex across unrelated claims after the computed-identity join.
     return f"""
     WITH {_identity_cte()}, attribute_claims AS MATERIALIZED (
-        SELECT {attr_level}, value, source, {REFERENCE} AS reference
+        SELECT {attr_level}, value, err_plus AS up, err_minus AS down, source,
+               {REFERENCE} AS reference
         FROM source_assertion sa
         WHERE attribute = %(attr)s AND qualifier IS NULL AND ({number_set_aside()}) IS NULL
     ),
     vals AS (
-        SELECT {ident['eid']} AS eid, (sa.value)::numeric AS v, sa.source, sa.reference
+        SELECT {ident['eid']} AS eid, (sa.value)::numeric AS v, sa.up, sa.down, sa.source,
+               sa.reference
         FROM attribute_claims sa
         {ident['join']}
         WHERE sa.value ~ %(numre)s AND {_NO_ZERO_PERIOD}
@@ -317,11 +328,12 @@ def _numeric_conflict_cte(attr_level: str) -> str:
         SELECT eid, min(v) AS mn, max(v) AS mx,
                count(DISTINCT v) AS n_values, count(DISTINCT source) AS n_sources,
                min(reference COLLATE "C") < max(reference COLLATE "C") AS more_than_one_reference
+               {arrays}
         FROM vals GROUP BY eid
     ),
     conflicted AS MATERIALIZED (
-        SELECT eid, mn, mx, n_sources, (mx - mn) / mx AS spread
-        FROM agg
+        SELECT eid, mn, mx, n_sources, (mx - mn) / mx AS spread{tension_of}
+        FROM agg {tension_join}
         WHERE n_values >= 2 AND n_sources >= 2 AND more_than_one_reference AND mx > 0
           AND mx - mn > mx * %(threshold)s::numeric
     )
@@ -687,10 +699,12 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
         ]
 
         # every assertion for the planet AND its host, with canonical disposition mapped; the same
-        # Archive row attached to two twins is one claim (value + citation), as in the corpus
+        # Archive row attached to two twins is one claim (value, margins, citation), as in the
+        # corpus
         cur.execute(
             f"""
-            SELECT sa.attribute, sa.source, sa.value, sa.unit, sa.source_ref, sa.qualifier,
+            SELECT sa.attribute, sa.source, sa.value, sa.err_plus, sa.err_minus, sa.unit,
+                   sa.source_ref, sa.qualifier,
                    max(sa.observed_at) AS observed_at, dm.canonical_disposition,
                    CASE WHEN sa.candidate_id IS NOT NULL THEN 'candidate' ELSE 'star' END AS level,
                    {set_aside('dm.canonical_disposition')} AS set_aside
@@ -699,7 +713,7 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
               ON sa.attribute = 'disposition'
              AND dm.source = sa.source AND dm.source_value = sa.value
             WHERE sa.candidate_id = ANY(%(cids)s) OR sa.star_id = ANY(%(sids)s)
-            GROUP BY 1, 2, 3, 4, 5, 6, 8, 9
+            GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 10, 11
             ORDER BY sa.attribute, sa.source, observed_at DESC
             """,
             {"cids": cids, "sids": sids},
@@ -896,12 +910,16 @@ def _group_assertions(rows: list[dict], canon_row: dict) -> list[dict[str, Any]]
             "unit": meta.get("unit"),
             "kind": meta["kind"],
             "conflict": conflict,
+            "tension": _attribute_tension(attr, meta, items) if conflict else None,
             "resolved": resolved.get(attr),
             "resolved_qualifier": qualifiers.get(attr),
             "assertions": [
                 {
                     "source": it["source"],
                     "value": it["value"],
+                    # how much larger and how much smaller it can be; null where nobody says
+                    "err_plus": _f(it["err_plus"]),
+                    "err_minus": _f(it["err_minus"]),
                     "qualifier": it["qualifier"],
                     "set_aside": it.get("set_aside"),
                     "canonical_disposition": it["canonical_disposition"],
@@ -924,31 +942,53 @@ def _group_assertions(rows: list[dict], canon_row: dict) -> list[dict[str, Any]]
     return out
 
 
+def _numbers_that_count(attr: str, items: list[dict]) -> list[tuple[Decimal, dict]]:
+    """The claims about a number that can disagree with another, each behind its number: no limit,
+    no calculated value, none that is set aside, and no period of zero (``_NO_ZERO_PERIOD``)."""
+    return [(v, it) for it in items
+            if it.get("set_aside") is None and it["qualifier"] is None
+            and (v := _num(it["value"])) is not None and (v > 0 or attr != "period_days")]
+
+
 def _attribute_conflict(attr: str, meta: dict, items: list[dict]) -> bool:
     """True when the sources genuinely disagree on this attribute, by the claims that count."""
-    items = [it for it in items if it.get("set_aside") is None]
     if meta["kind"] == "disposition":
         return len(groups(it["canonical_disposition"] for it in items
-                          if it["canonical_disposition"])) >= 2
+                          if it.get("set_aside") is None and it["canonical_disposition"])) >= 2
     threshold = meta.get("threshold")
     if threshold is None:
         return False
-    by_source: dict[str, set[Decimal]] = {}
-    references: set[str] = set()  # see identity/disagree.py
-    for it in items:
-        if it["qualifier"] is not None:  # a limit or a calculated value has no vote
-            continue
-        v = _num(it["value"])
-        if v is not None and (v > 0 or attr != "period_days"):  # see _NO_ZERO_PERIOD
-            by_source.setdefault(it["source"], set()).add(v)
-            references.update(it.get("references") or [it.get("source_ref") or it["source"]])
-    values = {v for vs in by_source.values() for v in vs}
-    if len(by_source) < 2 or len(references) < 2 or len(values) < 2:
+    numbers = _numbers_that_count(attr, items)
+    values = {v for v, _ in numbers}
+    references = {ref for _, it in numbers  # see identity/disagree.py
+                  for ref in it.get("references") or [it.get("source_ref") or it["source"]]}
+    if len({it["source"] for _, it in numbers}) < 2 or len(references) < 2 or len(values) < 2:
         return False
-    mx = max(values)
-    # Cross-multiply exactly, matching SQL numeric arithmetic. Fraction avoids both binary
-    # float rounding and Decimal's default context rounding at a strict threshold boundary.
-    return mx > 0 and Fraction(mx) - Fraction(min(values)) > Fraction(mx) * Fraction(str(threshold))
+    return too_far(min(values), max(values), threshold)
+
+
+def _attribute_tension(attr: str, meta: dict, items: list[dict]) -> dict[str, Any] | None:
+    """How far apart the margins leave the claims of a conflict (identity/disagree.py). None for a
+    conflict of verdicts, and when nobody gives margins."""
+    if meta["kind"] == "disposition":
+        return None
+    claims = (Claim(v, it["err_plus"], it["err_minus"], it["source_ref"] or it["source"])
+              for v, it in _numbers_that_count(attr, items))
+    found = tension(claims, meta["threshold"])
+    return found and _tension(
+        found.sigma, found.low.value, found.low.err_plus or found.low.err_minus,
+        found.low.reference, found.high.value, found.high.err_minus or found.high.err_plus,
+        found.high.reference)
+
+
+def _tension(sigma, low, low_margin, low_ref, high, high_margin, high_ref) -> dict[str, Any]:
+    """A tension as the API gives it. ``margin`` is the one that faces the other claim, and ``by``
+    a paper, or the name of a source that cites none."""
+    return {
+        "sigma": _f(sigma),
+        "low": {"value": _f(low), "margin": _f(low_margin), "by": _clean_ref(low_ref)},
+        "high": {"value": _f(high), "margin": _f(high_margin), "by": _clean_ref(high_ref)},
+    }
 
 
 # ---------------------------------------------------------------------------------------------
@@ -956,24 +996,28 @@ def _attribute_conflict(attr: str, meta: dict, items: list[dict]) -> bool:
 # ---------------------------------------------------------------------------------------------
 def list_conflicts(
     db: psycopg.Connection, ctype: str, limit: int | None = 50, offset: int = 0,
-    q: str = "", dramatic: bool = False,
+    q: str = "", dramatic: bool = False, min_sigma: float = 0,
 ) -> dict[str, Any]:
     """A page of the ``ctype`` conflict corpus (disposition | radius | period | teff), each row
     deep-linking to a target. ``limit=None`` is the whole list, which the CSV is made from.
 
     ``q`` keeps the planets and hosts that go by what was typed (``_found_ctes``); ``dramatic``
-    keeps the disposition rows where a FALSE POSITIVE meets a CONFIRMED or KNOWN PLANET.
+    keeps the disposition rows where a FALSE POSITIVE meets a CONFIRMED or KNOWN PLANET;
+    ``min_sigma`` keeps the rows about a number with a tension of at least that
+    (identity/disagree.py), so none whose claims have no margins.
 
     Returns ``{"type", "rows", "total", "unfiltered_total", "as_of", "limit", "offset"}``:
     ``total`` counts the rows the filters keep, and ``as_of`` is the day the graph was built."""
     if ctype not in CONFLICT_TYPES:
         raise ValueError(f"unknown conflict type: {ctype!r}")
     if ctype == "disposition":
+        if min_sigma:
+            raise ValueError("a verdict has no sigma")
         rows, counts = _list_disposition(db, limit, offset, q, dramatic)
     elif dramatic:
         raise ValueError("only the disposition list has a dramatic kind")
     else:
-        rows, counts = _list_numeric(db, ctype, limit, offset, q)
+        rows, counts = _list_numeric(db, ctype, limit, offset, q, min_sigma)
     with_preferred_ids(db, rows)
     return {"type": ctype, "rows": rows, **counts, "limit": limit, "offset": offset}
 
@@ -1179,23 +1223,25 @@ _MULTIPLE_CTE = """, multiple AS MATERIALIZED (
 
 
 def _list_numeric(
-    db: psycopg.Connection, ctype: str, limit: int | None, offset: int, q: str
+    db: psycopg.Connection, ctype: str, limit: int | None, offset: int, q: str, min_sigma: float
 ) -> tuple[list[dict], dict[str, Any]]:
     spec = CONFLICT_TYPES[ctype]
     attr = spec["attribute"]
     level = "candidate_id" if spec["level"] == "candidate" else "star_id"
     params = {"attr": attr, "numre": NUM_RE, "threshold": spec["threshold"],
-              "limit": limit, "offset": offset}
-    cte = _numeric_conflict_cte(level)
+              "limit": limit, "offset": offset, "min_sigma": min_sigma}
+    cte = _numeric_conflict_cte(level, with_tension=True)
     # the canonical columns are named after the attribute
     owner = "c" if level == "candidate_id" else "s"
-    columns = (f"x.mn, x.mx, x.spread, x.n_sources, {owner}.{attr} AS resolved_value, "
+    columns = (f"x.mn, x.mx, x.spread, x.n_sources, x.sigma, x.low, x.low_margin, x.low_ref, "
+               f"x.high, x.high_margin, x.high_ref, {owner}.{attr} AS resolved_value, "
                f"{owner}.qualifiers->>'{attr}' AS resolved_qualifier")
     if ctype == "period":
         cte += _MULTIPLE_CTE
         columns += ", (SELECT m.times FROM multiple m WHERE m.eid = x.eid) AS times"
 
-    page, counts = _conflict_page(db, cte, level, columns, "x.spread DESC", params, q)
+    page, counts = _conflict_page(db, cte, level, columns, "x.spread DESC", params, q,
+                                  only="x.sigma >= %(min_sigma)s" if min_sigma else "true")
 
     # per-source ranges for just this page, keyed by the row's candidate_id
     by_source = _numeric_by_source(db, attr, page, spec["level"])
@@ -1215,6 +1261,8 @@ def _list_numeric(
             "min": _f(r["mn"]),
             "max": _f(r["mx"]),
             "spread_pct": round(float(r["spread"]) * 100, 1),
+            "tension": None if r["sigma"] is None else _tension(*(r[k] for k in (
+                "sigma", "low", "low_margin", "low_ref", "high", "high_margin", "high_ref"))),
             "times": int(r["times"]) if r.get("times") is not None else None,
             "n_sources": r["n_sources"],
             "found_as": r["found_as"],
@@ -1231,7 +1279,7 @@ def _numeric_by_source(
     """Per-source min/max/count of the claims that count, for the page's targets, keyed by
     candidate_id (the row key the web table renders). A source whose every claim is set aside is
     left out. Twin rows pool (see ``_TWINS_CTE``), so ``n`` counts distinct claims
-    (value + citation) rather than rows — the same Archive row attached to two twins is one
+    (value, margins, citation) rather than rows — the same Archive row attached to two twins is one
     claim."""
     if not page:
         return {}
@@ -1245,7 +1293,7 @@ def _numeric_by_source(
                 WITH {_identity_cte('candidate_id')}, {_TWINS_CTE['candidate_id']}
                 SELECT t.eid, sa.source, min((sa.value)::numeric) AS mn,
                        max((sa.value)::numeric) AS mx,
-                       count(DISTINCT (sa.value, sa.source_ref)) AS n
+                       count(DISTINCT (sa.value, sa.err_plus, sa.err_minus, sa.source_ref)) AS n
                 FROM twins t
                 JOIN source_assertion sa
                   ON sa.candidate_id = t.candidate_id AND sa.attribute = %(attr)s
@@ -1275,7 +1323,7 @@ def _numeric_by_source(
             WITH {_identity_cte('star_id')}, {_TWINS_CTE['star_id']}
             SELECT t.eid, sa.source, min((sa.value)::numeric) AS mn,
                    max((sa.value)::numeric) AS mx,
-                   count(DISTINCT (sa.value, sa.source_ref)) AS n
+                   count(DISTINCT (sa.value, sa.err_plus, sa.err_minus, sa.source_ref)) AS n
             FROM twins t
             JOIN source_assertion sa ON sa.star_id = t.star_id AND sa.attribute = %(attr)s
             WHERE sa.value ~ %(numre)s AND sa.qualifier IS NULL
@@ -1296,8 +1344,8 @@ def _numeric_by_source(
 # target_conflicts — compact "does anyone disagree?" answer for one target (MCP-friendly)
 # ---------------------------------------------------------------------------------------------
 def target_conflicts(db: psycopg.Connection, ident: str | int) -> dict[str, Any] | None:
-    """Just the conflicting attributes for one target: attribute, whether it is a headline conflict
-    axis, and the per-source claims. Returns None if the target does not resolve."""
+    """Just the conflicting attributes for one target, each with how far apart its claims are and
+    the claims by source. Returns None if the target does not resolve."""
     target = resolve_target(db, ident)
     if target is None:
         return None
@@ -1307,6 +1355,7 @@ def target_conflicts(db: psycopg.Connection, ident: str | int) -> dict[str, Any]
             "level": a["level"],
             "unit": a["unit"],
             "resolved": a["resolved"],
+            "tension": a["tension"],
             "assertions": a["assertions"],
         }
         for a in target["attributes"]

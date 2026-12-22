@@ -174,11 +174,24 @@ def test_list_conflicts_tool_bad_type():
     assert data.get("error") == "bad_type"
 
 
-def test_list_conflicts_tool_refuses_a_filter_the_list_does_not_have():
+@pytest.mark.parametrize(("args", "named"), [
+    ({"type": "radius", "dramatic": True}, "dramatic="),
+    ({"type": "disposition", "min_sigma": 3}, "min_sigma="),
+    ({"type": "radius", "min_sigma": -1}, "min_sigma="),
+    ({"type": "radius", "min_sigma": 1001}, "min_sigma="),
+])
+def test_list_conflicts_tool_refuses_a_filter_the_list_does_not_have(args, named):
     """An answer without the filter would pass for one with it."""
-    data = anyio.run(_call, "list_conflicts", {"type": "radius", "dramatic": True})
+    data = anyio.run(_call, "list_conflicts", args)
     assert data.get("error") == "bad_argument"
-    assert data["message"].startswith("dramatic=")
+    assert data["message"].startswith(named)
+
+
+@pytest.mark.graph
+def test_list_conflicts_tool_keeps_what_the_margins_do_not_explain():
+    data = anyio.run(_call, "list_conflicts", {"type": "radius", "min_sigma": 3, "limit": 200})
+    assert 0 < data["total"] < data["unfiltered_total"]
+    assert all(r["tension"]["sigma"] >= 3 for r in data["rows"])
 
 
 @pytest.mark.parametrize(

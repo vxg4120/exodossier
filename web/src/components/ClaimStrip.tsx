@@ -1,9 +1,10 @@
 import type { Assertion, AttributeGroup } from "../api/types";
 import { useWidth } from "../hooks/useWidth";
 import { attributeLabel, unitLabel } from "../lib/attributes";
-import { claimLine, claimNumber, inOrder, rangeInWords } from "../lib/claims";
+import { claimLine, claimNumber, inOrder, isLimit, rangeInWords } from "../lib/claims";
 import { sourceClass } from "../lib/dispositions";
 import { fmtNum } from "../lib/format";
+import { hasMargin, spanOf, withRoom } from "../lib/margins";
 
 /* One attribute's claims on one axis: a lane for each source, a dot for each claim, a line at the
    resolved value. "2,520 to 5,780" looks like chaos; drawn, it is five papers side by side and one
@@ -28,6 +29,8 @@ interface Dot {
   value: number;
   x: number;
   row: number;
+  /** the ends of the line that shows its margin, in the picture; null without one */
+  line: [number, number] | null;
 }
 interface Lane {
   source: string;
@@ -78,7 +81,16 @@ function layout(group: AttributeGroup, claims: Numbered[], width: number): Strip
   const log = min > 0 && max / min > 10;
   const scale = (v: number) => (log ? Math.log10(v) : v);
   const slack = log ? 0 : Math.max(0, AXIS * Math.max(Math.abs(min), Math.abs(max)) - (max - min)) / 2;
-  const [from, to] = [scale(min) - slack, scale(max) + slack];
+  // a limit's own margin would be drawn around a value that nobody claims
+  const spans = new Map(
+    claims
+      .filter(({ claim }) => hasMargin(claim) && !isLimit(claim.qualifier))
+      .map(({ claim, value }): [Assertion, [number, number]] => {
+        const [lowest, highest] = spanOf(claim, value);
+        return [claim, [log && lowest <= 0 ? -Infinity : scale(lowest), scale(highest)]];
+      }),
+  );
+  const [from, to] = withRoom([scale(min) - slack, scale(max) + slack], [...spans.values()]);
 
   // the sources in the order the cell lists them
   const sources = [...new Set(group.assertions.map((a) => a.source))].filter((s) =>
@@ -86,19 +98,30 @@ function layout(group: AttributeGroup, claims: Numbered[], width: number): Strip
   );
   const left = Math.max(...sources.map((s) => s.length)) * NAME_CH + 14;
   const right = width - R - 3;
-  const x = (v: number) => left + ((scale(v) - from) / (to - from)) * (right - left);
+  const px = (scaled: number) => left + ((scaled - from) / (to - from)) * (right - left);
+  const x = (v: number) => px(scale(v));
 
   let y = 0;
   const lanes = sources.map((source): Lane => {
     const last = new Map<number, number>();
+    const ends = new Map<number, number>();
     const dots = claims
       .filter((c) => c.claim.source === source)
       .map((c): Dot => {
         const cx = x(c.value);
-        const free = ROWS.find((row) => cx - (last.get(row) ?? -Infinity) >= 2 * R);
-        const row = free ?? ROWS.reduce((a, b) => (last.get(b)! < last.get(a)! ? b : a));
+        const reach = spans.get(c.claim);
+        const line: Dot["line"] = reach
+          ? [Math.max(px(reach[0]), left), Math.min(px(reach[1]), right)]
+          : null;
+        const [begin, end] = line ?? [cx - R, cx + R];
+        // a row where neither the dots nor the lines touch, or else only the lines do
+        const row =
+          ROWS.find((r) => begin >= (ends.get(r) ?? -Infinity)) ??
+          ROWS.find((r) => cx - (last.get(r) ?? -Infinity) >= 2 * R) ??
+          ROWS.reduce((a, b) => (last.get(b)! < last.get(a)! ? b : a));
         last.set(row, cx);
-        return { ...c, x: cx, row };
+        ends.set(row, Math.max(end, cx + R, ends.get(row) ?? -Infinity));
+        return { ...c, x: cx, row, line };
       });
     const height = LANE + 2 * ROW * Math.max(...dots.map((d) => Math.abs(d.row)));
     const lane = { source, y, height, dots };
@@ -165,14 +188,18 @@ function clusters(dots: Dot[]): Dot[][] {
 export const isDrawn = (group: AttributeGroup) => drawn(group).length > 0;
 
 /** What the marks mean, once for all the drawings of a page; the lanes name their sources. */
-export function StripKey() {
+export function StripKey({ attributes }: { attributes: AttributeGroup[] }) {
+  const shown = attributes.filter(isDrawn);
+  if (shown.length === 0) return null;
+  const lines = shown.some((g) => g.assertions.some((a) => hasMargin(a) && !isLimit(a.qualifier)));
   return (
     <>
       <span className="strip-key">
-        <svg className="strip__lane" width={10} height={10} aria-hidden="true">
-          <circle className="strip__dot" cx={5} cy={5} r={R} />
+        <svg className="strip__lane" width={lines ? 24 : 10} height={10} aria-hidden="true">
+          {lines ? <line className="chart-margin" x1={0} x2={24} y1={5} y2={5} /> : null}
+          <circle className="strip__dot" cx={lines ? 12 : 5} cy={5} r={R} />
         </svg>
-        claim
+        {lines ? "claim and its margin" : "claim"}
       </span>
       <span className="strip-key">
         <svg className="strip__lane" width={10} height={10} aria-hidden="true">
@@ -232,6 +259,18 @@ function Drawing({ group, claims, method }: { group: AttributeGroup; claims: Num
               <text className="story-axis" x={left - 10} y={mid + 3.5} textAnchor="end">
                 {l.source}
               </text>
+              {l.dots.map((d, i) =>
+                d.line ? (
+                  <line
+                    key={i}
+                    className={`chart-margin${d.claim.set_aside ? " is-aside" : ""}`}
+                    x1={d.line[0]}
+                    x2={d.line[1]}
+                    y1={mid + d.row * ROW}
+                    y2={mid + d.row * ROW}
+                  />
+                ) : null,
+              )}
               {l.dots.map((d, i) => (
                 <circle
                   key={i}

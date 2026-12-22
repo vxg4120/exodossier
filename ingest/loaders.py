@@ -49,16 +49,33 @@ EXOFOP_TOI_URL = "https://exofop.ipac.caltech.edu/tess/download_toi.php?sort=toi
 EXOFOP_CTOI_URL = "https://exofop.ipac.caltech.edu/tess/download_ctoi.php?sort=ctoi&output=csv"
 NEA_TAP_URL = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
 
+
+def _margins(*columns: str, mark: str = "err") -> str:
+    """What to add to a column list for the published uncertainty of ``columns``: *err1 is how much
+    larger the value can be, *err2 how much smaller (a negative number)."""
+    return "".join(f",{c}{mark}1,{c}{mark}2" for c in columns)
+
+
+_PLANET_MARGINS = _margins(
+    "pl_orbper", "pl_rade", "pl_bmasse", "pl_orbsmax", "pl_trandep", "pl_trandur", "pl_tranmid",
+    "st_teff", "st_logg", "st_rad", "st_mass", "sy_dist")
+
 # ADQL for each Archive table (explicit column lists keep the CSV narrow and stable).
 NEA_QUERIES = {
     "toi": (
         "select toi,toipfx,tid,ctoi_alias,tfopwg_disp,pl_orbper,pl_trandurh,pl_trandep,"
-        "pl_rade,pl_tranmid,st_teff,st_logg,st_rad,st_tmag,ra,dec,rowupdate from toi"
+        "pl_rade,pl_tranmid,st_teff,st_logg,st_rad,st_tmag,ra,dec,rowupdate"
+        + _margins("pl_orbper", "pl_trandurh", "pl_trandep", "pl_rade", "pl_tranmid", "st_teff",
+                   "st_logg", "st_rad")
+        + " from toi"
     ),
     "cumulative": (
         "select kepid,kepoi_name,kepler_name,koi_disposition,koi_pdisposition,koi_period,"
         "koi_duration,koi_depth,koi_prad,koi_time0bk,koi_steff,koi_slogg,koi_srad,koi_kepmag,"
-        "ra,dec from cumulative"
+        "ra,dec"
+        + _margins("koi_period", "koi_duration", "koi_depth", "koi_prad", "koi_time0bk",
+                   "koi_steff", "koi_slogg", "koi_srad", mark="_err")
+        + " from cumulative"
     ),
     # The Archive marks a value that is a limit rather than a measurement in its own *lim column
     # (1 = upper limit, -1 = lower limit, 0 = neither), so each value travels with its flag.
@@ -68,7 +85,7 @@ NEA_QUERIES = {
         "pl_trandur,pl_trandurlim,pl_tranmid,st_teff,st_tefflim,st_logg,st_logglim,"
         "st_rad,st_radlim,sy_vmag,sy_tmag,ra,dec,disc_facility,pl_refname,st_refname,pl_pubdate,"
         "discoverymethod,disc_year,pl_bmasse,pl_bmasselim,pl_bmassprov,pl_orbsmax,pl_orbsmaxlim,"
-        "st_mass,st_masslim,sy_dist,sy_refname,releasedate from ps"
+        f"st_mass,st_masslim,sy_dist,sy_refname,releasedate{_PLANET_MARGINS} from ps"
     ),
     # The composite takes each value from whichever publication (or calculation) the Archive
     # prefers, and says which in that value's *_reflink column.
@@ -81,7 +98,7 @@ NEA_QUERIES = {
         "sy_vmag,sy_vmag_reflink,sy_tmag,sy_tmag_reflink,ra,dec,disc_facility,"
         "discoverymethod,disc_year,pl_bmasse,pl_bmasselim,pl_bmassprov,pl_bmasse_reflink,"
         "pl_orbsmax,pl_orbsmaxlim,pl_orbsmax_reflink,st_mass,st_masslim,st_mass_reflink,"
-        "sy_dist,sy_dist_reflink from pscomppars"
+        f"sy_dist,sy_dist_reflink{_PLANET_MARGINS} from pscomppars"
     ),
 }
 

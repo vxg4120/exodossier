@@ -45,16 +45,27 @@ describe("summarize", () => {
       claim("ps", "300", "upper_limit"),
     ]);
     expect(ps.parts).toEqual([
-      { qualifier: null, min: 254.3, max: 267, count: 2 },
-      { qualifier: "msini", min: 240, max: 289.2, count: 2 },
-      { qualifier: "upper_limit", min: 300, max: 300, count: 1 },
+      { qualifier: null, min: 254.3, max: 267, count: 2, margin: null },
+      { qualifier: "msini", min: 240, max: 289.2, count: 2, margin: null },
+      { qualifier: "upper_limit", min: 300, max: 300, count: 1, margin: null },
     ]);
     expect(ps.count).toBe(5);
   });
 
-  it("reads an answer from before the qualifiers existed as plain values", () => {
+  it("reads an answer from before the qualifiers and the margins existed as plain values", () => {
     const old = { ...claim("ps", "1.5"), qualifier: undefined } as Assertion;
-    expect(summarize([old])[0].parts).toEqual([{ qualifier: null, min: 1.5, max: 1.5, count: 1 }]);
+    expect(summarize([old])[0].parts).toEqual([
+      { qualifier: null, min: 1.5, max: 1.5, count: 1, margin: null },
+    ]);
+  });
+
+  it("gives a value its margin, and a range none", () => {
+    const [low, high] = [
+      claim("ps", "1.5", null, "Dai et al. 2017", { err_plus: 0.1, err_minus: 0.1 }),
+      claim("ps", "1.9", null, "Fulton & Petigura 2018", { err_plus: 0.2, err_minus: 0.2 }),
+    ];
+    expect(summarize([low])[0].parts[0].margin).toBe("± 0.1");
+    expect(summarize([low, high])[0].parts[0].margin).toBeNull();
   });
 
   it("does not cite the archive's calculation as if it were a paper", () => {
@@ -234,7 +245,7 @@ describe("a claim that does not count", () => {
 
   it("is no end of the range, and is counted and listed", () => {
     const [ps] = summarize(mixed);
-    expect(ps.parts).toEqual([{ qualifier: null, min: 3.29, max: 3.29, count: 1 }]);
+    expect(ps.parts).toEqual([{ qualifier: null, min: 3.29, max: 3.29, count: 1, margin: null }]);
     const html = table({ attribute: "planet_radius_re", unit: "R_earth", assertions: mixed });
     expect(html).toContain('<div class="claim__ref">Q1-Q17 DR25 KOI Table</div>');
     expect(html).toContain("<summary>1 set aside</summary>");
@@ -258,6 +269,40 @@ describe("a claim that does not count", () => {
       assertions: [claim("koi", "1", null, null, { set_aside: "of_the_future" as SetAside })],
     });
     expect(html).toContain(">set aside</span>");
+  });
+});
+
+describe("the margins in the table", () => {
+  const at = (value: string, ref: string, off: number, source = "ps") =>
+    claim(source, value, null, ref, { err_plus: off, err_minus: off });
+
+  it("stand beside the values, in the list of claims and at the resolved value", () => {
+    const html = table({
+      resolved: 2.2,
+      assertions: [
+        at("2.1961", "Leleu et al. 2023", 0.0651),
+        claim("ps", "1.71", null, "Q1-Q17 DR25 KOI Table", { err_plus: 0.255, err_minus: 0.147 }),
+        at("2.2", "Leleu et al. 2023", 0.0651, "pscomppars"),
+      ],
+    });
+    expect(words(html)).toContain("2.1961 ± 0.065 Leleu et al. 2023");
+    expect(words(html)).toContain("1.71 +0.26 −0.15 Q1-Q17 DR25 KOI Table");
+    expect(html).toContain('<span>2.2</span><span class="margin"> ± 0.065</span></span></td>');
+  });
+
+  it("are followed by what they say of a disagreement", () => {
+    const tension = {
+      sigma: 3.2,
+      low: { value: 1.789, margin: 0.11, by: "Berger et al. 2018" },
+      high: { value: 2.196, margin: 0.065, by: "Leleu et al. 2023" },
+    };
+    const html = table({ conflict: true, tension, assertions: [claim("koi", "1.7"), claim("ps", "2.2")] });
+    expect(html).toContain(
+      '<p class="claims__note">The margins do not explain the gap: 1.789\u00a0±\u00a00.11 (Berger et al. 2018) ' +
+        "and 2.196\u00a0±\u00a00.065 (Leleu et al. 2023) are 3.2σ apart.</p>",
+    );
+    // an API from before the margins says nothing of them
+    expect(table({ conflict: true, assertions: [claim("koi", "1.7"), claim("ps", "2.2")] })).not.toContain("σ");
   });
 });
 

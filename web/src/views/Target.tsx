@@ -9,11 +9,12 @@ import { archiveLinks } from "../lib/archives";
 import { attributeLabel } from "../lib/attributes";
 import { onlySource, severalSolutions } from "../lib/claims";
 import { claimsCsv, csvName, downloadCsv } from "../lib/claimsCsv";
+import { SURE } from "../lib/margins";
 import { dispositionMeta, sourceName } from "../lib/dispositions";
 import { famousEntry } from "../lib/famous";
 import { planetPath } from "../lib/planetLink";
 import { discoveredLine, lightYears } from "../lib/roman";
-import { isDrawn, StripKey } from "../components/ClaimStrip";
+import { StripKey } from "../components/ClaimStrip";
 import { PaperYears } from "../components/PaperYears";
 import { Panel } from "../components/Panel";
 import { DispositionBadge } from "../components/DispositionBadge";
@@ -201,7 +202,7 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
         flush
       >
         <div className="claims-bar">
-          {detail.attributes.some(isDrawn) ? <StripKey /> : null}
+          <StripKey attributes={detail.attributes} />
           <button
             type="button"
             className="btn"
@@ -216,6 +217,13 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
           Highlighted rows are attributes where the catalogs disagree. &ldquo;Resolved&rdquo; is the
           value this site shows first: its pick among the claims, not a verdict. A dash there means
           that it picks none.
+          {detail.attributes.some((g) => g.tension) ? (
+            <>
+              {" "}
+              A margin is how far off its source says a value can be, and σ counts how many of them two
+              values are apart: from {SURE}σ on, the margins do not explain the gap.
+            </>
+          ) : null}
           {detail.attributes.some((g) => g.assertions.some((a) => a.set_aside)) ? (
             <>
               {" "}

@@ -10,7 +10,8 @@ Tools (all read-only):
   * search_targets(query)              -> the planets a TIC/TOI/CTOI/KOI/name/host finds
   * resolve_target(id)                 -> identity + full crosswalk + who-says-what + conflict flags
   * target_conflicts(id)               -> just the conflicting attributes for one target
-  * list_conflicts(type, limit, q)     -> a page of the disposition|radius|period|teff conflicts
+  * list_conflicts(type, limit, q)     -> a page of the disposition|radius|period|teff conflicts,
+                                          on request those that the margins do not explain
   * roman_coverage()                   -> what the Roman Space Telescope has imaged of the catalog
   * roman_targets(kind, limit)         -> the catalogued stars it has imaged, most exposures first
   * roman_exposures(id, limit)         -> the public Roman files one target's host star falls in
@@ -117,6 +118,10 @@ def resolve_target(id: str | int) -> dict[str, Any]:
     ``larger_than_sun`` (a radius no planet has). ``not_in_planet_tables`` is true when only
     the Kepler KOI table calls it a planet. ``same_signal`` lists the candidates of other stars
     within 2 arcseconds with the same period, which are probably the same dip listed twice.
+    A claim's ``err_plus`` and ``err_minus`` are its published margin, how much larger and how much
+    smaller the value can be, null where the source gives none. An attribute's ``tension`` is the
+    two values, by different references, that fit together least and how many ``sigma`` they are
+    apart: from 3 on, the margins do not explain the difference.
     A claim's ``qualifier`` says when it is not a plain measurement: ``calculated``
     (the Archive estimated a radius from the mass, or a mass from the radius), ``msini`` (a minimum
     mass), ``upper_limit`` or ``lower_limit``; such a claim never counts as a disagreement.
@@ -147,7 +152,8 @@ def target_conflicts(id: str | int) -> dict[str, Any]:
 
 @mcp.tool()
 def list_conflicts(
-    type: str = "disposition", limit: int = 25, offset: int = 0, q: str = "", dramatic: bool = False
+    type: str = "disposition", limit: int = 25, offset: int = 0, q: str = "",
+    dramatic: bool = False, min_sigma: float = 0,
 ) -> dict[str, Any]:
     """A page of the browsable conflict corpus. ``type`` is one of disposition | radius | period |
     teff. A disposition conflict is a candidate the catalogs judge differently: CONFIRMED or
@@ -156,7 +162,11 @@ def list_conflicts(
     preferred_id. Returns ``{type, rows, total, limit, offset}``.
     ``q`` keeps the planets and hosts that go by it: any part of a name, or the beginning of a TOI,
     CTOI, KOI, TIC, KIC, HD, HIP or Gaia number. ``dramatic`` keeps the disposition rows where a
-    false positive in one catalog is a confirmed or known planet in another. ``total`` counts the
+    false positive in one catalog is a confirmed or known planet in another. ``min_sigma`` keeps the
+    rows of the other lists whose ``tension`` is at least that. ``tension`` is the two values, by
+    different references, that fit together least, each with the published margin that faces the
+    other, and how many ``sigma`` they are apart: from 3 on, the margins do not explain the
+    disagreement; null when no two values have margins. ``total`` counts the
     rows these keep and ``unfiltered_total`` the whole list. In a period row, ``times`` is how many
     of the shortest period the longest is, when every source gives a whole number of the shortest:
     TESS lists such a multiple when it saw too few transits to tell. ``resolved_value`` is what the
@@ -173,8 +183,12 @@ def list_conflicts(
         return refused
     if dramatic and type != "disposition":
         return _bad_argument("dramatic", dramatic, "false: only the disposition list has the kind")
+    if not 0 <= min_sigma <= 1000:
+        return _bad_argument("min_sigma", min_sigma, "a number from 0 to 1000")
+    if min_sigma and type == "disposition":
+        return _bad_argument("min_sigma", min_sigma, "0: a verdict has no margin")
     with _ro_db() as db:
-        return queries.list_conflicts(db, type, limit, offset, q, dramatic)
+        return queries.list_conflicts(db, type, limit, offset, q, dramatic, min_sigma)
 
 
 @mcp.tool()

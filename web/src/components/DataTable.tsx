@@ -3,7 +3,7 @@ import { fmtInt } from "../lib/format";
 
 export interface Column<Row> {
   key: string;
-  header: string;
+  header: ReactNode;
   num?: boolean;
   render: (row: Row) => ReactNode;
 }

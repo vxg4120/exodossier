@@ -2,6 +2,7 @@
 import type { Assertion, AttributeGroup } from "../api/types";
 import { cited, claimNumber } from "./claims";
 import { fmtNum } from "./format";
+import { withRoom } from "./margins";
 
 /** The year a claim's paper came out. The code of a paper at ADS, and at SciX, its successor, begins
     with it ("2019AJ....158..138S"); a citation that leads elsewhere ends with it. Null for a table
@@ -103,22 +104,26 @@ function roundNumbers(from: number, to: number): { step: number; at: number[] } 
     not fill the picture (the claims table draws by the same rule). */
 const SHORTEST = 0.1;
 
-/** An axis for positive numbers, in logarithms when they span more than a factor of ten. */
-export function valueAxis(numbers: number[]): Axis {
+/** An axis for positive numbers, in logarithms when they span more than a factor of ten, with room
+    for what their margins `spans`. */
+export function valueAxis(numbers: number[], spans: [number, number][] = []): Axis {
   const [min, max] = [Math.min(...numbers), Math.max(...numbers)];
   if (min > 0 && max / min > 10) {
-    const [from, to] = [Math.log10(min) - 0.08, Math.log10(max) + 0.08];
+    const [from, to] = withRoom(
+      [Math.log10(min) - 0.08, Math.log10(max) + 0.08],
+      spans.map(([low, high]) => [low > 0 ? Math.log10(low) : -Infinity, Math.log10(high)]),
+    );
     const decades = Array.from({ length: Math.ceil(to) - Math.floor(from) + 1 }, (_, i) => Math.floor(from) + i);
     const every = (of: number[]) =>
       decades.flatMap((d) => of.map((f) => f * 10 ** d)).filter((v) => Math.log10(v) >= from && Math.log10(v) <= to);
     const fine = every([1, 2, 5]);
     const ticks = (fine.length <= 5 ? fine : every([1])).map((value) => ({ value, text: fmtNum(value) }));
-    return { at: (v) => (Math.log10(v) - from) / (to - from), ticks, log: true };
+    return { at: (v) => (v > 0 ? (Math.log10(v) - from) / (to - from) : -Infinity), ticks, log: true };
   }
   const half = 0.58 * Math.max(max - min, SHORTEST * max);
   const mid = (min + max) / 2;
-  const from = Math.max(mid - half, 0);
-  const to = mid + half;
+  const [low, to] = withRoom([mid - half, mid + half], spans);
+  const from = Math.max(low, 0);
   const { step, at } = roundNumbers(from, to);
   const digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
   const places = { minimumFractionDigits: digits, maximumFractionDigits: digits };

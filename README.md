@@ -41,6 +41,9 @@ TOI, KOI cumulative), on July 15, 2026:
 - **Planet radius**: planets whose radius differs by more than 10% between sources. A transit
   measures the planet against its star, so often the gap is the star's. The widest are fits that
   went wrong in automatic catalogs.
+- **How sure each gap is**: every claim keeps the margin its source gives it, and the lists say how
+  many sigma the two values are apart that the margins explain least. For about one planet in seven
+  on the radius list that is 3 or more.
 
 The site has today's counts (`/conflicts`, `/api/stats`). The first report, of July 15, 2026,
 counted 3,274 (3 dramatic) and 3,614 by a wider rule, so its figures do not compare with them:

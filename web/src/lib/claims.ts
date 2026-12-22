@@ -5,6 +5,7 @@ import type { Assertion, AttributeGroup, Qualifier, SetAside } from "../api/type
 import { unitWords } from "./attributes";
 import { dispositionMeta, dispositionRank } from "./dispositions";
 import { fmtExact, fmtNum } from "./format";
+import { fmtMargin } from "./margins";
 import { kindWord } from "./qualifiers";
 
 /* ---- claims that do not count ------------------------------------------------------------ */
@@ -84,14 +85,16 @@ export function cited(claim: Assertion): string | null {
   return claim.source_ref && claim.source_ref !== "Calculated Value" ? claim.source_ref : null;
 }
 
-/** A claim on one line, for a tooltip: "1.875 R⊕, Bourrier et al. 2018 (estimate)". */
+/** A claim on one line, for a tooltip: "1.875 ± 0.029 R⊕, Bourrier et al. 2018 (estimate)". */
 export function claimLine(claim: Assertion, unit: string | null): string {
   const notes = [
     claim.qualifier ? kindWord(claim.qualifier) : null,
     claim.set_aside ? setAsideReason(claim.set_aside).words : null,
   ].filter(Boolean);
+  const margin = fmtMargin(claim);
   return (
-    `${fmtExact(claim.value)}${unit ? ` ${unit}` : ""}, ${cited(claim) ?? claim.source}` +
+    `${fmtExact(claim.value)}${margin ? ` ${margin}` : ""}${unit ? ` ${unit}` : ""}, ` +
+    `${cited(claim) ?? claim.source}` +
     (notes.length > 0 ? ` (${notes.join(", ")})` : "")
   );
 }

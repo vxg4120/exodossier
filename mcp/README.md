@@ -16,7 +16,7 @@ with the provenance of each value, and it **does not adjudicate or confirm**.
 | `search_targets` | `query`, `limit=25` | The planets and candidates a TIC/TOI/CTOI/KOI number, a planet name or a host name finds, one row each |
 | `resolve_target` | `id` | Identity + full crosswalk + who-says-what table + conflict flags |
 | `target_conflicts` | `id` | Just the attributes that disagree across sources, with per-source claims |
-| `list_conflicts` | `type=disposition\|radius\|period\|teff`, `limit=25`, `offset=0`, `q`, `dramatic` | A page of the conflict corpus; `q` narrows it to a planet, a host or a catalog number, `dramatic` to the false positives that another catalog confirms |
+| `list_conflicts` | `type=disposition\|radius\|period\|teff`, `limit=25`, `offset=0`, `q`, `dramatic`, `min_sigma=0` | A page of the conflict corpus; `q` narrows it to a planet, a host or a catalog number, `dramatic` to the false positives that another catalog confirms, `min_sigma=3` to the gaps that the published margins do not explain |
 | `roman_coverage` | – | What the Roman Space Telescope has imaged of the catalog, and the mission's dates |
 | `roman_targets` | `kind=planets\|microlensing\|candidates\|all`, `limit=25`, `offset=0` | The catalogued stars it has imaged, most exposures first |
 | `roman_exposures` | `id`, `limit=25`, `offset=0` | The public Roman files a target's host star falls in |
@@ -114,7 +114,8 @@ The agent calls `search_targets("TOI-1836")`, sees candidate `TOI-1836 c`, then
 > ExoDossier surfaces the disagreement with provenance; it does not adjudicate which is right.
 
 Other prompts that work well: *"What are the biggest host Teff disagreements that could flip
-a habitable-zone call?"* (`list_conflicts("teff")`), *"Give me the full provenance for Kepler-1517
-b."* (`resolve_target`), *"How many candidates does nobody agree on?"* (`catalog_stats`), *"Which
+a habitable-zone call?"* (`list_conflicts("teff")`), *"Which planet radii are further apart than
+their error bars allow?"* (`list_conflicts("radius", min_sigma=3)`), *"Give me the full provenance for
+Kepler-1517 b."* (`resolve_target`), *"How many candidates does nobody agree on?"* (`catalog_stats`), *"Which
 planet hosts has Roman looked at the most, and in which files is Kepler-1413?"* (`roman_targets`,
 `roman_exposures("Kepler-1413")`).
