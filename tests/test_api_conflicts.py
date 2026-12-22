@@ -1,8 +1,8 @@
 """Conflict-corpus tests + known-data spot checks.
 
 Pins the headline conflict findings the whole product is built to surface:
-  * TRAPPIST-1 shows a cross-source Teff conflict (solar-default 5780 K vs measured ~2560 K).
   * A known disposition-conflict target (Kepler-1517 b) shows FALSE_POSITIVE vs CONFIRMED.
+  * TRAPPIST-1's temperature is not in dispute: the 5780 K of the TOI lists is a default.
 Read-only; requires a reachable ``exo`` database.
 """
 
@@ -50,9 +50,11 @@ def test_disposition_list_puts_dramatic_first():
     assert body["total"] == counts["disposition"]
     flags = [row["dramatic"] for row in body["rows"]]
     assert flags == [True] * n_dramatic + [False] * (len(flags) - n_dramatic)
-    # the flagship FALSE POSITIVE vs CONFIRMED cases the product was built around
+    # the flagship FALSE POSITIVE vs CONFIRMED cases the product was built around. Kepler-404 b was
+    # a third until its record gave back K02768.03, the false positive of another KOI number.
     dramatic = {row["target"] for row in body["rows"][:n_dramatic]}
-    assert {"Kepler-1517 b", "Kepler-404 b", "TOI-1836 c"} <= dramatic
+    assert {"Kepler-1517 b", "TOI-1836 c"} <= dramatic
+    assert "Kepler-404 b" not in dramatic
 
 
 @pytest.mark.graph
@@ -71,30 +73,31 @@ def test_known_disposition_conflict_fp_vs_confirmed():
 
 
 @pytest.mark.graph
-def test_trappist1_shows_teff_conflict():
-    """TRAPPIST-1: TOI catalogs list the solar-default 5780 K, ps/pscomppars ~2560 K."""
+def test_a_default_is_shown_on_trappist1_and_disputes_nothing():
+    """TRAPPIST-1: the TOI catalogs list the solar-default 5780 K, ps/pscomppars ~2560 K."""
     t = client.get("/api/target/TRAPPIST-1 b").json()
     teff = next(a for a in t["attributes"] if a["attribute"] == "teff_k")
-    assert teff["conflict"] is True
     assert teff["level"] == "star"
-    values = {float(a["value"]) for a in teff["assertions"]}
-    assert max(values) >= 5780  # solar-default placeholder from the TOI catalogs
-    assert min(values) <= 2600  # measured cool-dwarf temperature
-    assert "teff_k" in t["conflict_attributes"]
+    default = {float(a["value"]) for a in teff["assertions"] if a["set_aside"] == "tess_default"}
+    measured = {float(a["value"]) for a in teff["assertions"] if a["set_aside"] is None}
+    assert default == {5780}
+    assert 2400 < min(measured) <= max(measured) < 2700  # a cool dwarf, by every paper
+    assert teff["conflict"] is False
+    assert "teff_k" not in t["conflict_attributes"]
 
 
 @pytest.mark.graph
-def test_teff_conflict_list_includes_trappist1_and_links_to_target():
+def test_teff_conflict_list_links_to_targets_and_leaves_defaults_out():
     r = client.get("/api/conflicts", params={"type": "teff", "limit": 50})
     assert r.status_code == 200
     body = r.json()
     assert body["total"] == _conflict_counts()["teff"]
-    rows = {row["host"]: row for row in body["rows"]}
-    assert "TRAPPIST-1" in rows  # the flagship Teff conflict is on page 1 (sorted by spread)
-    trappist = rows["TRAPPIST-1"]
-    assert trappist["candidate_id"] is not None  # deep-links to a target
-    assert trappist["spread_pct"] > 5
-    assert any(bs["source"] == "ps" for bs in trappist["by_source"])
+    assert "TRAPPIST-1" not in {row["host"] for row in body["rows"]}
+    first = body["rows"][0]
+    assert first["spread_pct"] > 5 and len(first["by_source"]) >= 2
+    t = client.get(f"/api/target/{first['candidate_id']}").json()  # deep-links to a target
+    assert (t["candidate"]["name"], t["star"]["name"]) == (first["target"], first["host"])
+    assert "teff_k" in t["conflict_attributes"]
 
 
 @pytest.mark.graph

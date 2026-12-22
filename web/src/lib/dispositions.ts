@@ -4,11 +4,18 @@
 export interface DispositionMeta {
   className: string;
   label: string;
+  /** What the word means, for one that needs it. */
+  title?: string;
 }
 
 const DISPOSITIONS: Record<string, DispositionMeta> = {
   CONFIRMED: { className: "disp-confirmed", label: "Confirmed" },
   KNOWN_PLANET: { className: "disp-known", label: "Known planet" },
+  CONTROVERSIAL: {
+    className: "disp-ambiguous",
+    label: "Controversial",
+    title: "NASA lists it as a planet and marks that papers have questioned it",
+  },
   CANDIDATE: { className: "disp-candidate", label: "Candidate" },
   AMBIGUOUS: { className: "disp-ambiguous", label: "Ambiguous" },
   FALSE_POSITIVE: { className: "disp-fp", label: "False positive" },

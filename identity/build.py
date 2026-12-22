@@ -9,11 +9,24 @@ Passes
    pscomppars (`catalog_xref`). Confirmed planets with no TIC get a host `star` keyed by hostname.
 2. KOI STARS (probabilistic): each Kepler host (kepid) is coordinate-matched (astropy SkyCoord,
    <2 arcsec) to an existing TIC star and linked via `kic` (`coord_match<2arcsec`, confidence from
-   the separation); unmatched Kepler hosts become new KIC-only stars (`koi_new_star`).
-3. CANDIDATES: within each star, source designations (TOI/CTOI/KOI/planet-name) seed candidate
-   clusters (`candidate_seed`); cross-designation clusters are unified when their periods agree to
-   <1% (`period_match<1pct`). A period matching >1 existing cluster is NOT merged — it is flagged
-   `period_ambiguous` in merge_log (no silent guesses).
+   the separation). A star that moved too far across the sky since Kepler's catalogue is found
+   through its planets instead (`archive_filing`); the Kepler hosts that are left become new
+   KIC-only stars (`koi_new_star`).
+3. CANDIDATES: within each star, every planet name NASA lists is a candidate of its own, and so is
+   every TOI, KOI and CTOI that nothing joins to another (`candidate_seed`). What joins them, in
+   this order:
+     a. NASA's own filing. ps repeats the solution of a TOI or a KOI, to the last digit, under the
+        planet it belongs to (`archive_filing`), and the KOI table names the planet
+        (`kepler_name`). TESS often lists a multiple of the true period, so no period would do it.
+     b. The period, when it agrees to <1% (`period_match<1pct`): the KOIs and TOIs that are left,
+        then the CTOIs, which anybody can report. A period matching >1 candidate is NOT merged —
+        it is flagged `period_ambiguous` in merge_log (no silent guesses).
+     c. The filing again, for a TOI without a period: ps repeats its epoch alone
+        (`archive_filing_epoch`). It comes last because a TOI at the planet's own period is better
+        evidence: ps files TOI 941.02 under TOI-941 b, which is TOI 941.01.
+   Two TOI numbers, or two KOI numbers, are two signals to the catalogue that numbered them, so no
+   candidate gets a second one, however alike the periods (flagged `one_per_catalog`). CTOIs are
+   reports by different people and often repeat a signal; a candidate can have several.
 
 Every link and every flagged non-merge writes merge_log (identity.merge is the sole writer of the
 crosswalk + audit log).
@@ -23,11 +36,12 @@ from __future__ import annotations
 
 import logging
 import re
+from typing import NamedTuple
 
 from psycopg.types.json import Jsonb
 
 from identity import merge
-from identity.normalize import canonical_candidate_name, periods_match
+from identity.normalize import canonical_candidate_name, period_rel_diff, periods_match
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +160,7 @@ def _build_tic_stars(conn, runs: dict) -> None:
             FROM (
                 SELECT DISTINCT ON (tic) tic, hostname, ra, dec
                 FROM _star_src
-                ORDER BY tic, (hostname IS NULL), (ra IS NULL), (dec IS NULL)
+                ORDER BY tic, (hostname IS NULL), (ra IS NULL), (dec IS NULL), hostname, ra, dec
             ) s
             """
         )
@@ -221,7 +235,7 @@ def _build_hostname_stars(conn, runs: dict) -> None:
                     WHERE ei.id_type = 'name' AND ei.id_value = h.hostname
                       AND ei.star_id IS NOT NULL
                 )
-                ORDER BY hostname, (ra IS NULL), (dec IS NULL)
+                ORDER BY hostname, (ra IS NULL), (dec IS NULL), ra, dec
             ) s
             RETURNING star_id, canonical_name
             """
@@ -241,10 +255,115 @@ def _kepler_host(planet_name: str | None) -> str | None:
     return _PLANET_LETTER.sub("", planet_name).strip() or None
 
 
-def _coord_match_koi(conn, runs: dict, tol_arcsec: float) -> dict:
-    """Coordinate-match each Kepler host to a TIC star (<tol) or mint a new KIC-only star."""
+class Filing(NamedTuple):
+    """The planet NASA files a TOI or a KOI under, and how we know."""
+
+    planet: str
+    rule: str
+    confidence: float
+
+
+# A copy of both numbers is no accident. An epoch alone is weaker: of the 21 TOIs it files, one
+# (TOI 941.02) stands beside another TOI at the planet's period.
+_FILED = ("archive_filing", 0.99)
+_FILED_BY_EPOCH = ("archive_filing_epoch", 0.95)
+_NAMED = ("kepler_name", 1.00)
+
+# (raw table, designation, id_type, TIC number, the label ps gives the rows it copies)
+_FILED_LISTS = (
+    ("raw_exofop_toi", "toi", "toi", "tic_id", "TESS Project Candidate"),
+    ("raw_nea_toi", "toi", "toi", "tid", "TESS Project Candidate"),
+    ("raw_koi_cumulative", "kepoi_name", "koi", "NULL::bigint", "Kepler Project Candidate"),
+)
+
+
+def _archive_filing(conn, runs: dict) -> dict[tuple[str, str], Filing]:
+    """{(id_type, designation): Filing} for every TOI and KOI that NASA files under one planet.
+
+    The epoch must be the same number and the period the same but for rounding: a neighbour that
+    catches the star's light repeats both nearly (K00932.01), and NASA lists it apart. A TOI must
+    sit on the planet's TIC number too, unless ps has none for the host (TOI-2267 d)."""
+    filed: dict[tuple[str, str], Filing] = {}
+    if runs["raw_ps"] is None:
+        return filed
+    with conn.cursor() as cur:
+        if runs["raw_koi_cumulative"] is not None:
+            cur.execute(
+                "SELECT k.kepoi_name, k.kepler_name FROM raw_koi_cumulative k "
+                "WHERE k.ingest_run_id = %s AND k.kepler_name IN "
+                "(SELECT pl_name FROM raw_ps WHERE ingest_run_id = %s)",
+                (runs["raw_koi_cumulative"], runs["raw_ps"]),
+            )
+            filed.update({("koi", koi): Filing(planet, *_NAMED) for koi, planet in cur.fetchall()})
+        for table, designation, id_type, tic, label in _FILED_LISTS:
+            if runs[table] is None:
+                continue
+            cur.execute(
+                f"""
+                WITH listed AS (
+                    SELECT {designation} AS designation, {tic} AS tic, epoch_bjd,
+                           NULLIF(period_days, 0) AS period
+                    FROM {table} WHERE ingest_run_id = %(run)s
+                )
+                SELECT l.designation, min(q.pl_name), bool_or(l.period IS NULL)
+                FROM listed l
+                JOIN raw_ps q ON q.ingest_run_id = %(ps)s AND starts_with(q.soltype, %(label)s)
+                     AND q.epoch_bjd = l.epoch_bjd
+                     AND (l.tic = q.tic_id OR l.period IS NOT NULL
+                                          AND (l.tic IS NULL OR q.tic_id IS NULL))
+                     AND (l.period IS NULL OR abs(q.period_days - l.period) <= 1e-6 * l.period)
+                GROUP BY l.designation HAVING count(DISTINCT q.pl_name) = 1
+                """,
+                {"run": runs[table], "ps": runs["raw_ps"], "label": label},
+            )
+            for number, planet, by_epoch in cur.fetchall():
+                if by_epoch:  # the other TOI list may have the period
+                    filed.setdefault((id_type, number), Filing(planet, *_FILED_BY_EPOCH))
+                else:
+                    filed[(id_type, number)] = Filing(planet, *_FILED)
+    return filed
+
+
+def _planet_stars(conn, runs: dict) -> dict[str, int]:
+    """planet name -> star_id, for every planet of ps and pscomppars: by the host's TIC number, or
+    by its name when it has none."""
+    tic_to_star, _, host_to_star = _entity_maps(conn)
+    stars: dict[str, int] = {}
+    with conn.cursor() as cur:
+        for table in ("raw_pscomppars", "raw_ps"):
+            cur.execute(
+                f"SELECT DISTINCT pl_name, tic_id, hostname FROM {table} "
+                "WHERE ingest_run_id = %s AND pl_name IS NOT NULL ORDER BY 1, 2, 3",
+                (runs[table],))
+            for planet, tic, hostname in cur.fetchall():
+                star = tic_to_star.get(int(tic)) if tic is not None else host_to_star.get(hostname)
+                if star is not None:
+                    stars[planet] = star
+    return stars
+
+
+def _filed_hosts(conn, runs: dict, filed: dict, planet_star: dict) -> dict[int, tuple[int, str]]:
+    """kepid -> (star_id, planet) of the planets its KOIs are filed under, when they agree on one
+    star: how a Kepler host is found again after it moved out of reach of the coordinate match
+    (Kepler-444 by 9.9 arcsec)."""
+    homes: dict[int, dict[int, str]] = {}
+    with conn.cursor() as cur:
+        cur.execute("SELECT kepid, kepoi_name FROM raw_koi_cumulative "
+                    "WHERE ingest_run_id = %s AND kepid IS NOT NULL ORDER BY kepoi_name DESC",
+                    (runs["raw_koi_cumulative"],))
+        for kepid, koi in cur.fetchall():
+            planet = filed[("koi", koi)].planet if ("koi", koi) in filed else None
+            if planet in planet_star:
+                homes.setdefault(kepid, {})[planet_star[planet]] = planet
+    return {kepid: next(iter(stars.items())) for kepid, stars in homes.items() if len(stars) == 1}
+
+
+def _coord_match_koi(conn, runs: dict, tol_arcsec: float, homes: dict | None = None) -> dict:
+    """Coordinate-match each Kepler host to a TIC star (<tol); else take the star of the planet its
+    KOIs are filed under (``homes``, from ``_filed_hosts``); else mint a new KIC-only star."""
+    homes = homes or {}
     run = runs["raw_koi_cumulative"]
-    stats = {"koi_coord_matched": 0, "koi_new_stars": 0}
+    stats = {"koi_coord_matched": 0, "koi_filed": 0, "koi_new_stars": 0}
     if run is None:
         return stats
     from astropy import units as u
@@ -257,7 +376,7 @@ def _coord_match_koi(conn, runs: dict, tol_arcsec: float) -> dict:
         cur.execute(
             "SELECT DISTINCT ON (kepid) kepid, ra_deg, dec_deg, kepler_name "
             "FROM raw_koi_cumulative WHERE ingest_run_id = %s AND kepid IS NOT NULL "
-            "ORDER BY kepid, (kepler_name IS NULL)",
+            "ORDER BY kepid, (kepler_name IS NULL), kepoi_name",
             (run,),
         )
         koi_rows = cur.fetchall()
@@ -295,6 +414,12 @@ def _coord_match_koi(conn, runs: dict, tol_arcsec: float) -> dict:
                 details={"sep_arcsec": round(sep, 4), "kepid": kepid},
             )
             stats["koi_coord_matched"] += 1
+        elif kepid in homes:
+            star_id, planet = homes[kepid]
+            rule, confidence = _FILED
+            merge.link(conn, "star", star_id, "kic", str(kepid), "nea", rule, 1.000,
+                       confidence=confidence, details={"kepid": kepid, "planet": planet})
+            stats["koi_filed"] += 1
         else:
             name = _kepler_host(kepler_name) or f"KIC {kepid}"
             with conn.cursor() as cur:
@@ -330,73 +455,82 @@ def _entity_maps(conn) -> tuple[dict, dict, dict]:
     return tic_to_star, kic_to_star, host_to_star
 
 
-def _gather_observations(conn, runs, tic_to_star, kic_to_star, host_to_star) -> dict:
-    """star_id -> list of observation dicts {id_type, value, xsource, period, planet_name}."""
+def _gather_observations(conn, runs, tic_to_star, kic_to_star, planet_star, filed) -> dict:
+    """star_id -> list of observation dicts {id_type, value, xsource, period, planet_name, filed}
+    (``filed``: the designation's Filing, or None)."""
     obs: dict[int, list[dict]] = {}
 
     def add(star_id, id_type, value, xsource, period, planet_name=None):
         if star_id is None or value is None or value == "":
             return
         obs.setdefault(star_id, []).append(
-            {"id_type": id_type, "value": str(value), "xsource": xsource,
-             "period": period, "planet_name": planet_name}
+            {"id_type": id_type, "value": str(value), "xsource": xsource, "period": period,
+             "planet_name": planet_name, "filed": filed.get((id_type, str(value)))}
         )
 
     with conn.cursor() as cur:
-        if runs["raw_exofop_toi"]:
-            cur.execute("SELECT toi, tic_id, period_days FROM raw_exofop_toi "
-                        "WHERE ingest_run_id = %s AND toi IS NOT NULL", (runs["raw_exofop_toi"],))
-            for toi, tic, period in cur.fetchall():
-                add(tic_to_star.get(int(tic)) if tic is not None else None,
-                    "toi", toi, "exofop", period)
-        if runs["raw_nea_toi"]:
-            cur.execute("SELECT toi, tid, period_days FROM raw_nea_toi "
-                        "WHERE ingest_run_id = %s AND toi IS NOT NULL", (runs["raw_nea_toi"],))
-            for toi, tid, period in cur.fetchall():
-                add(tic_to_star.get(int(tid)) if tid is not None else None,
-                    "toi", toi, "nea", period)
-        if runs["raw_exofop_ctoi"]:
-            cur.execute("SELECT ctoi, tic_id, period_days FROM raw_exofop_ctoi "
-                        "WHERE ingest_run_id = %s AND ctoi IS NOT NULL", (runs["raw_exofop_ctoi"],))
-            for ctoi, tic, period in cur.fetchall():
-                add(tic_to_star.get(int(tic)) if tic is not None else None,
-                    "ctoi", ctoi, "exofop", period)
-        if runs["raw_koi_cumulative"]:
-            cur.execute("SELECT kepoi_name, kepid, kepler_name, period_days "
-                        "FROM raw_koi_cumulative "
-                        "WHERE ingest_run_id = %s AND kepoi_name IS NOT NULL",
-                        (runs["raw_koi_cumulative"],))
-            for kepoi, kepid, kepler_name, period in cur.fetchall():
-                add(kic_to_star.get(int(kepid)) if kepid is not None else None,
-                    "koi", kepoi, "nea", period, planet_name=kepler_name)
-        if runs["raw_ps"]:
+        # ExoFOP writes 0 for a period nobody knows, and NASA nothing. A 0 read as a period would
+        # take the place of the other list's real one.
+        for table, designation, tic_col, id_type, xsource in (
+            ("raw_exofop_toi", "toi", "tic_id", "toi", "exofop"),
+            ("raw_nea_toi", "toi", "tid", "toi", "nea"),
+            ("raw_exofop_ctoi", "ctoi", "tic_id", "ctoi", "exofop"),
+        ):
             cur.execute(
-                "SELECT DISTINCT ON (pl_name) pl_name, tic_id, hostname, period_days "
-                "FROM raw_ps WHERE ingest_run_id = %s AND pl_name IS NOT NULL "
-                "ORDER BY pl_name, default_flag DESC NULLS LAST, (period_days IS NULL)",
-                (runs["raw_ps"],),
-            )
-            for pl_name, tic, hostname, period in cur.fetchall():
-                star = (tic_to_star.get(int(tic)) if tic is not None else None) \
-                    or host_to_star.get(hostname)
-                add(star, "name", pl_name, "nea", period, planet_name=pl_name)
-        if runs["raw_pscomppars"]:
-            cur.execute("SELECT pl_name, tic_id, hostname, period_days FROM raw_pscomppars "
-                        "WHERE ingest_run_id = %s AND pl_name IS NOT NULL",
-                        (runs["raw_pscomppars"],))
-            for pl_name, tic, hostname, period in cur.fetchall():
-                star = (tic_to_star.get(int(tic)) if tic is not None else None) \
-                    or host_to_star.get(hostname)
-                add(star, "name", pl_name, "nea", period, planet_name=pl_name)
+                f"SELECT {designation}, {tic_col}, NULLIF(period_days, 0) FROM {table} "
+                f"WHERE ingest_run_id = %s AND {designation} IS NOT NULL", (runs[table],))
+            for number, tic, period in cur.fetchall():
+                add(tic_to_star.get(int(tic)) if tic is not None else None,
+                    id_type, number, xsource, period)
+        cur.execute("SELECT kepoi_name, kepid, kepler_name, period_days "
+                    "FROM raw_koi_cumulative "
+                    "WHERE ingest_run_id = %s AND kepoi_name IS NOT NULL",
+                    (runs["raw_koi_cumulative"],))
+        for kepoi, kepid, kepler_name, period in cur.fetchall():
+            add(kic_to_star.get(int(kepid)) if kepid is not None else None,
+                "koi", kepoi, "nea", period, planet_name=kepler_name)
+        cur.execute(
+            "SELECT DISTINCT ON (pl_name) pl_name, period_days "
+            "FROM raw_ps WHERE ingest_run_id = %s AND pl_name IS NOT NULL "
+            "ORDER BY pl_name, default_flag DESC NULLS LAST, (period_days IS NULL), period_days",
+            (runs["raw_ps"],),
+        )
+        for pl_name, period in cur.fetchall():
+            add(planet_star.get(pl_name), "name", pl_name, "nea", period, planet_name=pl_name)
+        cur.execute("SELECT pl_name, period_days FROM raw_pscomppars "
+                    "WHERE ingest_run_id = %s AND pl_name IS NOT NULL",
+                    (runs["raw_pscomppars"],))
+        for pl_name, period in cur.fetchall():
+            add(planet_star.get(pl_name), "name", pl_name, "nea", period, planet_name=pl_name)
+
+    # A designation goes to the star of the planet it is filed under: TOI 2267.02 belongs to a
+    # planet of the companion of its own TIC number. Not when its star would keep nothing: that
+    # star's numbers would then lead nowhere.
+    for star_id, seen in list(obs.items()):
+        away = [o for o in seen
+                if o["filed"] and planet_star.get(o["filed"].planet, star_id) != star_id]
+        if away and len(away) < len(seen):
+            obs[star_id] = [o for o in seen if o not in away]
+            for o in away:
+                obs.setdefault(planet_star[o["filed"].planet], []).append(o)
     return obs
 
 
-def _cluster_star(observations: list[dict]):
-    """Cluster one star's observations into candidates by designation + period.
+# The catalogues whose numbers are never two reports of one signal.
+_ONE_PER_CATALOG = ("toi", "koi")
+_PERIOD_TOL = 0.01
 
-    Returns (clusters, ambiguous). Each cluster: {"groups": {(id_type,value): group}, "period",
-    "join_rule"}. `ambiguous` lists (designation, [competing cluster indices]) — periods that
-    matched more than one existing cluster and were therefore NOT merged.
+
+def _cluster_star(observations: list[dict]):
+    """Cluster one star's observations into candidates (the module docstring gives the order).
+
+    Returns (clusters, ambiguous). Each cluster: {"groups": {(id_type,value): group}, "periods",
+    "seed_key", "join_rule": {key: rule}, "match": {key: (score, confidence)}, "apart_from"}.
+    "periods" are what another period is compared with: the seed's, and the one each filed list
+    gives for the planet. `ambiguous` lists (group, [seed keys of the competing clusters]) —
+    periods that matched more than one existing cluster and were therefore NOT merged.
+    "apart_from" lists the seed keys of the clusters a seed would have joined, had they not held a
+    number of its own catalogue already.
     """
     # Collapse identical designations first (same TOI number seen by ExoFOP and the Archive).
     groups: dict[tuple, dict] = {}
@@ -404,7 +538,7 @@ def _cluster_star(observations: list[dict]):
         key = (o["id_type"], o["value"])
         g = groups.setdefault(
             key, {"id_type": o["id_type"], "value": o["value"], "period": None,
-                  "xsources": set(), "planet_name": None}
+                  "xsources": set(), "planet_name": None, "filed": o.get("filed")}
         )
         g["xsources"].add(o["xsource"])
         if g["period"] is None and o["period"] is not None:
@@ -412,39 +546,70 @@ def _cluster_star(observations: list[dict]):
         if g["planet_name"] is None and o["planet_name"]:
             g["planet_name"] = o["planet_name"]
 
+    def turn(key: tuple) -> tuple:
+        filed = groups[key]["filed"]
+        if key[0] == "name":
+            order = 0
+        elif filed is not None and ("name", filed.planet) in groups:
+            order = 4 if filed.rule == _FILED_BY_EPOCH[0] else 1
+        else:
+            order = 3 if key[0] == "ctoi" else 2
+        return order, key[0], str(key[1])
+
     clusters: list[dict] = []
     ambiguous: list[tuple] = []
-    for key in sorted(groups, key=lambda k: (k[0], str(k[1]))):
+    for key in sorted(groups, key=turn):
         g = groups[key]
-        hits = [i for i, c in enumerate(clusters) if periods_match(c["period"], g["period"])]
-        if len(hits) == 1:
-            c = clusters[hits[0]]
+        rule, hits = None, []
+        if g["filed"]:
+            rule = g["filed"].rule
+            hits = [c for c in clusters if ("name", g["filed"].planet) in c["groups"]]
+        if not hits and key[0] != "name":  # two planet names are two planets
+            rule = "period_match<1pct"
+            hits = [c for c in clusters
+                    if any(periods_match(p, g["period"], _PERIOD_TOL) for p in c["periods"])]
+        taken = [c for c in hits if key[0] in _ONE_PER_CATALOG
+                 and any(id_type == key[0] for id_type, _ in c["groups"])]
+        free = [c for c in hits if c not in taken]
+        if len(free) == 1:
+            c = free[0]
             c["groups"][key] = g
-            c.setdefault("join_rule", {})[key] = "period_match<1pct"
-            if c["period"] is None:
-                c["period"] = g["period"]
+            c["join_rule"][key] = rule
+            if g["filed"] and rule == g["filed"].rule:
+                c["match"][key] = (1.0, g["filed"].confidence)
+                c["periods"].append(g["period"])
+            else:
+                off = min(period_rel_diff(p, g["period"]) for p in c["periods"] if p)
+                score = round(1.0 - off / _PERIOD_TOL, 3)
+                c["match"][key] = (score, max(0.80, round(score, 2)))
         else:
-            if len(hits) > 1:
-                ambiguous.append((g, [clusters[i]["seed_key"] for i in hits]))
+            if len(free) > 1:
+                ambiguous.append((g, [c["seed_key"] for c in free]))
             clusters.append({
-                "groups": {key: g}, "period": g["period"], "seed_key": key,
-                "join_rule": {key: "candidate_seed"},
+                "groups": {key: g}, "periods": [g["period"]], "seed_key": key,
+                "join_rule": {key: "candidate_seed"}, "match": {key: (1.0, 1.0)},
+                "apart_from": [] if free else [c["seed_key"] for c in taken],
             })
     return clusters, ambiguous
 
 
-def _build_candidates(conn, runs: dict) -> dict:
-    tic_to_star, kic_to_star, host_to_star = _entity_maps(conn)
-    obs = _gather_observations(conn, runs, tic_to_star, kic_to_star, host_to_star)
+def _build_candidates(conn, runs: dict, filed: dict, planet_star: dict) -> dict:
+    tic_to_star, kic_to_star, _ = _entity_maps(conn)
+    obs = _gather_observations(conn, runs, tic_to_star, kic_to_star, planet_star, filed)
     stats = {"candidates": 0, "ambiguous_period_candidates": 0}
-    links: dict[tuple, tuple] = {}  # (candidate_id,id_type,id_value,source) -> (conf, rule)
+    # (candidate_id,id_type,id_value,source) -> (rule, score, confidence)
+    links: dict[tuple, tuple] = {}
 
     with conn.cursor() as cur:
         for star_id in sorted(obs):
             clusters, ambiguous = _cluster_star(obs[star_id])
+            candidate_of = {}
             for c in clusters:
                 names = {"fallback": f"star {star_id}"}
-                for (id_type, value), g in c["groups"].items():
+                # last, so that NASA's name for the planet beats the one in the KOI table
+                # ("KOI-351 h", not "Kepler-90 h")
+                members = sorted(c["groups"].items(), key=lambda m: m[0][0] == "name")
+                for (id_type, value), g in members:
                     if id_type == "name":
                         names["planet"] = value
                     else:
@@ -456,20 +621,26 @@ def _build_candidates(conn, runs: dict) -> dict:
                     "RETURNING candidate_id",
                     (star_id, canonical_candidate_name(names)),
                 )
-                cand_id = cur.fetchone()[0]
+                cand_id = candidate_of[c["seed_key"]] = cur.fetchone()[0]
                 stats["candidates"] += 1
-                for key, g in c["groups"].items():
-                    rule = c["join_rule"][key]
-                    for xsource in sorted(g["xsources"]):
-                        links[(cand_id, g["id_type"], g["value"], xsource)] = (1.00, rule)
+                for key, g in members:
+                    how = (c["join_rule"][key], *c["match"][key])
                     if g["planet_name"] and g["id_type"] != "name":
-                        links[(cand_id, "name", g["planet_name"], "nea")] = (1.00, rule)
-            for g, competing in ambiguous:
-                stats["ambiguous_period_candidates"] += 1
+                        links[(cand_id, "name", g["planet_name"], "nea")] = how
+                    for xsource in sorted(g["xsources"]):
+                        links[(cand_id, g["id_type"], g["value"], xsource)] = how
+            apart = [("period_ambiguous", g, competing) for g, competing in ambiguous]
+            apart += [("one_per_catalog", c["groups"][c["seed_key"]], c["apart_from"])
+                      for c in clusters if c["apart_from"]]
+            stats["ambiguous_period_candidates"] += len(ambiguous)
+            for rule, g, others in apart:
                 merge.log_ambiguous(
-                    conn, "candidate", star_id, "period_ambiguous",
-                    {"designation": f"{g['id_type']}:{g['value']}", "period_days": g["period"],
-                     "competing_seed_designations": [f"{t}:{v}" for t, v in competing]},
+                    conn, "candidate", candidate_of[(g["id_type"], g["value"])], rule,
+                    # the period as a float: a Decimal is not JSON, and one such TOI would stop
+                    # every rebuild
+                    {"designation": f"{g['id_type']}:{g['value']}",
+                     "period_days": None if g["period"] is None else float(g["period"]),
+                     "competing_seed_designations": [f"{t}:{v}" for t, v in others]},
                 )
     _flush_candidate_links(conn, links)
     return stats
@@ -481,14 +652,14 @@ def _flush_candidate_links(conn, links: dict) -> None:
     with conn.cursor() as cur:
         cur.execute(
             "CREATE TEMP TABLE _cand_links (candidate_id BIGINT, id_type TEXT, id_value TEXT, "
-            "source TEXT, confidence NUMERIC, rule TEXT) ON COMMIT DROP"
+            "source TEXT, rule TEXT, score NUMERIC, confidence NUMERIC) ON COMMIT DROP"
         )
         with cur.copy(
-            "COPY _cand_links (candidate_id, id_type, id_value, source, confidence, rule) "
+            "COPY _cand_links (candidate_id, id_type, id_value, source, rule, score, confidence) "
             "FROM STDIN"
         ) as cp:
-            for (cand_id, id_type, id_value, source), (conf, rule) in links.items():
-                cp.write_row((cand_id, id_type, id_value, source, conf, rule))
+            for key, how in links.items():
+                cp.write_row((*key, *how))
         cur.execute(
             """
             WITH ins AS (
@@ -498,7 +669,7 @@ def _flush_candidate_links(conn, links: dict) -> None:
                 RETURNING candidate_id, id_type, id_value, source
             )
             INSERT INTO merge_log (entity_type, surviving_id, merged_id, rule_fired, score, details)
-            SELECT 'candidate', l.candidate_id, l.candidate_id, l.rule, 1.000,
+            SELECT 'candidate', l.candidate_id, l.candidate_id, l.rule, l.score,
                    jsonb_build_object('id_type', l.id_type, 'id_value', l.id_value,
                                       'source', l.source)
             FROM _cand_links l
@@ -515,8 +686,11 @@ def build(conn, tol_arcsec: float = COORD_TOL_ARCSEC) -> dict:
     _reset(conn)
     _build_tic_stars(conn, runs)
     _build_hostname_stars(conn, runs)
-    koi_stats = _coord_match_koi(conn, runs, tol_arcsec)
-    cand_stats = _build_candidates(conn, runs)
+    filed = _archive_filing(conn, runs)
+    planet_star = _planet_stars(conn, runs)
+    koi_stats = _coord_match_koi(conn, runs, tol_arcsec,
+                                 _filed_hosts(conn, runs, filed, planet_star))
+    cand_stats = _build_candidates(conn, runs, filed, planet_star)
     return {**koi_stats, **cand_stats}
 
 

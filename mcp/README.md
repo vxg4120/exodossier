@@ -32,6 +32,11 @@ from the mass, or a mass from the radius), `msini` (a minimum mass), `upper_limi
 `lower_limit`. Such a claim is reported and never counted as a disagreement. `candidate.qualifiers`
 and `star.qualifiers` say the same of the resolved values.
 
+Nor does a claim with `set_aside`, because it says nothing another source could contradict:
+`solution_label` (the Archive's label for one set of values of a planet it lists as confirmed),
+`superseded_table` (copied from a KOI table NASA has replaced), `tess_default` (the 5,780 K the TOI
+lists give a star nobody measured) or `larger_than_sun` (a radius no planet has).
+
 ## Install & run
 
 The server needs the `mcp` SDK plus the repo's `api`/`common` modules and a reachable `exo`

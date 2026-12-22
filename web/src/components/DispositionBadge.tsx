@@ -19,7 +19,7 @@ export function TfopwgBadge({ code }: { code: TfopwgCode }) {
 export function DispositionBadge({ disposition }: { disposition: string | null | undefined }) {
   const meta = dispositionMeta(disposition);
   return (
-    <span className={`badge badge--disp ${meta.className}`}>
+    <span className={`badge badge--disp ${meta.className}`} title={meta.title}>
       <span className="badge__glyph" aria-hidden="true" />
       {meta.label}
     </span>

@@ -101,7 +101,14 @@ def resolve_target(id: str) -> dict[str, Any]:
     """The full target dossier for one candidate: canonical identity, the complete
     TIC/TOI/CTOI/KOI/Gaia crosswalk, every source assertion grouped by attribute (the who-says-what
     table), which attributes disagree across sources, and the resolved/canonical value where the
-    graph has one. A claim's ``qualifier`` says when it is not a plain measurement: ``calculated``
+    graph has one. A claim that says nothing another source could contradict is ``set_aside`` and
+    never counts as a disagreement: ``solution_label`` (the Archive's label for one set of values
+    of a planet it lists as confirmed), ``superseded_table`` (copied from a KOI table NASA has
+    replaced), ``tess_default`` (the 5,780 K the TOI lists give a star nobody measured) or
+    ``larger_than_sun`` (a radius no planet has). ``not_in_planet_tables`` is true when only
+    the Kepler KOI table calls it a planet. ``same_signal`` lists the candidates of other stars
+    within 2 arcseconds with the same period, which are probably the same dip listed twice.
+    A claim's ``qualifier`` says when it is not a plain measurement: ``calculated``
     (the Archive estimated a radius from the mass, or a mass from the radius), ``msini`` (a minimum
     mass), ``upper_limit`` or ``lower_limit``; such a claim never counts as a disagreement.
     ``candidate.qualifiers`` and ``star.qualifiers`` say the same of the resolved values, by
@@ -129,8 +136,10 @@ def target_conflicts(id: str) -> dict[str, Any]:
 @mcp.tool()
 def list_conflicts(type: str = "disposition", limit: int = 25, offset: int = 0) -> dict[str, Any]:
     """A page of the browsable conflict corpus. ``type`` is one of disposition | radius | teff.
-    Each row deep-links to a target via its candidate_id. Returns
-    ``{type, rows, total, limit, offset}``."""
+    A disposition conflict is a candidate the catalogs judge differently: CONFIRMED or KNOWN_PLANET
+    (one verdict, two names), CONTROVERSIAL (NASA lists it, and marks that papers have questioned
+    it), CANDIDATE, AMBIGUOUS or FALSE_POSITIVE. Each row deep-links to a target via its
+    candidate_id. Returns ``{type, rows, total, limit, offset}``."""
     if type not in queries.CONFLICT_TYPES:
         return {
             "error": "bad_type",
@@ -158,7 +167,8 @@ def roman_coverage() -> dict[str, Any]:
 @mcp.tool()
 def roman_targets(kind: str = "planets", limit: int = 25, offset: int = 0) -> dict[str, Any]:
     """The catalogued host stars that fall inside public Roman exposures, most exposures first.
-    ``kind`` is planets (hosts of confirmed planets) | microlensing | candidates | all. Returns
+    ``kind`` is planets (hosts of confirmed, known or controversial planets) | microlensing |
+    candidates | all. Returns
     ``{kind, rows, total, limit, offset}``."""
     if kind not in roman.KINDS:
         return {"error": "bad_kind", "message": f"unknown kind {kind!r}",

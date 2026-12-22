@@ -3,7 +3,9 @@ Wave 1 §6).
 
 Pure SQL against the identity graph + string formatting (no plotting deps). It reads only the
 tables the identity engine populated; it never invokes the engine. "Disagreements are data, not
-errors": every number is a live query, every example is a real, citable object.
+errors": every number is a live query, every example is a real, citable object. What counts as a
+disagreement, and which rows are one planet, comes from api/queries.py, so the report and the site
+give the same counts.
 
 Two entry points:
   - generate_report(conn) -> str: pure, returns markdown; tests call it against their own
@@ -22,20 +24,15 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
+from psycopg.rows import dict_row
+
+from api import queries
 from common.db import get_conn
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_REPORT_PATH = REPO_ROOT / "docs" / "reports" / "conflict_report.md"
 
 EXAMPLE_LIMIT = 12
-# A value that parses as a plain/scientific decimal (guards value::numeric against junk).
-_NUMERIC_RE = r"^-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$"
-
-# Conflict thresholds (relative unless noted).
-PERIOD_TOL = 0.01     # >1% period spread across sources = a conflict (SPEC candidate tolerance)
-RADIUS_TOL = 0.10     # >10% radius spread = a conflict (Gaia radius revisions live here)
-TEFF_FRAC = 0.05      # >5% Teff spread => ~10% HZ-boundary shift (Kane 2014) => HZ-membership risk
-RSTAR_TOL = 0.10      # >10% stellar-radius spread
 
 
 def _fmt(v) -> str:
@@ -55,113 +52,70 @@ def _md_table(cols, rows) -> str:
     return "\n".join(out) + "\n"
 
 
-def _per_source_aggregates(cur, attribute: str, entity_col: str) -> dict:
-    """{entity_id: {source: (count, min, max)}} for a numeric attribute: plain values only, since a
-    limit or a value the Archive calculated is not a measurement that can disagree with one."""
-    cur.execute(
-        f"""
-        SELECT {entity_col}, source, count(*), min(value::numeric), max(value::numeric)
-        FROM source_assertion
-        WHERE attribute = %s AND {entity_col} IS NOT NULL AND value ~ %s AND qualifier IS NULL
-        GROUP BY {entity_col}, source
-        ORDER BY {entity_col}, source
-        """,
-        (attribute, _NUMERIC_RE),
-    )
-    out: dict = {}
-    for eid, source, cnt, vmin, vmax in cur.fetchall():
-        out.setdefault(eid, {})[source] = (cnt, float(vmin), float(vmax))
-    return out
+_NAMED = """
+    SELECT x.*, x.eid AS candidate_id, c.canonical_name AS name, c.disposition,
+           s.canonical_name AS host, s.tic_id
+    FROM conflicted x
+    JOIN candidate c ON c.candidate_id = x.eid
+    JOIN star s ON s.star_id = c.star_id
+"""
 
 
-def _numeric_conflicts(cur, attribute: str, entity_col: str, tol: float):
-    """Return conflict dicts: entities where the per-source values span > tol (relative).
-
-    Sorted by spread desc, then entity id (deterministic). Each carries a per-source detail string
-    (single value, or 'min–max (n pubs)' for multi-valued sources like ps).
-    """
-    aggs = _per_source_aggregates(cur, attribute, entity_col)
-    conflicts = []
-    for eid, by_source in aggs.items():
-        if len(by_source) < 2:
-            continue
-        gmin = min(v[1] for v in by_source.values())
-        gmax = max(v[2] for v in by_source.values())
-        if gmax <= 0:
-            continue
-        spread = (gmax - gmin) / gmax
-        if spread <= tol:
-            continue
-        parts = []
-        for src in sorted(by_source):
-            cnt, mn, mx = by_source[src]
-            parts.append(f"{src}: {mn:.4g}" if mn == mx else f"{src}: {mn:.4g}–{mx:.4g} ({cnt})")
-        conflicts.append({
-            "eid": eid, "n_src": len(by_source), "min": gmin, "max": gmax,
-            "spread": spread, "detail": "; ".join(parts),
-        })
-    conflicts.sort(key=lambda c: (-c["spread"], c["eid"]))
-    return conflicts
+def _range(claims: dict) -> str:
+    """"koi: 2" for one value, "ps: 2–4 (3)" for a range and the number of claims in it."""
+    lo, hi = claims["min"], claims["max"]
+    return (f"{claims['source']}: {lo:.4g}" if lo == hi
+            else f"{claims['source']}: {lo:.4g}–{hi:.4g} ({claims['n']})")
 
 
-def _candidate_labels(cur) -> dict:
-    cur.execute(
-        "SELECT c.candidate_id, c.canonical_name, c.disposition, s.canonical_name "
-        "FROM candidate c JOIN star s ON s.star_id = c.star_id"
-    )
-    return {cid: (name, dispo, host) for cid, name, dispo, host in cur.fetchall()}
-
-
-def _star_labels(cur) -> dict:
-    cur.execute("SELECT star_id, canonical_name, tic_id FROM star")
-    return {sid: (name, tic) for sid, name, tic in cur.fetchall()}
+def _numeric_conflicts(cur, attribute: str) -> list[dict]:
+    """The planets (or hosts, each under its first planet) whose sources disagree on
+    ``attribute``, widest spread first; the ones the report prints say what each source has."""
+    spec = queries.ATTRIBUTES[attribute]
+    level = "candidate_id" if spec["level"] == "candidate" else "star_id"
+    rows = cur.execute(
+        queries._numeric_conflict_cte(level) + _NAMED
+        + "ORDER BY x.spread DESC, c.canonical_name, c.candidate_id",
+        {"attr": attribute, "numre": queries.NUM_RE, "threshold": spec["threshold"]},
+    ).fetchall()
+    shown = rows[:EXAMPLE_LIMIT]
+    by_source = queries._numeric_by_source(cur.connection, attribute, shown, spec["level"])
+    for r in shown:
+        r["detail"] = "; ".join(_range(claims) for claims in by_source[r["candidate_id"]])
+    return rows
 
 
 # --- disposition fights -------------------------------------------------------
 
 
-def _disposition_fights(cur):
-    """Candidates carrying >= 2 distinct canonical dispositions across sources. Returns
-    (all_fights, fp_vs_confirmed) where the latter is the subset with a FALSE_POSITIVE on one
-    source and a CONFIRMED/KNOWN_PLANET on another — the dramatic ones."""
-    cur.execute(
-        """
-        WITH dispo AS (
-            SELECT sa.candidate_id, sa.source, dm.canonical_disposition AS cd
-            FROM source_assertion sa
-            JOIN disposition_mapping dm
-              ON dm.source = sa.source AND dm.source_value = sa.value
-            WHERE sa.attribute = 'disposition' AND sa.candidate_id IS NOT NULL
-            GROUP BY sa.candidate_id, sa.source, dm.canonical_disposition
-        )
-        SELECT candidate_id,
-               count(DISTINCT cd) AS n_dispo,
-               bool_or(cd = 'FALSE_POSITIVE') AS has_fp,
-               bool_or(cd IN ('CONFIRMED', 'KNOWN_PLANET')) AS has_confirmed,
-               string_agg(DISTINCT source || '=' || cd, '; ' ORDER BY source || '=' || cd) AS detail
-        FROM dispo
-        GROUP BY candidate_id
-        HAVING count(DISTINCT cd) >= 2
-        ORDER BY count(DISTINCT cd) DESC, candidate_id
-        """
-    )
-    all_fights, fp_vs_conf = [], []
-    for cid, n, has_fp, has_conf, detail in cur.fetchall():
-        row = {"eid": cid, "n_dispo": n, "detail": detail}
-        all_fights.append(row)
-        if has_fp and has_conf:
-            fp_vs_conf.append(row)
-    return all_fights, fp_vs_conf
+def _disposition_fights(cur) -> list[dict]:
+    """The planets the catalogs judge differently, those with a FALSE_POSITIVE against a
+    CONFIRMED or KNOWN_PLANET first."""
+    rows = cur.execute(
+        queries._DISPO_CTE + _NAMED
+        + "ORDER BY x.dramatic DESC, cardinality(x.dispositions) DESC, c.canonical_name, "
+          "c.candidate_id"
+    ).fetchall()
+    shown = rows[:EXAMPLE_LIMIT]
+    by_source = queries._dispo_by_source(cur.connection, [r["candidate_id"] for r in shown])
+    for r in shown:
+        r["detail"] = "; ".join(f"{claim['source']}={claim['disposition']}"
+                                for claim in by_source[r["candidate_id"]])
+    return rows
 
 
 # --- crosswalk stats ----------------------------------------------------------
+
+
+def _tuples(cur) -> list[tuple]:
+    return [tuple(row.values()) for row in cur.fetchall()]
 
 
 def _crosswalk_stats(cur):
     cur.execute(
         "SELECT id_type, count(*) FROM entity_identifier GROUP BY id_type ORDER BY id_type"
     )
-    by_id_type = cur.fetchall()
+    by_id_type = _tuples(cur)
     cur.execute(
         """
         SELECT n_types, count(*) AS stars
@@ -172,11 +126,11 @@ def _crosswalk_stats(cur):
         GROUP BY n_types ORDER BY n_types
         """
     )
-    id_type_hist = cur.fetchall()
+    id_type_hist = _tuples(cur)
     cur.execute(
         "SELECT rule_fired, count(*) FROM merge_log GROUP BY rule_fired ORDER BY rule_fired"
     )
-    by_rule = cur.fetchall()
+    by_rule = _tuples(cur)
     return by_id_type, id_type_hist, by_rule
 
 
@@ -193,7 +147,7 @@ def _ingest_ledger(cur):
         ORDER BY source, endpoint
         """
     )
-    return [d.name for d in cur.description], cur.fetchall()
+    return [d.name for d in cur.description], _tuples(cur)
 
 
 def _counts(cur) -> dict:
@@ -205,8 +159,7 @@ def _counts(cur) -> dict:
         ("assertions", "SELECT count(*) FROM source_assertion"),
         ("merges", "SELECT count(*) FROM merge_log"),
     ):
-        cur.execute(sql)
-        out[label] = cur.fetchone()[0]
+        out[label] = cur.execute(sql).fetchone()["count"]
     return out
 
 
@@ -216,25 +169,27 @@ def _counts(cur) -> dict:
 def generate_report(conn) -> str:
     now = dt.datetime.now(dt.UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
     out: list[str] = []
-    with conn.cursor() as cur:
-        counts = _counts(cur)
-        ledger_cols, ledger_rows = _ingest_ledger(cur)
-        cand_labels = _candidate_labels(cur)
-        star_labels = _star_labels(cur)
-        period_conf = _numeric_conflicts(cur, "period_days", "candidate_id", PERIOD_TOL)
-        radius_conf = _numeric_conflicts(cur, "planet_radius_re", "candidate_id", RADIUS_TOL)
-        teff_conf = _numeric_conflicts(cur, "teff_k", "star_id", TEFF_FRAC)
-        rstar_conf = _numeric_conflicts(cur, "rstar_rsun", "star_id", RSTAR_TOL)
-        all_fights, fp_vs_conf = _disposition_fights(cur)
-        by_id_type, id_type_hist, by_rule = _crosswalk_stats(cur)
+    rows_as, conn.row_factory = conn.row_factory, dict_row  # what api.queries reads
+    try:
+        with conn.cursor() as cur:
+            counts = _counts(cur)
+            ledger_cols, ledger_rows = _ingest_ledger(cur)
+            period_conf = _numeric_conflicts(cur, "period_days")
+            radius_conf = _numeric_conflicts(cur, "planet_radius_re")
+            teff_conf = _numeric_conflicts(cur, "teff_k")
+            rstar_conf = _numeric_conflicts(cur, "rstar_rsun")
+            all_fights = _disposition_fights(cur)
+            by_id_type, id_type_hist, by_rule = _crosswalk_stats(cur)
+    finally:
+        conn.row_factory = rows_as
+    fp_vs_conf = [f for f in all_fights if f["dramatic"]]
 
-    def cand_name(cid):
-        name, dispo, host = cand_labels.get(cid, ("?", None, "?"))
-        return name, host, (dispo or "")
+    def tic(row):
+        return f"TIC {row['tic_id']}" if row["tic_id"] else "(no TIC)"
 
-    def star_name(sid):
-        name, tic = star_labels.get(sid, ("?", None))
-        return name, (f"TIC {tic}" if tic else "(no TIC)")
+    def planets(conflicts):
+        return [(c["name"], c["host"], c["disposition"] or "", f"{c['spread'] * 100:.0f}%",
+                 c["detail"]) for c in conflicts[:EXAMPLE_LIMIT]]
 
     out.append("# ExoDossier Conflict Report v0\n")
     out.append(f"\nGenerated at: {now}\n")
@@ -259,49 +214,38 @@ def generate_report(conn) -> str:
     # 1. Disposition fights (the headline).
     out.append("\n## 1. Disposition fights: is it even a planet?\n\n")
     out.append(
-        f"Candidates with >= 2 conflicting canonical dispositions across sources: "
-        f"**{len(all_fights):,}**. Of those, **{len(fp_vs_conf):,}** are the dramatic kind — one "
+        f"Candidates that the catalogs judge differently (a planet, controversial, ambiguous, a "
+        f"candidate or a false positive): **{len(all_fights):,}**. Of those, "
+        f"**{len(fp_vs_conf):,}** are the dramatic kind — one "
         "catalog calls it a FALSE POSITIVE while another calls it CONFIRMED or a KNOWN PLANET.\n\n"
     )
-    rows = []
-    for f in fp_vs_conf[:EXAMPLE_LIMIT]:
-        name, host, _ = cand_name(f["eid"])
-        rows.append((name, host, f["detail"]))
+    columns = ["candidate", "host", "who says what"]
+    rows = [(f["name"], f["host"], f["detail"]) for f in all_fights[:EXAMPLE_LIMIT]]
     out.append("**FALSE POSITIVE vs CONFIRMED/KNOWN — named examples:**\n\n")
-    out.append(_md_table(["candidate", "host", "who says what"], rows))
+    out.append(_md_table(columns, rows[:len(fp_vs_conf)]))
     if len(fp_vs_conf) < 3:
-        rows = []
-        for f in all_fights[:EXAMPLE_LIMIT]:
-            name, host, _ = cand_name(f["eid"])
-            rows.append((name, host, f["detail"]))
         out.append("\n**All disposition disagreements — named examples:**\n\n")
-        out.append(_md_table(["candidate", "host", "who says what"], rows))
+        out.append(_md_table(columns, rows))
 
     # 2. Radius conflicts.
     out.append("\n## 2. Same candidate, conflicting planet radius (> 10% across sources)\n\n")
     out.append(
-        f"Count: **{len(radius_conf):,}** candidates. Gaia parallax revisions to stellar radii "
-        "propagate straight into planet radii — this is where rocky-vs-sub-Neptune classification "
-        "flips.\n\n"
+        f"Count: **{len(radius_conf):,}** candidates. The widest are failed fits in automatic "
+        "catalogs. In about half of all of them the gap is the star's: a transit measures the "
+        "planet against its star, and the sources give the star different sizes. A gap that "
+        "crosses 1.6 Earth radii decides between a rocky planet and a small Neptune.\n\n"
     )
-    rows = []
-    for c in radius_conf[:EXAMPLE_LIMIT]:
-        name, host, dispo = cand_name(c["eid"])
-        rows.append((name, host, dispo, f"{c['spread'] * 100:.0f}%", c["detail"]))
-    out.append(_md_table(["candidate", "host", "disposition", "spread", "R_Earth by source"], rows))
+    out.append(_md_table(["candidate", "host", "disposition", "spread", "R_Earth by source"],
+                         planets(radius_conf)))
 
     # 3. Period conflicts.
     out.append("\n## 3. Same candidate, conflicting orbital period (> 1% across sources)\n\n")
     out.append(
-        f"Count: **{len(period_conf):,}** candidates. Large spreads are usually period aliases "
-        "(2x/3x) — themselves a real cross-catalog disagreement about the true period.\n\n"
+        f"Count: **{len(period_conf):,}** candidates. The widest are mostly whole multiples of "
+        "the true period: the TESS list gives the time between the two transits it saw.\n\n"
     )
-    rows = []
-    for c in period_conf[:EXAMPLE_LIMIT]:
-        name, host, dispo = cand_name(c["eid"])
-        rows.append((name, host, dispo, f"{c['spread'] * 100:.0f}%", c["detail"]))
     out.append(_md_table(["candidate", "host", "disposition", "spread", "period_days by source"],
-                         rows))
+                         planets(period_conf)))
 
     # 4. Stellar-parameter conflicts (HZ-moving).
     out.append("\n## 4. Host stellar-parameter conflicts (would move HZ membership)\n\n")
@@ -311,17 +255,12 @@ def generate_report(conn) -> str:
         "by ~10%, so these are stars whose HZ membership depends on which catalog you trust. "
         f"Stellar-radius disagreements > 10%: **{len(rstar_conf):,}**.\n\n"
     )
-    rows = []
-    for c in teff_conf[:EXAMPLE_LIMIT]:
-        name, tic = star_name(c["eid"])
-        rows.append((name, tic, f"{c['max'] - c['min']:.0f} K", f"{c['spread'] * 100:.0f}%",
-                     c["detail"]))
+    rows = [(c["host"], tic(c), f"{c['mx'] - c['mn']:.0f} K", f"{c['spread'] * 100:.0f}%",
+             c["detail"]) for c in teff_conf[:EXAMPLE_LIMIT]]
     out.append("**Biggest Teff disagreements:**\n\n")
     out.append(_md_table(["host", "tic", "delta", "spread", "Teff (K) by source"], rows))
-    rows = []
-    for c in rstar_conf[:EXAMPLE_LIMIT]:
-        name, tic = star_name(c["eid"])
-        rows.append((name, tic, f"{c['spread'] * 100:.0f}%", c["detail"]))
+    rows = [(c["host"], tic(c), f"{c['spread'] * 100:.0f}%", c["detail"])
+            for c in rstar_conf[:EXAMPLE_LIMIT]]
     out.append("\n**Biggest stellar-radius disagreements:**\n\n")
     out.append(_md_table(["host", "tic", "spread", "R_sun by source"], rows))
 

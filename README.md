@@ -31,18 +31,21 @@ follow-up prioritization.*
 ## Wave 1 — the conflict report (built)
 
 From one polite pull each of ExoFOP (TOI/CTOI) and the NASA Exoplanet Archive TAP (ps, pscomppars,
-TOI, KOI cumulative):
+TOI, KOI cumulative), on July 15, 2026:
 
 - **20,341 stars** and **23,031 candidates** resolved, with **76,534 crosswalk identifiers** and
   **684,210 source assertions** — every merge audited in `merge_log` (no silent merges).
-- **3,274 candidates** carry **conflicting dispositions** across sources; **3** are the dramatic kind
-  — one catalog calls it a FALSE POSITIVE while another calls it CONFIRMED (e.g. *Kepler-1517 b*,
-  *TOI-1836 c*).
-- **3,614 candidates** disagree on planet radius by >10% across sources — exactly where
-  rocky-vs-sub-Neptune classification flips as Gaia parallax revisions propagate into stellar (then
-  planetary) radii.
+- **Dispositions**: candidates that the catalogs judge differently. A planet to one is a candidate or
+  a false positive to another; in the dramatic kind one catalog calls it a FALSE POSITIVE and another
+  CONFIRMED (e.g. *Kepler-1517 b*, *TOI-1836 c*).
+- **Planet radius**: planets whose radius differs by more than 10% between sources. A transit
+  measures the planet against its star, so in about half of them the gap is the star's. The widest
+  are fits that went wrong in automatic catalogs.
 
-Regenerate it with `make report` → [`docs/reports/conflict_report.md`](docs/reports/conflict_report.md).
+The site has today's counts (`/conflicts`, `/api/stats`). The first report, of July 15, 2026,
+counted 3,274 (3 dramatic) and 3,614 by a wider rule, so its figures do not compare with them:
+[`identity/disagree.py`](identity/disagree.py) says what no longer counts and why. Regenerate the
+report with `make report` → [`docs/reports/conflict_report.md`](docs/reports/conflict_report.md).
 *Nobody agrees on a planet.*
 
 ## Status
@@ -94,8 +97,9 @@ Endpoints: `/api/health`, `/api/stats`, `/api/stories`, `/api/search?q=`, `/api/
 `/api/conflicts?type=disposition|radius|teff&limit&offset`, `/api/attribution`,
 `/api/lightcurves/*`, `/api/twoskies/*`, `/api/roman`, `/api/roman/sky`,
 `/api/roman/targets?kind&limit&offset`, `/api/target/{id}/roman`. For crawlers, `/robots.txt` and `/sitemap.xml` (the
-sections plus every named confirmed planet and every planet or host with a recorded conflict, at
-its one canonical address; a sitemap index over `/sitemap-N.xml` past 45,000 URLs), and each
+sections plus every named planet (confirmed, known or controversial) and every planet or host with a
+recorded conflict, at its one canonical address; a sitemap index over `/sitemap-N.xml` past 45,000
+URLs), and each
 `/target/:id` is served with the planet's own title, description, canonical and JSON-LD. The
 MCP server in [`mcp/`](mcp/README.md) exposes the same graph to agents as eight read-only tools.
 

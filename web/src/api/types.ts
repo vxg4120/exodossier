@@ -61,7 +61,14 @@ export interface Assertion {
   observed_at: string | null;
   /** null for a plain value. Optional so an older API or fixture still renders. */
   qualifier?: Qualifier | null;
+  /** null for a claim that counts when the site looks for disagreements. Optional likewise. */
+  set_aside?: SetAside | null;
 }
+
+/** Why a claim is shown and does not count (identity/disagree.py holds the rule): NASA's label for
+    one set of values, a KOI table NASA has replaced, the Sun's temperature that the TESS lists give
+    a star nobody measured, a planet radius larger than the Sun's. */
+export type SetAside = "solution_label" | "superseded_table" | "tess_default" | "larger_than_sun";
 
 export interface AttributeGroup {
   attribute: string;
@@ -88,6 +95,16 @@ export interface Discovery {
   facility: string | null;
 }
 
+/** A candidate on another star within 2 arcseconds with the same period: one dip, listed twice. */
+export interface SameSignal {
+  candidate_id: number;
+  name: string;
+  tic_id: string | null;
+  disposition: string | null;
+  period_days: number;
+  sep_arcsec: number;
+}
+
 /** Public Roman exposures whose detectors the star falls on (identity/roman.py). */
 export interface RomanCoverage {
   n_exposures: number;
@@ -98,8 +115,8 @@ export interface RomanCoverage {
   programs: { program: number; title: string | null }[];
 }
 
-/* The fields marked optional arrived with the Roman release: a page served against an older API
-   (or an older fixture) leaves their rows out. */
+/* The fields marked optional arrived later than the page: served against an older API (or an older
+   fixture) it leaves their rows out. */
 export interface TargetDetail {
   candidate: {
     candidate_id: number;
@@ -130,7 +147,10 @@ export interface TargetDetail {
   identifiers: Identifier[];
   attributes: AttributeGroup[];
   conflict_attributes: string[];
+  /** true when only the KOI table calls it a planet and NASA's planet tables do not list it. */
+  not_in_planet_tables?: boolean;
   sibling_candidates: Sibling[];
+  same_signal?: SameSignal[];
 }
 
 export type ConflictType = "disposition" | "radius" | "teff";

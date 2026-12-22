@@ -43,8 +43,8 @@ SHELL = f"""<!doctype html>
 </head><body><div id="root"></div></body></html>"""
 
 
-def _claim(attribute, source, value, canon=None, qualifier=None):
-    return {"attribute": attribute, "source": source, "value": value,
+def _claim(attribute, source, value, canon=None, qualifier=None, set_aside=None):
+    return {"attribute": attribute, "source": source, "value": value, "set_aside": set_aside,
             "canonical_disposition": canon, "qualifier": qualifier}
 
 
@@ -174,6 +174,36 @@ def test_the_description_gives_the_measured_radius_not_the_archives_estimate():
     d = description_for(_facts(claims=claims, conflict_attributes=[]))
     assert "Radius: 21.3 Earth radii (the NASA Archive)." in d
     assert "13.2" not in d
+
+
+def test_the_text_leaves_out_the_claims_that_do_not_count():
+    """TRAPPIST-1 b: NASA's own label for one set of values made its table disagree with itself,
+    and the Sun's temperature stood in the range of its host's."""
+    d = description_for(_facts(
+        claims=[_claim("disposition", "ps", "Published Confirmed", "CONFIRMED"),
+                _claim("disposition", "ps", "Published Candidate", "CANDIDATE",
+                       set_aside="solution_label"),
+                _claim("planet_radius_re", "ps", "1.1"),
+                _claim("planet_radius_re", "ps", "4283", set_aside="superseded_table"),
+                _claim("teff_k", "ps", "2566"), _claim("teff_k", "pscomppars", "2990"),
+                _claim("teff_k", "exofop_toi", "5780", set_aside="tess_default")],
+        conflict_attributes=["teff_k"]))
+    assert "the NASA Archive: confirmed. Radius: 1.1 Earth radii (the NASA Archive)." in d
+    assert "Host Teff: 2566 to 2990 K (the NASA Archive)." in d
+
+
+def test_a_radius_larger_than_the_suns_is_given_with_its_source_when_it_is_the_only_one():
+    """Hundreds of false positives are stars, and a star's size is what the KOI table gives them."""
+    d = description_for(_facts(conflict_attributes=[], planet_radius_re=412.0, claims=[
+        _claim("planet_radius_re", "koi", "412", set_aside="larger_than_sun")]))
+    assert "Radius: 412 Earth radii (the Kepler KOI table)." in d
+
+
+def test_a_planet_only_the_koi_table_lists_says_so_after_its_first_sentence():
+    said = {flag: [b.get("text") for b in entity_head.dossier_body(
+        _facts(not_in_planet_tables=flag))["blocks"]] for flag in (True, False)}
+    assert said[True][1] == entity_head.NOT_IN_PLANET_TABLES
+    assert entity_head.NOT_IN_PLANET_TABLES not in said[False]
 
 
 def test_a_planet_known_by_its_mass_is_described_by_its_mass():

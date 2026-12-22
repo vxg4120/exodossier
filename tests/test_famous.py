@@ -313,6 +313,13 @@ def test_an_estimate_beside_one_measurement_is_no_range_of_claims():
     assert famous.entry(facts, "51 Pegasi b", ())["radius_range"] is None
 
 
+def test_a_value_nasa_has_replaced_is_no_end_of_the_range():
+    replaced = {**_claim("planet_radius_re", "ps", "17.6"), "set_aside": "superseded_table"}
+    facts = _facts(claims=[_claim("planet_radius_re", "ps", "1.6"),
+                           _claim("planet_radius_re", "pscomppars", "1.63"), replaced])
+    assert famous.entry(facts, "Kepler-452 b", ())["radius_range"] == [1.6, 1.63]
+
+
 def test_a_radius_range_never_prints_the_same_number_at_both_ends():
     def details(lo, hi):
         p = famous.entry(_facts(claims=[_claim("planet_radius_re", "pscomppars", lo),

@@ -10,13 +10,19 @@ source_assertion, merge_log, disposition_mapping, ingest_run. Nothing here write
 here touches the Wave-2 light-curve tables.
 
 Conflict semantics (docs/reports/conflict_report.md, the frozen v0 report, used the same
-thresholds, but it grouped raw rows and predates the identity guard below, so its counts differ):
+thresholds, but it counted claims that no longer count, grouped raw rows and predates the identity
+guard below, so its counts differ):
   * disposition — a candidate whose per-source dispositions map (via disposition_mapping, exact) to
-    >= 2 distinct canonical values. The "dramatic" kind pairs FALSE_POSITIVE with CONFIRMED/KNOWN.
+    canonical values in >= 2 groups: planet (CONFIRMED or KNOWN_PLANET), CONTROVERSIAL, AMBIGUOUS,
+    CANDIDATE, FALSE_POSITIVE. The "dramatic" kind pairs FALSE_POSITIVE with CONFIRMED/KNOWN.
   * numeric (period/radius/teff/rstar/…) — a cross-source disagreement: >= 2 distinct values AND
     >= 2 distinct sources, with relative spread (max-min)/max over the attribute's threshold.
     Only plain values vote. A limit, a minimum mass or a value the Archive calculated from another
     quantity (``source_assertion.qualifier``) is shown and labelled, never counted.
+  * claims that say nothing another source could contradict (a superseded table, a default
+    temperature, NASA's label for one set of values) are shown and never counted either:
+    identity/disagree.py lists them and holds the one copy of that rule, which every count, list,
+    range and flag here selects.
   * one row per planet / per host — the graph can carry twin rows for the same object (see
     ``_identity_cte``); the corpus, counts and dossier share a guarded host/candidate key,
     so a row and the page it links to show the same disagreement.
@@ -34,13 +40,19 @@ from typing import Any
 
 import psycopg
 
-# A source_assertion.value is TEXT; only cast the ones that look numeric. Anchored, allows an
-# optional minus, a decimal point and scientific notation ("1e+04"). The dossier uses
-# this same grammar; nonfinite/unsupported forms stay visible as raw claims but do not vote.
-NUM_RE = r"^-?[0-9]+\.?[0-9]*([eE][-+]?[0-9]+)?$"
+from identity.disagree import (
+    NUM_RE,
+    PLANET_VERDICTS,
+    group_sql,
+    groups,
+    label_set_aside,
+    number_set_aside,
+    set_aside,
+)
 
-# Canonical disposition taxonomy (mirrors db/migrations 0004/0005 seed).
-DISPOSITIONS = ["CONFIRMED", "KNOWN_PLANET", "CANDIDATE", "AMBIGUOUS", "FALSE_POSITIVE"]
+# Canonical disposition taxonomy (mirrors the seed in db/migrations 0004, 0005 and 0009).
+DISPOSITIONS = ["CONFIRMED", "KNOWN_PLANET", "CONTROVERSIAL", "CANDIDATE", "AMBIGUOUS",
+                "FALSE_POSITIVE"]
 
 # Per-attribute metadata: the star- vs candidate-level split, display unit, and the relative-spread
 # threshold above which a cross-source numeric disagreement counts as a conflict. ``None`` threshold
@@ -78,10 +90,11 @@ CONFLICT_TYPES: dict[str, dict[str, Any]] = {
     "disposition": {
         "attribute": "disposition",
         "level": "candidate",
-        "label": "Disposition — is it even a planet?",
+        "label": "Disposition: is it even a planet?",
         "description": (
-            "Candidates whose canonical disposition disagrees across catalogs. The dramatic kind: "
-            "one archive calls it a FALSE POSITIVE while another says CONFIRMED or KNOWN PLANET."
+            "Candidates that the catalogs judge differently: a planet (confirmed or known), "
+            "controversial, ambiguous, a candidate or a false positive. The dramatic kind is a "
+            "false positive in one catalog and a confirmed or known planet in another."
         ),
     },
     "radius": {
@@ -91,8 +104,10 @@ CONFLICT_TYPES: dict[str, dict[str, Any]] = {
         "threshold": 0.10,
         "label": "Planet radius (> 10% across sources)",
         "description": (
-            "Same candidate, planet radius disagreeing by more than 10% across sources — Gaia "
-            "revisions propagate here, and this is where rocky-vs-sub-Neptune classification flips."
+            "The same planet, its radius more than 10% apart between sources, the widest gap "
+            "first. At the top are fits that went wrong in automatic catalogs. In about half of "
+            "the list the gap is the star's: a transit measures the planet against its star, and "
+            "the sources give the star different sizes."
         ),
     },
     "teff": {
@@ -100,10 +115,11 @@ CONFLICT_TYPES: dict[str, dict[str, Any]] = {
         "level": "star",
         "unit": "K",
         "threshold": 0.05,
-        "label": "Host Teff (> 5% — can flip the habitable zone)",
+        "label": "Host Teff (> 5%, which can flip the habitable zone)",
         "description": (
             "Host stars whose effective temperature disagrees by more than 5% across catalogs. "
-            "Kane 2014: a ~5% Teff error shifts the HZ boundary ~10%, so HZ membership can flip."
+            "Kane 2014: a ~5% Teff error shifts the HZ boundary ~10%, so HZ membership can flip. "
+            "The 5,780 K that the TESS lists give a star nobody measured does not count."
         ),
     },
 }
@@ -243,7 +259,8 @@ def _numeric_conflict_cte(attr_level: str) -> str:
     return f"""
     WITH {_identity_cte()}, attribute_claims AS MATERIALIZED (
         SELECT {attr_level}, value, source
-        FROM source_assertion WHERE attribute = %(attr)s AND qualifier IS NULL
+        FROM source_assertion sa
+        WHERE attribute = %(attr)s AND qualifier IS NULL AND ({number_set_aside()}) IS NULL
     ),
     vals AS (
         SELECT {ident['eid']} AS eid, (sa.value)::numeric AS v, sa.source
@@ -266,8 +283,8 @@ def _numeric_conflict_cte(attr_level: str) -> str:
 
 
 _DISPO_CTE = f"""
-    WITH {_identity_cte()}, dispo AS (
-        SELECT {_IDENTITY['candidate_id']['eid']} AS eid,
+    WITH {_identity_cte()}, claimed AS (
+        SELECT DISTINCT {_IDENTITY['candidate_id']['eid']} AS eid, sa.source,
                dm.canonical_disposition AS canon
         FROM source_assertion sa
         {_IDENTITY['candidate_id']['join']}
@@ -275,14 +292,18 @@ _DISPO_CTE = f"""
           ON dm.source = sa.source AND dm.source_value = sa.value
         WHERE sa.attribute = 'disposition'
     ),
+    dispo AS (
+        SELECT eid, canon, {label_set_aside('source', 'canon', 'eid')} AS set_aside FROM claimed
+    ),
     conflicted AS MATERIALIZED (
         SELECT eid,
                array_agg(DISTINCT canon ORDER BY canon) AS dispositions,
                (bool_or(canon = 'FALSE_POSITIVE')
                 AND bool_or(canon IN ('CONFIRMED', 'KNOWN_PLANET'))) AS dramatic
         FROM dispo
+        WHERE set_aside IS NULL
         GROUP BY eid
-        HAVING count(DISTINCT canon) >= 2
+        HAVING count(DISTINCT {group_sql('canon')}) >= 2
     )
 """
 
@@ -548,19 +569,20 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
     with db.cursor() as cur:
         cids, sids = _identity_group(cur, cid)
         cur.execute(
-            """
+            f"""
             SELECT c.candidate_id, c.canonical_name, c.disposition, c.period_days,
                    c.planet_radius_re, c.planet_mass_me, c.semi_major_axis_au, c.star_id,
                    c.discovery_method, c.disc_year, c.disc_facility, c.qualifiers,
                    s.canonical_name AS host, s.tic_id, s.ra_deg, s.dec_deg,
                    s.teff_k, s.logg, s.rstar_rsun, s.mstar_msun, s.distance_pc,
-                   s.qualifiers AS star_qualifiers
+                   s.qualifiers AS star_qualifiers,
+                   {_own_host_sql('%(sids)s', 'c.canonical_name')} AS own_host
             FROM candidate c JOIN star s ON s.star_id = c.star_id
-            WHERE c.candidate_id = %s
+            WHERE c.candidate_id = %(cid)s
             """,
-            (cids[0],),
+            {"cid": cids[0], "sids": sids},
         )
-        c = cur.fetchone()
+        c = _with_own_host(cur.fetchone(), "star_qualifiers")
 
         # full crosswalk: candidate-owned + star-owned identifiers, once per identifier
         cur.execute(
@@ -588,10 +610,11 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
         # every assertion for the planet AND its host, with canonical disposition mapped; the same
         # Archive row attached to two twins is one claim (value + citation), as in the corpus
         cur.execute(
-            """
+            f"""
             SELECT sa.attribute, sa.source, sa.value, sa.unit, sa.source_ref, sa.qualifier,
                    max(sa.observed_at) AS observed_at, dm.canonical_disposition,
-                   CASE WHEN sa.candidate_id IS NOT NULL THEN 'candidate' ELSE 'star' END AS level
+                   CASE WHEN sa.candidate_id IS NOT NULL THEN 'candidate' ELSE 'star' END AS level,
+                   {set_aside('dm.canonical_disposition')} AS set_aside
             FROM source_assertion sa
             LEFT JOIN disposition_mapping dm
               ON sa.attribute = 'disposition'
@@ -627,6 +650,7 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
             (sids,),
         )
         roman = cur.fetchone()
+        same_signal = _same_signal(cur, c, sids)
 
     attributes = _group_assertions(raw_assertions, c)
     conflict_attributes = [a["attribute"] for a in attributes if a["conflict"]]
@@ -669,12 +693,89 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
         "identifiers": identifiers,
         "attributes": attributes,
         "conflict_attributes": conflict_attributes,
+        "not_in_planet_tables": _only_in_the_koi_table(raw_assertions),
         "sibling_candidates": [
             {"candidate_id": s["candidate_id"], "name": s["canonical_name"],
              "disposition": s["disposition"]}
             for s in siblings
         ],
+        "same_signal": same_signal,
     }
+
+
+def _own_host_sql(sids: str, name: str) -> str:
+    """SQL: what the row of the composite (pscomppars) for the planet ``name`` says of its host,
+    as ``{attribute: [value, qualifier]}``."""
+    return f"""(
+        SELECT coalesce(json_object_agg(sa.attribute, json_build_array(sa.value, sa.qualifier)),
+                        json_build_object())
+        FROM source_assertion sa
+        WHERE sa.star_id = ANY({sids}) AND sa.source = 'pscomppars' AND sa.source_key = {name}
+    )"""
+
+
+def _with_own_host(row: dict[str, Any], qualifiers: str) -> dict[str, Any]:
+    """``row`` with the host's values as this planet's own row of the composite has them.
+
+    The composite describes a star once per planet, each time from the paper it prefers for that
+    planet, and the graph stores one of them for the star. Every page then showed the first
+    planet's: HR 8799 e its host at 7,205 K, where its own row says 7,400. A value that is only
+    calculated or a limit does not take the place of a measured one."""
+    row, held = dict(row), dict(row[qualifiers])
+    for attr, (value, qualifier) in row["own_host"].items():
+        if attr in row and (qualifier is None or attr in held):
+            row[attr] = value
+            held.pop(attr, None)
+            if qualifier is not None:
+                held[attr] = qualifier
+    row[qualifiers] = held
+    return row
+
+
+def _only_in_the_koi_table(claims: list[dict]) -> bool:
+    """Whether the KOI table is alone in calling it a planet: NASA's planet tables (ps and
+    pscomppars) do not list it. The KOI table still says "CONFIRMED" of a few that NASA has since
+    taken off its lists (Kepler-854 b turned out to be a small star)."""
+    verdicts = [c for c in claims if c["attribute"] == "disposition"]
+    planet = {c["source"] for c in verdicts if c["canonical_disposition"] in PLANET_VERDICTS}
+    return planet == {"koi"} and not any(c["source"] in ("ps", "pscomppars") for c in verdicts)
+
+
+SAME_SPOT_ARCSEC = 2
+SAME_PERIOD = Decimal("0.002")
+
+
+def _same_signal(cur: psycopg.Cursor, c: dict, sids: list[int]) -> list[dict[str, Any]]:
+    """Candidates of other stars within ``SAME_SPOT_ARCSEC`` whose period agrees to
+    ``SAME_PERIOD``, nearest first. TESS cannot tell such stars apart, and its lists hold some
+    dips twice, once as a candidate and once as a false positive (TOI 2183.01 and TOI 1152.01).
+    Whole multiples of the period would add none of the pairs in the graph."""
+    if None in (c["ra_deg"], c["dec_deg"]) or not c["period_days"]:
+        return []
+    cur.execute(
+        """
+        SELECT DISTINCT ON (lower(o.canonical_name) COLLATE "C")
+               o.candidate_id, o.canonical_name AS name, s.tic_id, o.disposition, o.period_days,
+               3600 * sqrt(power((s.dec_deg - %(dec)s)::float8, 2)
+                           + power(least(abs(s.ra_deg - %(ra)s), 360 - abs(s.ra_deg - %(ra)s))
+                                   ::float8 * cos(radians(%(dec)s)), 2)) AS sep
+        FROM star s JOIN candidate o ON o.star_id = s.star_id
+        WHERE s.dec_deg BETWEEN %(dec)s - %(tol)s / 3600.0 AND %(dec)s + %(tol)s / 3600.0
+          AND s.star_id <> ALL(%(sids)s)
+          AND abs(o.period_days - %(period)s) <= %(same)s * greatest(o.period_days, %(period)s)
+        ORDER BY lower(o.canonical_name) COLLATE "C", o.candidate_id
+        """,
+        {"ra": c["ra_deg"], "dec": c["dec_deg"], "period": c["period_days"], "sids": sids,
+         "tol": SAME_SPOT_ARCSEC, "same": SAME_PERIOD},
+    )
+    near = [r for r in cur.fetchall() if r["sep"] <= SAME_SPOT_ARCSEC]
+    return [
+        {"candidate_id": r["candidate_id"], "name": r["name"],
+         "tic_id": str(r["tic_id"]) if r["tic_id"] is not None else None,
+         "disposition": r["disposition"], "period_days": _f(r["period_days"]),
+         "sep_arcsec": round(r["sep"], 2)}
+        for r in sorted(near, key=lambda r: (r["sep"], r["name"]))
+    ]
 
 
 def _discovery(row: dict) -> dict[str, Any] | None:
@@ -721,6 +822,7 @@ def _group_assertions(rows: list[dict], canon_row: dict) -> list[dict[str, Any]]
                     "source": it["source"],
                     "value": it["value"],
                     "qualifier": it["qualifier"],
+                    "set_aside": it.get("set_aside"),
                     "canonical_disposition": it["canonical_disposition"],
                     "source_ref": _clean_ref(it["source_ref"]),
                     "observed_at": it["observed_at"].isoformat() if it["observed_at"] else None,
@@ -741,10 +843,11 @@ def _group_assertions(rows: list[dict], canon_row: dict) -> list[dict[str, Any]]
 
 
 def _attribute_conflict(attr: str, meta: dict, items: list[dict]) -> bool:
-    """True when the sources genuinely disagree on this attribute."""
+    """True when the sources genuinely disagree on this attribute, by the claims that count."""
+    items = [it for it in items if it.get("set_aside") is None]
     if meta["kind"] == "disposition":
-        canon = {it["canonical_disposition"] for it in items if it["canonical_disposition"]}
-        return len(canon) >= 2
+        return len(groups(it["canonical_disposition"] for it in items
+                          if it["canonical_disposition"])) >= 2
     threshold = meta.get("threshold")
     if threshold is None:
         return False
@@ -820,21 +923,29 @@ def _list_disposition(db: psycopg.Connection, limit: int, offset: int) -> tuple[
 
 
 def _dispo_by_source(db: psycopg.Connection, candidate_ids: list[int]) -> dict[int, list[dict]]:
-    """Per-source canonical dispositions for the page's rows, keyed by the row's candidate_id
-    (twin candidates pool; see ``_TWINS_CTE``)."""
+    """The per-source canonical dispositions that count, for the page's rows, keyed by the row's
+    candidate_id (twin candidates pool; see ``_TWINS_CTE``)."""
     if not candidate_ids:
         return {}
     with db.cursor() as cur:
         cur.execute(
             f"""
-            WITH {_identity_cte('candidate_id')}, {_TWINS_CTE['candidate_id']}
-            SELECT DISTINCT t.eid AS candidate_id, sa.source, dm.canonical_disposition AS canon
-            FROM twins t
-            JOIN source_assertion sa
-              ON sa.candidate_id = t.candidate_id AND sa.attribute = 'disposition'
-            JOIN disposition_mapping dm
-              ON dm.source = sa.source AND dm.source_value = sa.value
-            ORDER BY 1, 2
+            WITH {_identity_cte('candidate_id')}, {_TWINS_CTE['candidate_id']},
+            claimed AS (
+                SELECT DISTINCT t.eid AS candidate_id, sa.source,
+                       dm.canonical_disposition AS canon
+                FROM twins t
+                JOIN source_assertion sa
+                  ON sa.candidate_id = t.candidate_id AND sa.attribute = 'disposition'
+                JOIN disposition_mapping dm
+                  ON dm.source = sa.source AND dm.source_value = sa.value
+            )
+            SELECT candidate_id, source, canon FROM (
+                SELECT *, {label_set_aside('source', 'canon', 'candidate_id')} AS set_aside
+                FROM claimed
+            ) c
+            WHERE set_aside IS NULL
+            ORDER BY candidate_id, source, canon
             """,
             {"ids": candidate_ids},
         )
@@ -899,8 +1010,9 @@ def _list_numeric(
 def _numeric_by_source(
     db: psycopg.Connection, attr: str, page: list[dict], level_name: str
 ) -> dict[int, list[dict]]:
-    """Per-source min/max/claim-count for the page's targets, keyed by candidate_id (the row key
-    the web table renders). Twin rows pool (see ``_TWINS_CTE``), so ``n`` counts distinct claims
+    """Per-source min/max/count of the claims that count, for the page's targets, keyed by
+    candidate_id (the row key the web table renders). A source whose every claim is set aside is
+    left out. Twin rows pool (see ``_TWINS_CTE``), so ``n`` counts distinct claims
     (value + citation) rather than rows — the same Archive row attached to two twins is one
     claim."""
     if not page:
@@ -920,6 +1032,7 @@ def _numeric_by_source(
                 JOIN source_assertion sa
                   ON sa.candidate_id = t.candidate_id AND sa.attribute = %(attr)s
                 WHERE sa.value ~ %(numre)s AND sa.qualifier IS NULL
+                  AND ({number_set_aside()}) IS NULL
                 GROUP BY t.eid, sa.source ORDER BY t.eid, sa.source
                 """,
                 {"attr": attr, "ids": ids, "numre": NUM_RE},
@@ -947,6 +1060,7 @@ def _numeric_by_source(
             FROM twins t
             JOIN source_assertion sa ON sa.star_id = t.star_id AND sa.attribute = %(attr)s
             WHERE sa.value ~ %(numre)s AND sa.qualifier IS NULL
+              AND ({number_set_aside()}) IS NULL
             GROUP BY t.eid, sa.source ORDER BY t.eid, sa.source
             """,
             {"attr": attr, "ids": star_ids, "numre": NUM_RE},
@@ -1102,21 +1216,24 @@ def head_facts_for(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[st
                    rep.semi_major_axis_au, rep.discovery_method, rep.disc_year,
                    rep.disc_facility, rep.qualifiers || s.qualifiers AS qualifiers,
                    s.canonical_name AS host, s.tic_id, s.teff_k, s.distance_pc,
+                   {_own_host_sql('m.sids', 'rep.canonical_name')} AS own_host,
                    (SELECT coalesce(json_agg(json_build_object(
                                'attribute', attribute, 'source', source, 'value', value,
-                               'qualifier', qualifier,
+                               'qualifier', qualifier, 'set_aside', set_aside,
                                'canonical_disposition', canonical_disposition)
                            ORDER BY attribute, source, value), '[]'::json)
                     FROM (
                         SELECT sa.attribute, sa.source, sa.value, sa.qualifier,
-                               dm.canonical_disposition
+                               dm.canonical_disposition,
+                               {set_aside('dm.canonical_disposition')} AS set_aside
                         FROM source_assertion sa
                         LEFT JOIN disposition_mapping dm
                           ON sa.attribute = 'disposition'
                          AND dm.source = sa.source AND dm.source_value = sa.value
                         WHERE sa.candidate_id = ANY(m.cids)
                         UNION
-                        SELECT sa.attribute, sa.source, sa.value, sa.qualifier, NULL
+                        SELECT sa.attribute, sa.source, sa.value, sa.qualifier, NULL,
+                               {number_set_aside()}
                         FROM source_assertion sa
                         WHERE sa.star_id = ANY(m.sids)
                     ) claims) AS claims,
@@ -1172,6 +1289,7 @@ def head_facts_for(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[st
 
 
 def _head_facts(row: dict[str, Any]) -> dict[str, Any]:
+    row = _with_own_host(row, "qualifiers")
     claims = row["claims"]
     by_attr: dict[str, list[dict]] = {}
     for c in claims:
@@ -1202,6 +1320,7 @@ def _head_facts(row: dict[str, Any]) -> dict[str, Any]:
         "ps_publications": row["ps_publications"],
         "identifiers": row["identifiers"],
         "conflict_attributes": conflicts,
+        "not_in_planet_tables": _only_in_the_koi_table(claims),
     }
 
 
@@ -1252,7 +1371,7 @@ def sitemap_targets(db: psycopg.Connection) -> list[dict[str, Any]]:
     ``{"eid", "preferred_id", "name", "reason"}``, ordered by eid. A planet with no stable
     address (``preferred_target_id`` is None) is left out: its only address is renumbered.
 
-    Kept: named confirmed planets (CONFIRMED or KNOWN_PLANET), and every planet or host with at
+    Kept: named planets (CONFIRMED, KNOWN_PLANET or CONTROVERSIAL), and every planet or host with at
     least one recorded conflict (any attribute with a threshold in ``ATTRIBUTES``, counted on the
     same guarded identity as the corpus; a host's conflict lists its representative planet).
     Thin pages (an unconflicted candidate, a false positive nobody disputes) are left out. Full
@@ -1278,7 +1397,7 @@ def sitemap_targets(db: psycopg.Connection) -> list[dict[str, Any]]:
                 SELECT c.candidate_id AS eid, c.canonical_name AS name, c.disposition
                 FROM reps JOIN candidate c ON c.candidate_id = reps.eid
                 WHERE c.candidate_id = ANY(%(conflicted)s)
-                   OR c.disposition IN ('CONFIRMED', 'KNOWN_PLANET')
+                   OR c.disposition IN {PLANET_VERDICTS}
             ),
             designations AS (
                 SELECT ci.eid, ei.id_type, ei.id_value
@@ -1451,11 +1570,11 @@ def attribution() -> dict[str, Any]:
         ],
         "notes": (
             "Disposition vocabularies are mapped to a canonical taxonomy (CONFIRMED, KNOWN_PLANET, "
-            "CANDIDATE, AMBIGUOUS, FALSE_POSITIVE) per db/migrations disposition_mapping. Conflict "
-            "counts are recomputed live from the identity graph, so they change as the catalogs "
-            "refresh and no longer match the figures in the frozen v0 conflict report of July 15, "
-            "2026. The live counts also count each planet or host once where the graph holds "
-            "duplicate rows, which that report did not do."
+            "CONTROVERSIAL, CANDIDATE, AMBIGUOUS, FALSE_POSITIVE) per db/migrations "
+            "disposition_mapping. Conflict counts are recomputed live from the identity graph, so "
+            "they change as the catalogs refresh and no longer match the figures in the frozen v0 "
+            "conflict report of July 15, 2026. That report also counted duplicate rows, the label "
+            "NASA gives each published set of values, and placeholder values."
         ),
     }
 

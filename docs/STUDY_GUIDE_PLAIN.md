@@ -286,20 +286,25 @@ together and no note of which value came from where. It's like five people keepi
 address books for the same friend, each with a slightly different phone number, and no way to tell
 which one is current.
 
-Two concrete examples from ExoDossier's very first day of pulling the data — these are the hooks
-you can actually quote:
+Two concrete examples from ExoDossier's own data — these are the hooks you can actually quote:
 
-**Example one: 3,274 candidates where the catalogs can't agree on the basic question.** On day one,
-just by lining the databases up side by side, the project found over three thousand candidates
-where different sources disagree about whether the thing is even a real planet. Three *thousand*
-open disputes, sitting there unreconciled — a backlog of genuine confusion nobody had tallied.
+**Example one: the candidates where the catalogs can't agree on the basic question.** Line the
+databases up side by side and there are hundreds of candidates where different sources disagree about
+whether the thing is even a real planet, and a handful where one says *false positive* and another
+says *confirmed*. Nobody had tallied them. The site shows today's number, so quote that one.
+
+(The first count, on day one, was 3,274. Most of those were not disputes. NASA's table labels every
+published set of numbers it holds, and for many confirmed planets some of those sets carry the label
+"candidate." The label describes that set of numbers, not the planet, so the site shows it and no
+longer counts it. If somebody quotes the big number at you, that is the answer.)
 
 **Example two: TRAPPIST-1 with the wrong star temperature.** TRAPPIST-1 is one of the most famous
 systems in all of exoplanet science — a small, cool red star with *seven* rocky planets around it,
 several possibly in the life-friendly zone. It's a poster child, studied endlessly. And yet one
 catalog was carrying a *wrong, default placeholder* temperature for the star — a stand-in value
 somebody never replaced with the real measurement. If it can happen to TRAPPIST-1, the most
-scrutinized system on the board, it's happening all over the place.
+scrutinized system on the board, it's happening all over the place. (The site shows that value with
+its source and does not count it as a disagreement, because nobody ever measured it.)
 
 **Why does a wrong star temperature actually matter?** Because of a chain reaction. The star's
 temperature decides where its **habitable zone** is — the "just right" band of orbits where a

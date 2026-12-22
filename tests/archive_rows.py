@@ -1,12 +1,15 @@
-"""Rows of the NASA Exoplanet Archive's planet tables for tests, landed the way the loader does it:
-as a CSV with exactly the columns the loader's own query asks for."""
+"""Rows of the catalogs for tests, landed the way the loader does it: as a CSV with exactly the
+columns the loader's own query asks for (the Archive's tables) or reads (the two ExoFOP lists)."""
 
 import csv
 import io
 
 from ingest import loaders
 
-COLMAPS = {"ps": loaders._PS_COLS, "pscomppars": loaders._PSCOMPPARS_COLS}
+COLMAPS = {"ps": loaders._PS_COLS, "pscomppars": loaders._PSCOMPPARS_COLS,
+           "toi": loaders._NEA_TOI_COLS, "cumulative": loaders._KOI_COLS,
+           "exofop_toi": loaders._EXOFOP_TOI_COLS, "exofop_ctoi": loaders._EXOFOP_CTOI_COLS}
+_RAW_TABLES = {"toi": "raw_nea_toi", "cumulative": "raw_koi_cumulative"}  # else raw_<table>
 
 # what the composite writes in a *_reflink column for a value nobody published
 CALCULATED = ("<a refstr=CALCULATED_VALUE href=/docs/pscp_calc.html target=_blank>"
@@ -20,7 +23,10 @@ def paper(ref: str) -> str:
 
 
 def columns(table: str) -> list[str]:
-    """The column list of the loader's query for ``table``."""
+    """The column list of the loader's query for ``table``; of an ExoFOP list, the headers it
+    reads."""
+    if table not in loaders.NEA_QUERIES:
+        return [header for _typed, header, _kind in COLMAPS[table]]
     selected = loaders.NEA_QUERIES[table].removeprefix("select ").removeprefix("distinct ")
     return [c.strip() for c in selected.split(" from ")[0].split(",")]
 
@@ -36,5 +42,5 @@ def land(conn, table: str, *rows: dict) -> int:
         "VALUES ('nea', %s, now(), now(), 'ok') RETURNING ingest_run_id", (f"tap_{table}",)
     ).fetchone()[0]
     parsed = loaders.parse_rows(text.getvalue(), COLMAPS[table])
-    loaders._land(conn, f"raw_{table}", parsed, COLMAPS[table], run)
+    loaders._land(conn, _RAW_TABLES.get(table, f"raw_{table}"), parsed, COLMAPS[table], run)
     return run

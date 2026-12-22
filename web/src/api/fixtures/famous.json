@@ -16,9 +16,7 @@
         "ExoFOP"
       ],
       "conflicts": [
-        "disposition",
-        "depth_ppm",
-        "teff_k"
+        "depth_ppm"
       ],
       "radius_range": [
         1.086,
@@ -40,9 +38,7 @@
         "NASA",
         "ExoFOP"
       ],
-      "conflicts": [
-        "teff_k"
-      ],
+      "conflicts": [],
       "radius_range": [
         1.049,
         1.097
@@ -64,7 +60,6 @@
         "ExoFOP"
       ],
       "conflicts": [
-        "disposition",
         "period_days",
         "planet_radius_re"
       ],

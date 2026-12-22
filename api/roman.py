@@ -30,6 +30,7 @@ from api.queries import (
     _resolve_candidate_id,
     orbital_origin,
 )
+from identity.disagree import PLANET_VERDICTS
 
 log = logging.getLogger("api.roman")
 
@@ -82,7 +83,7 @@ FIELDS: tuple[dict[str, Any], ...] = (
 
 # the list's filters -> what at least one of the star's candidates must be
 KINDS: dict[str, str] = {
-    "planets": "c.disposition IN ('CONFIRMED', 'KNOWN_PLANET')",
+    "planets": f"c.disposition IN {PLANET_VERDICTS}",
     "microlensing": "c.discovery_method = 'Microlensing'",
     "candidates": "c.disposition IN ('CANDIDATE', 'AMBIGUOUS')",
     "all": "true",
@@ -122,7 +123,7 @@ def summary(db: psycopg.Connection) -> dict[str, Any]:
                 GROUP BY h.host_id
             ), planets AS (
                 SELECT ci.eid, h.host_id,
-                       bool_or(c.disposition IN ('CONFIRMED', 'KNOWN_PLANET')) AS confirmed,
+                       bool_or(c.disposition IN {PLANET_VERDICTS}) AS confirmed,
                        bool_or(c.discovery_method = 'Microlensing') AS microlensing
                 FROM candidate_identity ci
                 JOIN candidate c USING (candidate_id)
@@ -317,8 +318,9 @@ def targets(db: psycopg.Connection, kind: str, limit: int, offset: int) -> dict[
                    (SELECT json_agg(json_build_object(
                                'candidate_id', c.candidate_id, 'name', c.canonical_name,
                                'disposition', c.disposition, 'method', c.discovery_method)
-                           ORDER BY array_position(ARRAY['CONFIRMED', 'KNOWN_PLANET', 'CANDIDATE',
-                                    'AMBIGUOUS', 'FALSE_POSITIVE'], c.disposition),
+                           ORDER BY array_position(ARRAY['CONFIRMED', 'KNOWN_PLANET',
+                                    'CONTROVERSIAL', 'CANDIDATE', 'AMBIGUOUS', 'FALSE_POSITIVE'],
+                                    c.disposition),
                                     c.canonical_name, c.candidate_id)
                     FROM candidate c WHERE c.star_id = r.star_id) AS candidates
             FROM imaged r JOIN star s USING (star_id)

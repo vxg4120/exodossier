@@ -116,8 +116,8 @@ FAMOUS_HOSTS = [
 # ---------------------------------------------------------------------------------------------
 # Exoplanet-target queries (read-only, `exo` -- ExoDossier's OWN graph, so this is just get_db).
 # The targets come from the identity tables star + candidate, and a host's conflict flag comes
-# from the disposition conflict corpus: one of its candidates has sources that map to two or more
-# distinct canonical dispositions, which is the same set /conflicts lists and /api/stats counts.
+# from the disposition conflict corpus: the catalogs judge one of its candidates differently
+# (identity/disagree.py), which is the same set /conflicts lists and /api/stats counts.
 # A resolved AMBIGUOUS disposition is not that. It is the winning claim under the precedence
 # policy, and on 2026-11-13 every one of them came from a TFOPWG "APC" label that the sources
 # agreed on. Aggregation collapses each host to one sky point.
@@ -153,7 +153,8 @@ GROUP BY s.star_id, s.canonical_name, s.tic_id, s.ra_deg, s.dec_deg
 
 # Representative disposition per host: the best-known planet wins the label.
 _DISP_RANK = {
-    "CONFIRMED": 0, "KNOWN_PLANET": 1, "CANDIDATE": 2, "AMBIGUOUS": 3, "FALSE_POSITIVE": 4,
+    "CONFIRMED": 0, "KNOWN_PLANET": 1, "CONTROVERSIAL": 2, "CANDIDATE": 3, "AMBIGUOUS": 4,
+    "FALSE_POSITIVE": 5,
 }
 
 
@@ -191,8 +192,8 @@ def targets(
     """Curated exoplanet host stars with sky coordinates for the line-of-sight forecaster.
 
     Reads ExoDossier's OWN ``exo`` graph (star/candidate). Returns the famous benchmark systems plus
-    a slice of conflict-flagged hosts, which are hosts with a candidate whose sources map to two or
-    more distinct canonical dispositions. The slice lists the dramatic kind first (a FALSE
+    a slice of conflict-flagged hosts, which are hosts with a candidate that the catalogs judge
+    differently. The slice lists the dramatic kind first (a FALSE
     POSITIVE against a CONFIRMED or KNOWN PLANET), then the rest by host name. One row per host (a
     single sky point); ``has_conflict`` flags every host, famous or not, whose catalogs disagree on
     a candidate's disposition.
@@ -233,9 +234,9 @@ def targets(
         "targets": targets,
         "n_famous": len(famous),
         "n_conflict": len(conflict),
-        "note": "has_conflict marks a host with a candidate whose sources map to two or more "
-        "distinct canonical dispositions, which are the disposition conflicts that /conflicts "
-        "lists. Coordinates are ICRS from the exo star table.",
+        "note": "has_conflict marks a host with a candidate that the catalogs judge differently "
+        "(one says planet, another says candidate), which are the disposition conflicts that "
+        "/conflicts lists. Coordinates are ICRS from the exo star table.",
     }
 
 
