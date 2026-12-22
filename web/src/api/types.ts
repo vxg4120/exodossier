@@ -159,6 +159,9 @@ export interface RomanCoverage {
 /* The fields marked optional arrived later than the page: served against an older API (or an older
    fixture) it leaves their rows out. */
 export interface TargetDetail {
+  /** What the papers of the last weeks changed about it; null when that is nothing, and left out by
+      an API from before them. */
+  new_papers?: LatestPapers | null;
   candidate: {
     candidate_id: number;
     preferred_id?: string | null;
@@ -421,6 +424,8 @@ export interface PaperNumber {
   value: number;
   err_plus: number | null;
   err_minus: number | null;
+  /** How many different ones the paper gives, and from where to where they go; null for one. */
+  solutions: { n: number; low: number; high: number } | null;
 }
 
 export interface CitedPaper {
@@ -437,16 +442,24 @@ export interface PaperRow extends CitedPaper {
   preferred_id: string | null;
   /** The day on which NASA's archive released the paper's numbers. */
   released: string;
+  /** The archive has given them a new day since: they were there by `released`. */
+  corrected: boolean;
 }
 
-/** A number that no paper gave before. */
-export interface FirstNumber extends PaperRow, PaperNumber {
+/** One number out of a paper. */
+export interface NumberRow extends PaperRow, PaperNumber {
   attribute: PaperAttribute;
   qualifier: "msini" | null;
 }
 
+/** A number that no paper gave before. */
+export interface FirstNumber extends NumberRow {
+  /** For the first mass of a planet of which only the least it can be was known: that number. */
+  minimum: (PaperNumber & CitedPaper) | null;
+}
+
 /** A number that is 1 % or more away from the one before. */
-export interface ChangedNumber extends FirstNumber {
+export interface ChangedNumber extends NumberRow {
   before: PaperNumber & CitedPaper;
   change_pct: number;
   /** How far apart the two are by their margins; null when one of them has none. */
@@ -455,7 +468,9 @@ export interface ChangedNumber extends FirstNumber {
 
 /** A planet that no paper confirmed before. */
 export interface AddedPlanet extends PaperRow {
-  numbers: Partial<Record<PaperAttribute, PaperNumber & Pick<FirstNumber, "qualifier">>>;
+  numbers: Partial<Record<PaperAttribute, PaperNumber & Pick<NumberRow, "qualifier">>>;
+  /** The other papers of the same day that confirm it. */
+  also: CitedPaper[];
 }
 
 export interface LatestPapers {

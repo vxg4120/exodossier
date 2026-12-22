@@ -96,7 +96,8 @@ copy disagrees.
   published margins do not explain.
 - **New papers (`/papers`)** — what the papers that NASA's archive took in over the last three
   months say of the planets: the numbers they changed, beside the paper before, the first ones they
-  gave, and the planets they added (the rule is at the head of `api/papers.py`).
+  gave, and the planets they added. A planet's own page has its part of the list. The rule is at the
+  head of `api/papers.py`.
 - **Famous planets (`/planets`)** — the planets people search for by name and what each archive
   says about them, and every planet that has a name of its own.
 - **Light curves (`/lightcurves`)** — the pipeline's transit-recovery results, graded against the

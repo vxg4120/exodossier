@@ -9,7 +9,6 @@ import { DASH, fmtDate, fmtInt, fmtNum } from "../lib/format";
 import { CONFLICT_TABS, dramaticCounterpart } from "../lib/conflicts";
 import { runStatusMeta } from "../lib/dispositions";
 import { SURE } from "../lib/margins";
-import { changesHeadline } from "../lib/newpapers";
 import { planetPath } from "../lib/planetLink";
 import {
   awaitingVerdict,
@@ -37,7 +36,7 @@ import { StatTile } from "../components/StatTile";
 import { Async, Loading } from "../components/States";
 import { DataTable, type Column } from "../components/DataTable";
 import { TfopwgBadge } from "../components/DispositionBadge";
-import { ChangedNumbers } from "../components/PaperNumbers";
+import { ChangedNumbers, ChangesHeadline } from "../components/PaperNumbers";
 import { Qualified } from "../components/Qualified";
 import { BarRows, MixBar, MonthBars, SnapshotSteps, type BarRow } from "../components/StoryCharts";
 
@@ -403,16 +402,17 @@ function PapersPanel({ p }: { p: PapersInShort }) {
     <Story
       title="New papers, new numbers"
       meta={`${fmtDayShort(p.since)} to ${fmtDayShort(p.as_of)}`}
-      headline={changesHeadline(p)}
+      headline={<ChangesHeadline of={p} />}
       how={
         <>
-          The day is the one on which NASA&rsquo;s archive released the paper&rsquo;s numbers.
-          &ldquo;Before&rdquo; is what the latest of the earlier papers said. σ counts how many
-          margins the two are apart: under {SURE}σ, their margins can explain the step.
+          &ldquo;Before&rdquo; is the number of the most recent earlier paper that gives one. The
+          margin after ± is how far off a number probably is, and σ counts how many margins the two
+          are apart: under {SURE}σ, their margins can explain the step. The day is the one on which
+          NASA&rsquo;s archive released the paper&rsquo;s numbers.
         </>
       }
     >
-      <h3 className="story__subhead">The largest steps</h3>
+      <h3 className="story__subhead">The largest changes in percent</h3>
       <ChangedNumbers rows={p.largest} asOf={p.as_of} />
       <Link to="/papers" className="btn story-more">
         {p.changed === 1 ? "The change" : `All ${fmtInt(p.changed)} changes`}

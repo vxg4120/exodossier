@@ -489,14 +489,27 @@ made in groups and reviewed again. The findings are named by their numbers in th
 - [x] What new papers changed, on a page of its own (`/papers`, `GET /api/papers`, MCP `new_papers`)
   and in short on the landing page. The site showed the newest value of a planet, and not that it was
   news: the mass of K2-105 b went from 15.4 to 5.0 Earth masses in November and no page said so. In the
-  three months to 2026-12-17 new papers moved 71 numbers of 49 known planets by 1% or more, five of them
-  further than the margins explain (the period of pi Men d by 12 sigma), and brought 9 first masses and
+  three months to 2026-12-17 new papers moved 70 numbers of 48 planets by 1% or more, five of them
+  further than the margins explain (the period of pi Men d by 12 sigma), and brought 11 first masses and
   124 planets. The rule, at the head of `api/papers.py`: a paper is news on the first day on which the
   archive had it for that planet, and its numbers are set beside those of the latest-published earlier
   paper of the same kind. A paper older than that one is no news, and a minimum mass is only set beside
   a minimum mass.
+- [x] A planet's own page has its part of the list, above what every source says (`new_papers` in
+  `GET /api/target`, out of the memory of `/api/papers`, so no page waits for it).
 - [x] On a phone such a table stands in blocks, each cell under its name (`DataTable`, `phoneBlocks`): in
   a line that scrolls sideways the new number was past the edge, and of the new planets only a column of
   dashes was in sight.
 - The days of release come with the first pull that asks for them (`releasedate`, asked since
   2026-12-22). Until then the page says so and the landing page leaves the panel out.
+- [x] Two reviews again. The numbers one rebuilt the three lists with a program of its own and found no
+  difference, and then where the rule itself misleads: NASA dates an entry anew when it corrects it, so
+  HD 114082 b of 2022 would have been a new planet (the kept copies of `raw_ps` now know better, and
+  such a row says "by Nov 1"); the first real mass of a planet whose minimum mass was known was in no
+  list (HD 65216 b and c); a paper on a microlensing planet gives several solutions and the page named
+  one (it now says "one of 4 solutions, 66.74 to 988.4"); a second paper of the same day vanished; and
+  "new papers" were sometimes five years old (the row now has the month). The visitor could not find
+  the five steps that the headline counts (a box and the sentence itself now lead to them), stood at the
+  foot of the next page after "Next" on a phone (`Pager` now shows the first row, here and on the
+  conflict lists, and Back still returns to the old place), and found the new planets' table cut at
+  1,024 px (margins and names of papers now wrap).

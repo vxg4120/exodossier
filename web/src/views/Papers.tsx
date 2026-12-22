@@ -1,21 +1,30 @@
 import { useLayoutEffect, useRef } from "react";
+import { Link } from "react-router-dom";
 import { getPapers } from "../api/client";
 import type { AddedPlanet, LatestPapers, PaperAttribute } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
+import { fmtInt } from "../lib/format";
 import { SURE } from "../lib/margins";
-import { changesHeadline, largestFirst } from "../lib/newpapers";
-import { qualifierTag, qualifierTitle } from "../lib/qualifiers";
+import { largestFirst } from "../lib/newpapers";
 import { revealActive } from "../lib/revealFocus";
 import { fmtDay, plural } from "../lib/stories";
 import { DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
 import { Panel } from "../components/Panel";
-import { ChangedNumbers, Cited, FirstNumbers, NumberCell, PlanetCell, releasedColumn } from "../components/PaperNumbers";
+import {
+  ChangedNumbers,
+  ChangesHeadline,
+  CitedDebut,
+  FirstNumbers,
+  NumberCell,
+  PlanetCell,
+  releasedColumn,
+} from "../components/PaperNumbers";
 import { Async, EmptyState } from "../components/States";
 
 const LIST = {
   limit: 40,
-  filters: { tab: ["changed", "first", "new"], sort: ["newest", "largest"] },
+  filters: { tab: ["changed", "first", "new"], sigma: ["", String(SURE)], sort: ["newest", "largest"] },
 } as const;
 
 type Tab = (typeof LIST.filters.tab)[number];
@@ -24,7 +33,7 @@ const TABS: Record<Tab, { label: string; row: [one: string, many: string]; none:
   changed: {
     label: "Changed numbers",
     row: ["change", "changes"],
-    none: "No new paper moved a number of a known planet by 1% or more.",
+    none: "No paper that is new in the archive moved a number by 1% or more.",
   },
   first: {
     label: "First numbers",
@@ -37,6 +46,8 @@ const TABS: Record<Tab, { label: string; row: [one: string, many: string]; none:
     none: "No new paper confirmed a planet that was not known before.",
   },
 };
+
+const margins = ({ changed }: LatestPapers) => changed.filter((r) => (r.sigma ?? 0) >= SURE);
 
 /** What the papers that NASA's archive took in lately say of the planets (api/papers.py). */
 export function Papers() {
@@ -53,10 +64,8 @@ export function Papers() {
         <div>
           <h1 className="vhead__title">What new papers changed</h1>
           <p className="vhead__desc">
-            About once a week NASA&rsquo;s Exoplanet Archive adds the numbers of new papers to its
-            table. This page sets those of the last three months beside what earlier papers said:
-            which known planets got another mass, size or orbital period, which got their first one,
-            and which planets are new.
+            About once a week NASA&rsquo;s Exoplanet Archive adds the numbers of more papers. This page
+            sets what came in over the last three months beside what was there before.
           </p>
         </div>
       </header>
@@ -72,20 +81,19 @@ export function Papers() {
               onClick={() => list.openTab({ tab: key })}
             >
               {TABS[key].label}
-              {papers.data ? <span className="tab__count num">{papers.data[key].length}</span> : null}
+              <Count papers={papers.data} tab={key} />
             </button>
           ))}
         </div>
         <Async state={papers} loadingLabel="Reading the new papers" loadingRows={10}>
           {(data) =>
             data.as_of === null ? (
-              <EmptyState
-                title="No papers yet"
-                message="The days on which NASA released them come with the next nightly update."
-              />
+              <EmptyState title="No papers yet" message="They come with the next nightly update." />
             ) : (
               <>
-                <p className="conflict-headline">{headline(tab, data)}</p>
+                <p className="conflict-headline">
+                  <Headline tab={tab} data={data} />
+                </p>
                 <Rows data={data} list={list} />
               </>
             )
@@ -93,70 +101,132 @@ export function Papers() {
         </Async>
       </Panel>
 
-      <Panel title="How to read this">
-        <div className="prose">
-          <p>
-            The day is the one on which the archive released the numbers, which can be long after the
-            paper came out. &ldquo;Before&rdquo; is what the latest of the earlier papers says that
-            gives the number at all. For its own list NASA&rsquo;s archive picks one paper per planet,
-            and that can be another one, so a planet&rsquo;s page may still show an older number first.
-          </p>
-          <p>
-            A new number is not a better one. σ counts how many margins the two are apart: from {SURE}σ
-            on, the margins do not explain the step. Limits are left out, and a minimum mass, which is
-            what the wobble of a star gives, is only set beside another minimum mass.
-          </p>
-        </div>
-      </Panel>
+      {/* below the list: before it is there, the reader would lose it again as the rows arrive */}
+      {papers.data ? <HowToRead /> : null}
     </div>
   );
 }
 
-function headline(tab: Tab, { changed, first, new: added }: LatestPapers): string {
+/** How long a list is. As long as nobody knows, the tab keeps the room for it; a zero would say
+    that nothing changed. */
+function Count({ papers, tab }: { papers: LatestPapers | null; tab: Tab }) {
+  if (papers?.as_of === null) return null;
+  return (
+    <span className="tab__count num" style={papers ? undefined : { visibility: "hidden" }}>
+      {papers ? fmtInt(papers[tab].length) : "00"}
+    </span>
+  );
+}
+
+function Headline({ tab, data }: { tab: Tab; data: LatestPapers }) {
+  const { changed, first, new: added } = data;
   if (tab === "changed")
-    return changesHeadline({
-      changed: changed.length,
-      changed_planets: new Set(changed.map((r) => r.candidate_id)).size,
-      unexplained: changed.filter((r) => (r.sigma ?? 0) >= SURE).length,
-    });
+    return (
+      <>
+        <ChangesHeadline
+          of={{
+            changed: changed.length,
+            changed_planets: new Set(changed.map((r) => r.candidate_id)).size,
+            unexplained: margins(data).length,
+          }}
+        />{" "}
+        The margin after ± is how far off a number probably is; σ counts how many margins the two are
+        apart.
+      </>
+    );
   if (tab === "first")
-    return `${plural(first.length, "number of a known planet", "numbers of known planets")} that no paper in the archive gave before, other than as a limit.`;
-  return `${plural(added.length, "planet", "planets")} that no paper in the archive confirmed before, each with the numbers of the paper that did.`;
+    return (
+      <>
+        {plural(first.length, "number", "numbers")} that no paper in the archive gave before, other
+        than as a limit, or as the least that a mass can be.
+      </>
+    );
+  return (
+    <>
+      {plural(added.length, "planet", "planets")} that no paper in the archive confirmed before, each
+      with the numbers of the paper that did.
+    </>
+  );
+}
+
+function HowToRead() {
+  return (
+    <Panel title="How to read this">
+      <div className="prose">
+        <p>
+          <strong>Before</strong> is the number of the most recent earlier paper that gives one. A
+          mass is set beside a mass, and a minimum mass, which is what the wobble of a star gives,
+          beside a minimum mass. Limits are left out. M⊕ and R⊕ are the mass and the radius of Earth,
+          and d is days.
+        </p>
+        <p>
+          <strong>Apart</strong> counts how many margins lie between the two: from {SURE}σ on, the
+          margins do not explain the step. A new number is not a better one.
+        </p>
+        <p>
+          <strong>Released</strong> is the day on which the archive added the numbers, which can be
+          long after the paper came out. An entry that it has corrected since carries a new day; then
+          &ldquo;by&rdquo; gives the first day on which this site saw it there.
+        </p>
+        <p>
+          A planet&rsquo;s own page sets all sources side by side, not two papers, and may show
+          another number first: for its own list NASA&rsquo;s archive starts from one paper for each
+          planet and fills the gaps from others. <Link to="/about">About this site</Link> says more.
+        </p>
+      </div>
+    </Panel>
+  );
 }
 
 function Rows({ data, list }: { data: LatestPapers; list: ReturnType<typeof useListParams<typeof LIST>> }) {
-  const { tab, sort } = list.filters;
-  const total = data[tab].length;
-  const page = <Row,>(rows: Row[]) => rows.slice(list.offset, list.offset + LIST.limit);
+  const { tab, sort, sigma } = list.filters;
   const { as_of: asOf } = data;
+  const changed = sigma ? margins(data) : data.changed;
+  const total = tab === "changed" ? changed.length : data[tab].length;
+  const page = <Row,>(rows: Row[]) => rows.slice(list.offset, list.offset + LIST.limit);
   const shown = Math.max(0, Math.min(LIST.limit, total - list.offset));
+  const filtered = tab === "changed" && sigma !== "";
   return (
     <>
       <div className="listline">
         <p>
           <span className="listline__count" role="status">
-            {plural(total, ...TABS[tab].row)}
+            {filtered ? `${fmtInt(total)} of ` : null}
+            {plural(data[tab].length, ...TABS[tab].row)}
           </span>{" "}
           in papers released from {fmtDay(data.since, data.since?.slice(0, 4) !== asOf?.slice(0, 4))} to{" "}
           {fmtDay(asOf, true)}
         </p>
-        {tab === "changed" && total > 1 ? (
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={sort === "largest"}
-              onChange={(e) => list.openTab({ sort: e.target.checked ? "largest" : "newest" })}
-            />
-            Largest step first
-          </label>
+        {tab === "changed" && data.changed.length > 1 ? (
+          <>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={filtered}
+                onChange={(e) => list.openTab({ sigma: e.target.checked ? `${SURE}` : "" })}
+              />
+              Only steps the margins do not explain ({SURE}σ or more)
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={sort === "largest"}
+                onChange={(e) => list.openTab({ sort: e.target.checked ? "largest" : "newest" })}
+              />
+              Largest change in percent first
+            </label>
+          </>
         ) : null}
       </div>
       {total === 0 ? (
-        <EmptyState title="Nothing in this list" message={TABS[tab].none} />
+        <EmptyState
+          title="Nothing in this list"
+          message={filtered && data.changed.length > 0 ? "The margins explain every one of the changes." : TABS[tab].none}
+        />
       ) : pastTheEnd(shown, total) ? (
         <EmptyState title="Nothing on this page" message="The list is shorter than that. Go back a page." />
       ) : tab === "changed" ? (
-        <ChangedNumbers rows={page(sort === "largest" ? largestFirst(data.changed) : data.changed)} asOf={asOf} />
+        <ChangedNumbers rows={page(sort === "largest" ? largestFirst(changed) : changed)} asOf={asOf} />
       ) : tab === "first" ? (
         <FirstNumbers rows={page(data.first)} asOf={asOf} />
       ) : (
@@ -168,7 +238,7 @@ function Rows({ data, list }: { data: LatestPapers; list: ReturnType<typeof useL
           phoneBlocks
         />
       )}
-      {total > LIST.limit ? (
+      {total > LIST.limit || (total > 0 && list.offset > 0) ? (
         <Pager offset={list.offset} limit={LIST.limit} total={total} shown={shown} onOffset={list.setOffset} />
       ) : null}
     </>
@@ -178,19 +248,15 @@ function Rows({ data, list }: { data: LatestPapers; list: ReturnType<typeof useL
 function numberColumn(attribute: PaperAttribute, name: string, unit: string): Column<AddedPlanet> {
   return {
     key: attribute,
-    header: `${name} (${unit})`,
+    header: (
+      <>
+        {name} (<span className="as-is">{unit}</span>)
+      </>
+    ),
     label: `${name.toLowerCase()} (${unit})`,
     num: true,
-    render: ({ numbers: { [attribute]: number } }) => {
-      if (!number) return <span className="dash">—</span>;
-      const tag = qualifierTag(number.qualifier);
-      return (
-        <span title={qualifierTitle(attribute, number.qualifier)}>
-          <NumberCell of={number} />
-          {tag ? <span className="qual"> {tag}</span> : null}
-        </span>
-      );
-    },
+    render: ({ numbers: { [attribute]: number } }) =>
+      number ? <NumberCell of={number} attribute={attribute} /> : <span className="dash">—</span>,
   };
 }
 
@@ -203,8 +269,8 @@ const NEW: Column<AddedPlanet>[] = [
     key: "paper",
     header: "Paper",
     render: (r) => (
-      <span className="cell-cite">
-        <Cited by={r} />
+      <span className="cell-cite paper-cell">
+        <CitedDebut planet={r} />
       </span>
     ),
   },

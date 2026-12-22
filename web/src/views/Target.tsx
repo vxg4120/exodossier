@@ -1,7 +1,7 @@
-import { useMemo, type ReactNode } from "react";
+import { Fragment, useMemo, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getFamousPlanets } from "../api/client";
-import type { FamousPlanet, Identifier, Sibling, TargetDetail } from "../api/types";
+import type { FamousPlanet, Identifier, LatestPapers, Sibling, TargetDetail } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useTarget } from "../hooks/useTarget";
 import { DASH } from "../lib/format";
@@ -14,7 +14,9 @@ import { dispositionMeta, sourceName } from "../lib/dispositions";
 import { famousEntry } from "../lib/famous";
 import { planetPath } from "../lib/planetLink";
 import { discoveredLine, lightYears } from "../lib/roman";
+import { fmtDay } from "../lib/stories";
 import { StripKey } from "../components/ClaimStrip";
+import { ChangedNumbers, CitedDebut, FirstNumbers } from "../components/PaperNumbers";
 import { PaperYears } from "../components/PaperYears";
 import { Panel } from "../components/Panel";
 import { DispositionBadge } from "../components/DispositionBadge";
@@ -192,6 +194,8 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
         </Link>
       ) : null}
 
+      {detail.new_papers ? <NewPapers papers={detail.new_papers} /> : null}
+
       <Panel
         title="Who says what"
         meta={
@@ -316,6 +320,31 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
         </Panel>
       ) : null}
     </div>
+  );
+}
+
+/** What new papers changed about this planet. The list of the new papers leads here, and the claims
+    below, in the order of their values, do not say which of them came last. */
+function NewPapers({ papers }: { papers: LatestPapers }) {
+  const { as_of: asOf, since, changed, first, new: added } = papers;
+  return (
+    <Panel title="New papers" meta={`released since ${fmtDay(since)}`} flush>
+      {changed.length > 0 ? <ChangedNumbers rows={changed} asOf={asOf} ownPage /> : null}
+      {first.length > 0 ? <FirstNumbers rows={first} asOf={asOf} ownPage /> : null}
+      <p className="conflict-headline" style={{ borderBottom: "none" }}>
+        {added.map((planet) => (
+          <Fragment key={planet.released}>
+            A new planet: NASA&rsquo;s archive {planet.corrected ? "had it by" : "has had it since"}{" "}
+            {fmtDay(planet.released, planet.released.slice(0, 4) !== asOf?.slice(0, 4))}, from{" "}
+            <CitedDebut planet={planet} />.{" "}
+          </Fragment>
+        ))}
+        {changed.length > 0
+          ? "“Before” is the number of the most recent earlier paper that gives one. What every source says is below. "
+          : null}
+        <Link to="/papers">What new papers changed on other planets</Link>
+      </p>
+    </Panel>
   );
 }
 

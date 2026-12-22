@@ -4,9 +4,11 @@ planted rows of NASA's table, inside a transaction that is rolled back."""
 from decimal import Decimal
 
 import pytest
-from psycopg.rows import dict_row
+from psycopg.rows import dict_row, tuple_row
 
 from api import papers
+from api.routers.papers import papers_cache
+from api.routers.target import get_target
 from identity import assertions, build, resolve
 from tests.archive_rows import land, paper
 
@@ -16,14 +18,15 @@ SINCE = "2026-09-19"
 
 def number(value, err=None, qualifier=None):
     err = err and Decimal(str(err))
-    return {"value": Decimal(str(value)), "err_plus": err, "err_minus": err, "qualifier": qualifier}
+    return {"value": Decimal(str(value)), "err_plus": err, "err_minus": err, "solutions": None,
+            "qualifier": qualifier}
 
 
 def said(ref, released, published=None, *, confirms=True, is_default=False, planet="Test-1 b",
          **numbers):
     """A paper on a planet, cited the way NASA's table does it."""
     names = {"radius": "planet_radius_re", "mass": "planet_mass_me", "period": "period_days"}
-    return papers.Paper(planet, paper(ref), released, published or released[:7], confirms,
+    return papers.Paper(planet, paper(ref), released, False, published or released[:7], confirms,
                         is_default, 1, {names[k]: v for k, v in numbers.items()})
 
 
@@ -41,12 +44,14 @@ def test_a_number_is_set_beside_the_one_the_planet_had():
     assert found["first"] == found["new"] == []
     # the radius moved by less than 1 %
     assert found["changed"] == [{
-        "candidate_id": 1, "name": "Test-1 b", "released": "2026-11-05",
+        "candidate_id": 1, "name": "Test-1 b", "released": "2026-11-05", "corrected": False,
         "paper": "New et al. 2026", "paper_url": "https://ui.adsabs.harvard.edu/abs/x",
         "published": "2026-11", "attribute": "planet_mass_me", "value": 5.0,
-        "err_plus": 3.5, "err_minus": 3.5, "qualifier": None, "change_pct": -67.5, "sigma": 1.8,
-        "before": {"value": 15.4, "err_plus": 4.4, "err_minus": 4.4, "paper": "Old et al. 2025",
-                   "paper_url": "https://ui.adsabs.harvard.edu/abs/x", "published": "2025-08"}}]
+        "err_plus": 3.5, "err_minus": 3.5, "solutions": None, "qualifier": None,
+        "change_pct": -67.5, "sigma": 1.8,
+        "before": {"value": 15.4, "err_plus": 4.4, "err_minus": 4.4, "solutions": None,
+                   "paper": "Old et al. 2025", "paper_url": "https://ui.adsabs.harvard.edu/abs/x",
+                   "published": "2025-08"}}]
 
 
 def test_a_number_without_a_margin_on_either_side_has_no_sigma():
@@ -66,6 +71,13 @@ def test_the_number_before_is_the_one_of_the_latest_paper_that_gives_it():
     new = said("New et al. 2026", "2026-11-05", mass=number(5))
     assert moved(OLD, late, silent, new) == [
         ("New et al. 2026", "planet_mass_me", "Old et al. 2025", 15.4, 5.0, -67.5)]
+
+
+def test_of_two_papers_of_one_month_the_later_one_in_the_archive_is_the_one_before():
+    a = said("First et al. 2026", "2026-03-05", "2026-01", mass=number(12))
+    b = said("Second et al. 2026", "2026-04-02", "2026-01", mass=number(13))
+    new = said("New et al. 2026", "2026-11-05", mass=number(5))
+    assert [row[2:4] for row in moved(a, b, new)] == [("Second et al. 2026", 13.0)]
 
 
 def test_an_old_paper_that_the_archive_catches_up_on_is_no_news():
@@ -88,13 +100,48 @@ def test_two_papers_of_one_day_follow_each_other():
 
 
 def test_a_minimum_mass_is_compared_to_a_minimum_mass():
+    old = said("Old et al. 2020", "2020-01-02", mass=number(3, 1, "msini"))
     at_least = said("Minimum et al. 2026", "2026-10-01", mass=number(4, 1, "msini"))
     again = said("Again et al. 2026", "2026-11-05", mass=number(5, 1, "msini"))
-    found = papers.news([OLD, at_least, again], SINCE)
-    # and the first minimum mass is not the planet's first mass
+    found = papers.news([old, at_least, again], SINCE)
     assert found["first"] == []
     assert [(r["paper"], r["before"]["paper"], r["qualifier"]) for r in found["changed"]] == [
-        ("Again et al. 2026", "Minimum et al. 2026", "msini")]
+        ("Again et al. 2026", "Minimum et al. 2026", "msini"),
+        ("Minimum et al. 2026", "Old et al. 2020", "msini")]
+
+
+def test_a_minimum_mass_of_a_planet_whose_mass_is_known_is_no_news():
+    """gam Cep b has had a mass since 2018, and a paper of 2026 gives the least it can be."""
+    before = said("Before et al. 2011", "2011-05-12", mass=number(588, 30, "msini"))
+    again = said("Again et al. 2026", "2026-11-05", mass=number(515, 20, "msini"))
+    assert papers.news([before, OLD, again], SINCE) == {"changed": [], "first": [], "new": []}
+
+
+def test_the_first_mass_of_a_planet_of_which_only_the_least_was_known():
+    """HD 65216 b went from "at least 412" to 709 in October 2026."""
+    older = said("Older et al. 2013", "2013-05-12", mass=number(400, 30, "msini"))
+    before = said("Before et al. 2019", "2019-05-12", mass=number(412, 20, "msini"))
+    mass = said("Tilt et al. 2026", "2026-10-15", mass=number(709, 300))
+    found = papers.news([older, before, mass], SINCE)
+    assert found["changed"] == []
+    assert [(r["paper"], r["value"], r["qualifier"], r["minimum"]) for r in found["first"]] == [
+        ("Tilt et al. 2026", 709.0, None, {
+            "value": 412.0, "err_plus": 20.0, "err_minus": 20.0, "solutions": None,
+            "paper": "Before et al. 2019", "paper_url": "https://ui.adsabs.harvard.edu/abs/x",
+            "published": "2019-05"})]
+    # a planet that nobody had weighed has no such number
+    assert [r["minimum"] for r in papers.news(
+        [said("Bare et al. 2019", "2019-05-12", period=number(3)), mass], SINCE)["first"]] == [None]
+
+
+def test_how_many_solutions_a_paper_gives():
+    def of(*values):
+        return papers.solutions(Decimal(v) for v in values)
+    # KMT-2023-BLG-1118L b, as Li et al. 2026 have it
+    assert of("66.74", "988.45", "76.28", "908.99") == {"n": 4, "low": 66.74, "high": 988.45}
+    # closer than 1 % is the same number, as for a change
+    assert of("5.43") is of("5.43", "5.43", "5.48") is None
+    assert of("5.43", "5.49") == {"n": 2, "low": 5.43, "high": 5.49}
 
 
 def test_a_new_planet_is_listed_once_with_the_numbers_nasa_shows():
@@ -109,12 +156,24 @@ def test_a_new_planet_is_listed_once_with_the_numbers_nasa_shows():
     assert [(r["paper"], r["released"], r["numbers"]) for r in found["new"]] == [
         ("Alpha et al. 2026", "2026-10-15",
          {"planet_mass_me": {"value": 5.0, "err_plus": None, "err_minus": None,
-                             "qualifier": None}})]
+                             "solutions": None, "qualifier": None}})]
+    # with the name of the other one
+    assert [[p["paper"] for p in r["also"]] for r in found["new"]] == [["Beta et al. 2026"]]
     # a later paper finds a planet that is known by then
     assert moved(*listed) == [
         ("Gamma et al. 2026", "planet_mass_me", "Alpha et al. 2026", 5.0, 7.0, 40.0)]
     # and nothing at all without a paper that confirms it
     assert papers.news(listed[:1], "2024-01-01") == {"changed": [], "first": [], "new": []}
+
+
+def test_a_planet_that_was_listed_by_another_paper_is_not_new():
+    """The archive can take a paper out again, for the version that a journal printed."""
+    printed = said("Printed et al. 2026", "2026-11-05", mass=number(5))
+    assert len(papers.news([printed], SINCE)["new"]) == 1
+    assert len(papers.news([printed], SINCE, {"Test-1 b": "2026-10-01"})["new"]) == 1
+    # and what it said of the planet is not known any more, so there is nothing to compare with
+    assert papers.news([printed], SINCE, {"Test-1 b": "2026-07-15"}) == {
+        "changed": [], "first": [], "new": []}
 
 
 def test_the_newest_stand_first_and_a_day_is_in_order_of_its_papers():
@@ -144,20 +203,38 @@ def test_in_short_it_names_the_planets_that_moved_the_most():
         "first": 0, "new": 0, "largest": []}
 
 
+def test_a_planet_has_its_part_of_the_lists():
+    mine, other = {"name": "Test-1 b"}, {"name": "Test-1 c"}
+    lists = {"as_of": "2026-12-17", "since": SINCE, "changed": [mine, other], "first": [],
+             "new": [other]}
+    assert papers.of_planet(lists, "Test-1 b") == {**lists, "changed": [mine], "new": []}
+    assert papers.of_planet(lists, "Test-2 b") is None
+    assert papers.of_planet(papers.no_papers(), "Test-1 b") is None
+
+
 HOST = {"hostname": "Test-1", "tic_id": "TIC 990000001", "ra": "10", "dec": "20"}
 PLANET = {**HOST, "pl_name": "Test-1 b", "soltype": CONFIRMED, "pl_orbper": "8.27"}
 
 
 @pytest.fixture
 def lists(empty_catalog):
-    """The answer for planted rows of the archive's per-publication table."""
-    def ask(*rows):
-        land(empty_catalog, "ps", *rows)
+    """The answer for planted rows of the archive's per-publication table. ``copies`` are the pulls
+    of earlier days that are still kept."""
+    def pull(day, *rows):
+        run = land(empty_catalog, "ps", *rows)
+        empty_catalog.execute(
+            "UPDATE ingest_run SET finished_at = %s WHERE ingest_run_id = %s", (day, run))
+
+    def ask(*rows, copies=(), day="2026-12-22"):
+        for earlier, known in dict(copies).items():
+            pull(earlier, *known)
+        pull(day, *rows)
         build.build(empty_catalog)
         assertions.extract(empty_catalog)
         resolve.resolve(empty_catalog)
         empty_catalog.row_factory = dict_row  # as the API's connections have it
         return papers.latest_papers(empty_catalog)
+    ask.pull = pull
     return ask
 
 
@@ -182,6 +259,10 @@ def test_the_answer_comes_from_the_newest_pull_of_nasas_table(lists):
         {**PLANET, "pl_name": "Test-1 c", "pl_orbper": "31.5", "pl_orbpererr1": "0.5",
          "pl_refname": paper("New et al. 2026"), "releasedate": "2026-11-05",
          "pl_pubdate": "2026-07"},
+        # of this one only limits are known
+        {**PLANET, "pl_name": "Test-1 d", "pl_orbper": "5300", "pl_orbperlim": "-1",
+         "pl_refname": paper("New et al. 2026"), "releasedate": "2026-11-05",
+         "pl_pubdate": "2026-07"},
     )
     assert (got["as_of"], got["since"]) == ("2026-12-10", "2026-09-12")
     assert [(r["preferred_id"], r["attribute"], r["before"]["value"], r["value"], r["sigma"],
@@ -189,8 +270,78 @@ def test_the_answer_comes_from_the_newest_pull_of_nasas_table(lists):
         ("Test-1 b", "planet_mass_me", 15.4, 5.0, 1.8, "2026-11-05")]
     assert [(r["name"], r["attribute"], r["value"], r["paper"]) for r in got["first"]] == [
         ("Test-1 b", "planet_radius_re", 3.1, "New et al. 2026")]
-    assert [(r["name"], r["numbers"]) for r in got["new"]] == [("Test-1 c", {
-        "period_days": {"value": 31.5, "err_plus": 0.5, "err_minus": None, "qualifier": None}})]
+    assert [r["solutions"] for r in got["changed"]] == [{"n": 2, "low": 5.0, "high": 6.0}]
+    assert [(r["name"], r["numbers"]) for r in got["new"]] == [
+        ("Test-1 c", {"period_days": {"value": 31.5, "err_plus": 0.5, "err_minus": None,
+                                      "solutions": None, "qualifier": None}}),
+        ("Test-1 d", {})]
+
+
+def with_date(row, ref, released, published="2022-10", **more):
+    return {**row, "pl_refname": paper(ref), "releasedate": released, "pl_pubdate": published,
+            **more}
+
+
+@pytest.mark.db
+def test_a_corrected_entry_keeps_its_day_by_the_copies_that_are_kept(lists):
+    """NASA gives an entry that it corrects a new date. HD 114082 b, of 2022, has carried one of
+    September 2026 since, and would have been a new planet; TOI-4499 b joined on October 8 and
+    carries December 3."""
+    known = {**PLANET, "pl_rade": "11"}
+    joined = {**PLANET, "pl_name": "Test-1 c", "pl_orbper": "31.5"}
+    old = with_date(known, "Known et al. 2022", "")  # the pulls of that time had no dates
+    got = lists(
+        with_date(known, "Known et al. 2022", "2026-11-05", pl_rade="11.2"),
+        with_date(known, "New et al. 2026", "2026-11-12", "2026-08", pl_rade="12"),
+        with_date(joined, "Joined et al. 2026", "2026-12-03", "2026-08"),
+        copies={"2026-07-15": [old], "2026-10-01": [old],
+                "2026-11-01": [old, with_date(joined, "Joined et al. 2026", "")]})
+    # neither paper is news: only the new one is, beside the old one
+    assert [(r["name"], r["before"]["paper"], r["value"], r["released"], r["corrected"])
+            for r in got["changed"]] == [
+        ("Test-1 b", "Known et al. 2022", 12.0, "2026-11-12", False)]
+    assert got["first"] == []
+    # it was there by the first copy that has it: the day itself is gone with the old date
+    assert [(r["name"], r["released"], r["corrected"]) for r in got["new"]] == [
+        ("Test-1 c", "2026-11-01", True)]
+
+
+@pytest.mark.db
+def test_a_copy_that_has_the_first_date_still_knows_the_day(lists):
+    row = {**PLANET, "pl_rade": "2"}
+    got = lists(with_date(row, "Joined et al. 2026", "2026-12-03"),
+                copies={"2026-11-01": [with_date(row, "Joined et al. 2026", "2026-10-08")]})
+    assert [(r["released"], r["corrected"]) for r in got["new"]] == [("2026-10-08", False)]
+
+
+@pytest.mark.db
+def test_the_planets_own_page_says_what_new_papers_changed(lists, empty_catalog):
+    row = {**PLANET, "pl_rade": "2"}
+    got = lists(with_date(row, "Old et al. 2022", "2022-11-05"),
+                with_date(row, "New et al. 2026", "2026-12-03", "2026-08", pl_rade="3"),
+                with_date({**row, "pl_name": "Test-1 c"}, "Old et al. 2022", "2022-11-05"))
+    papers_cache.reset()
+    try:
+        # the page does not wait for the list, which the start of the process computes
+        assert get_target("Test-1 b", empty_catalog)["new_papers"] is None
+        papers_cache.get(lambda: got)
+        assert get_target("Test-1 b", empty_catalog)["new_papers"] == got
+        assert got["changed"] and get_target("Test-1 c", empty_catalog)["new_papers"] is None
+    finally:
+        papers_cache.reset()
+
+
+@pytest.mark.db
+def test_a_pull_that_the_graph_does_not_have_yet_is_not_read(lists, empty_catalog):
+    """Its papers have no numbers here until the graph is built from it."""
+    row = {**PLANET, "pl_rade": "2"}
+    got = lists(with_date(row, "Joined et al. 2026", "2026-12-03"))
+    empty_catalog.row_factory = tuple_row
+    lists.pull("2026-12-23", with_date(row, "Joined et al. 2026", "2026-12-03"),
+               with_date(row, "Later et al. 2026", "2026-12-17", pl_rade="3"))
+    empty_catalog.row_factory = dict_row
+    assert papers.latest_papers(empty_catalog) == got
+    assert got["as_of"] == "2026-12-03"
 
 
 @pytest.mark.db

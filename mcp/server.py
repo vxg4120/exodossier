@@ -197,15 +197,19 @@ def list_conflicts(
 @mcp.tool()
 def new_papers(kind: str = "changed", limit: int = 25, offset: int = 0) -> dict[str, Any]:
     """What the papers that NASA's Exoplanet Archive took in over three months say of the planets,
-    the newest first. ``kind`` is changed (a number of a known planet that is 1 % or more away from
-    the one in the latest of its earlier papers, which is ``before``) | first (a number of a known
-    planet that no earlier paper gave) | new (a planet that no paper confirmed before, with the
-    ``numbers`` of the one that did). The numbers are ``planet_radius_re`` and ``planet_mass_me`` in
+    the newest first. ``kind`` is changed (a number that is 1 % or more away from the one in the
+    latest of the planet's earlier papers, which is ``before``) | first (a number that no earlier
+    paper gave; ``minimum`` is what was known of a mass when that was only the least it can be) |
+    new (a planet that no paper confirmed before, with the ``numbers`` of the one that did, and
+    ``also`` the others of that day). The numbers are ``planet_radius_re`` and ``planet_mass_me`` in
     Earth's and ``period_days``; limits are left out, and a ``qualifier`` of ``msini`` makes a mass
-    a minimum mass. ``released`` is the day on which the archive had the paper for that planet and
-    ``published`` the month it came out, which can be long before. ``sigma`` is how far apart the
-    two numbers are by their margins, null when one has none: from 3 on, the margins do not explain
-    the change. The newer number is not the better one, and the archive may go on showing the other.
+    a minimum mass. ``solutions`` is null, or says how many different numbers the paper gives and
+    from where to where they go. ``released`` is the day on which the archive had the paper for that
+    planet; when it is ``corrected``, the archive has given the entry a new day since, and it was
+    there by ``released``. ``published`` is the month the paper came out, which can be years before.
+    ``sigma`` is how far apart the two numbers are by their margins, null when one has none: from 3
+    on, the margins do not explain the change. The newer number is not the better one, and the
+    archive may go on showing the other.
     Returns ``{kind, as_of, since, rows, total, limit, offset}``: the rows are of the papers
     released from ``since`` to ``as_of``, both null as long as the graph lacks the days."""
     if kind not in papers.KINDS:

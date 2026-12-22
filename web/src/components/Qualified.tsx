@@ -19,7 +19,8 @@ export function Qualified({
   return (
     <span title={value == null ? undefined : qualifierTitle(attribute, qualifier)}>
       {fmtQualified(value, qualifier)}
-      {margin ? <> <span className="margin">{margin}</span></> : null}
+      {/* where a narrow column breaks it, the sign stays with its number */}
+      {margin ? <> <span className="margin">{margin.replace("± ", "±\u00a0")}</span></> : null}
       {tag ? <span className="qual"> {tag}</span> : null}
     </span>
   );

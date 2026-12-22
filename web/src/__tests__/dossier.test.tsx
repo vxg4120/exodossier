@@ -5,8 +5,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { StaticRouter } from "react-router-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import papersJson from "../api/fixtures/papers.json";
 import targets from "../api/fixtures/targets.json";
-import type { Assertion, AttributeGroup, TargetDetail } from "../api/types";
+import type { Assertion, AttributeGroup, LatestPapers, TargetDetail } from "../api/types";
 import { archiveLinks } from "../lib/archives";
 import { TargetCard } from "../views/Target";
 
@@ -68,6 +69,56 @@ describe("the names under a planet's own", () => {
       "host TRAPPIST-1, also called Lich · TIC 278892590",
     ]);
     expect(lines(plain)[0]).toBe("host TRAPPIST-1 · TIC 278892590");
+  });
+});
+
+describe("what new papers changed about a planet", () => {
+  const papers = papersJson as LatestPapers;
+  const of = (name: string): LatestPapers => ({
+    ...papers,
+    changed: papers.changed.filter((r) => r.name === name),
+    first: papers.first.filter((r) => r.name === name),
+    new: papers.new.filter((r) => r.name === name),
+  });
+  const plain = planet("TRAPPIST-1 b");
+  const panel = (new_papers?: LatestPapers | null) =>
+    [...page({ ...plain, new_papers }).querySelectorAll(".panel")].find(
+      (p) => p.querySelector(".panel__title")!.textContent === "New papers",
+    );
+  const text = (e: Element) => e.textContent!.replaceAll("\u00a0", " ");
+
+  it("stands above what every source says, with the numbers it is about", () => {
+    const shown = panel(of("pi Men d"))!;
+    expect(shown.nextElementSibling!.querySelector(".panel__title")!.textContent).toBe("Who says what");
+    expect([...shown.querySelectorAll("td")].map(text)).toEqual([
+      "Orbital period (d)",
+      "120.3 +0.11 −0.098Harada et al. 2025",
+      "123.1 ± 0.2Larsen et al. 2026",
+      "+2.3%",
+      "12.1",
+      "Nov 19",
+    ]);
+    expect(text(shown.querySelector(".conflict-headline")!)).toBe(
+      "“Before” is the number of the most recent earlier paper that gives one. What every source says is below. " +
+        "What new papers changed on other planets",
+    );
+  });
+
+  it("names the papers that brought a new one, and the day", () => {
+    const line = (p: LatestPapers) => text(panel(p)!.querySelector(".conflict-headline")!);
+    const debut = of("TOI-789 b");
+    expect(line(debut)).toBe(
+      "A new planet: NASA’s archive has had it since October 8, from Pagés Navarrete 2026 and Collier et al. 2026. " +
+        "What new papers changed on other planets",
+    );
+    const corrected = { ...debut.new[0], released: "2025-11-01", corrected: true, also: [] };
+    expect(line({ ...debut, new: [corrected] })).toContain(
+      "NASA’s archive had it by November 1, 2025, from Pagés Navarrete 2026.",
+    );
+  });
+
+  it("is left out when there is nothing to say, and by an API from before it", () => {
+    expect([panel(null), panel(undefined)]).toEqual([undefined, undefined]);
   });
 });
 
@@ -201,7 +252,7 @@ describe("the figures at the top", () => {
     Object.fromEntries(
       [...page(detail).querySelectorAll(".kv__item")].map((item) => [
         item.querySelector(".kv__k")!.textContent,
-        item.querySelector(".kv__v")!.textContent,
+        item.querySelector(".kv__v")!.textContent!.replaceAll("\u00a0", " "),
       ]),
     );
 

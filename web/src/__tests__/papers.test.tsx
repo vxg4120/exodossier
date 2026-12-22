@@ -7,7 +7,15 @@ import papersJson from "../api/fixtures/papers.json";
 import stats from "../api/fixtures/stats.json";
 import storiesJson from "../api/fixtures/stories.json";
 import type { ChangedNumber, LatestPapers, Stories } from "../api/types";
-import { changesHeadline, changeText, largestFirst, numberLabel } from "../lib/newpapers";
+import {
+  cameOut,
+  changesHeadline,
+  changeText,
+  largestFirst,
+  numberLabel,
+  solutionsWords,
+  unexplainedWords,
+} from "../lib/newpapers";
 import { Overview } from "../views/Overview";
 import { Papers } from "../views/Papers";
 
@@ -34,16 +42,29 @@ describe("the words of a change", () => {
   });
 
   it("sum the list up, and say how many steps the margins do not explain", () => {
-    const say = (changed: number, changed_planets: number, unexplained: number) =>
-      changesHeadline({ changed, changed_planets, unexplained });
-    expect(say(71, 49, 5)).toBe(
-      "New papers moved 71 numbers of 49 known planets by 1% or more. 5 steps are larger than the margins explain.",
-    );
-    expect(say(2, 1, 1)).toBe(
-      "New papers moved 2 numbers of 1 known planet by 1% or more. One step is larger than the margins explain.",
-    );
-    expect(say(3, 3, 0)).toBe("New papers moved 3 numbers of 3 known planets by 1% or more.");
-    expect(say(0, 0, 0)).toBe("No new paper moved a number of a known planet by 1% or more.");
+    const say = (changed: number, changed_planets: number) => changesHeadline({ changed, changed_planets });
+    expect(say(70, 48)).toBe("Papers new to NASA's archive moved 70 numbers of 48 planets by 1% or more.");
+    expect(say(1, 1)).toBe("Papers new to NASA's archive moved 1 number of 1 planet by 1% or more.");
+    expect(say(0, 0)).toBe("No paper that is new in NASA's archive moved a number by 1% or more.");
+    const steps = (changed: number, unexplained: number) => unexplainedWords({ changed, unexplained });
+    expect([steps(70, 5), steps(70, 1), steps(1, 1), steps(70, 0)]).toEqual([
+      "The margins do not explain 5 of these steps",
+      "The margins do not explain one of these steps",
+      "The margins do not explain this step",
+      null,
+    ]);
+  });
+
+  it("say of a number that its paper gives others", () => {
+    expect(solutionsWords({ n: 4, low: 66.74396547, high: 988.44634577 })).toBe("one of 4 solutions, 66.74 to 988.4");
+  });
+
+  it("name the month of a paper that is a year older than its entry", () => {
+    const month = (published: string, released: string) => cameOut({ published, released });
+    expect(month("2021-03", "2026-09-25")).toBe("2021-03");
+    expect(month("2025-11", "2026-11-19")).toBe("2025-11");
+    expect(month("2025-12", "2026-11-19")).toBeNull();
+    expect(month("", "2026-11-19")).toBeNull();
   });
 });
 
@@ -118,18 +139,21 @@ afterEach(async () => {
   await act(async () => root?.unmount());
   host.remove();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("the page of the new papers", () => {
   it("sets each new number beside the one before, over the papers that give them", async () => {
     await open("/papers");
     expect(host.querySelector(".tab.is-active")!.textContent).toBe(`Changed numbers${papers.changed.length}`);
-    expect(count()).toBe(`${papers.changed.length} changes in papers released from September 19 to December 17, 2026Largest step first`);
+    expect(text(host.querySelector(".listline p"))).toBe(
+      `${papers.changed.length} changes in papers released from September 19 to December 17, 2026`,
+    );
     const [first] = papers.changed;
     expect(cells()[0]).toEqual([
       "KMT-2019-BLG-0253L bPlanet mass (M⊕)",
       "9.2 +5 −4.1Hwang et al. 2022",
-      "7.18 ± 0.4Bhadra et al. 2026",
+      "7.18 ± 0.4one of 2 solutions, 7.18 to 9.48Bhadra et al. 2026",
       "−22.0%",
       "0.5",
       "Nov 19",
@@ -147,11 +171,47 @@ describe("the page of the new papers", () => {
 
   it("puts the largest steps first on request, and keeps that in the address", async () => {
     await open("/papers");
-    await press("Largest step first");
+    await press("Largest change in percent first");
     expect(address).toBe("/papers?sort=largest");
     expect(cells()[0][0]).toContain(largestFirst(papers.changed)[0].name);
-    await press("Largest step first");
+    await press("Largest change in percent first");
     expect(address).toBe("/papers");
+  });
+
+  it("finds the steps that the margins do not explain, by a box and by the sentence that counts them", async () => {
+    await open("/papers");
+    const headline = host.querySelector(".conflict-headline")!;
+    expect(headline.textContent).toContain("The margins do not explain 5 of these steps.");
+    await act(async () => headline.querySelector("a")!.click());
+    expect(address).toBe("/papers?sigma=3");
+    expect(cells().map((row) => Number(row[4]) >= 3)).toEqual([true, true, true, true, true]);
+    expect(count()).toContain("5 of 70 changes in papers");
+    await press("Only steps the margins do not explain");
+    expect(address).toBe("/papers");
+    expect(cells()).toHaveLength(40);
+  });
+
+  it("dates an old paper, and a corrected entry by the first day it was seen", async () => {
+    const [row] = papers.changed;
+    answer = { ...papers, changed: [{ ...row, published: "2021-03", released: "2026-11-01", corrected: true }] };
+    await open("/papers");
+    expect(cells()[0][5]).toBe("by Nov 1paper of March 2021");
+    expect(host.querySelector("tbody td:last-child [title]")!.getAttribute("title")).toContain("corrected this entry");
+  });
+
+  it("gives the least that a mass could be beside a planet's first mass", async () => {
+    await open("/papers?tab=first");
+    const row = cells().find(([name]) => name!.startsWith("HD 65216 b"))!;
+    expect(row.slice(0, 2)).toEqual([
+      "HD 65216 bPlanet mass (M⊕)",
+      "708.8 +310 −240Wallace et al. 2026before, only a minimum: 411.6 ± 20, Wittenmyer et al. 2019",
+    ]);
+  });
+
+  it("names every paper that brought a new planet", async () => {
+    await open("/papers?tab=new&page=3");
+    const row = cells().find(([name]) => name === "TOI-789 b")!;
+    expect(row[4]).toBe("Pagés Navarrete 2026 and Collier et al. 2026");
   });
 
   it("lists the first numbers and the new planets in tabs of their own", async () => {
@@ -188,6 +248,10 @@ describe("the page of the new papers", () => {
     await open("/papers");
     expect(host.textContent).toContain("No papers yet");
     expect(host.querySelector("table")).toBeNull();
+    // a zero would say that nothing changed
+    expect([...host.querySelectorAll(".tab")].map((t) => t.textContent)).toEqual([
+      "Changed numbers", "First numbers", "New planets",
+    ]);
   });
 
   it("says so when a list is empty and when a page is past its end", async () => {
@@ -197,7 +261,36 @@ describe("the page of the new papers", () => {
     await act(async () => root.unmount());
     await open("/papers?page=9");
     expect(host.textContent).toContain("Nothing on this page");
-    expect(host.textContent).toContain("nothing on this page · 71 total");
+    expect(host.textContent).toContain("nothing on this page · 70 total");
+    await act(async () => root.unmount());
+    // a list of one page has a way back too
+    answer = papers;
+    await open("/papers?tab=first&page=2");
+    expect(host.textContent).toContain("Nothing on this page");
+    await press("Prev");
+    expect(address).toBe("/papers?tab=first");
+    answer = { ...papers, changed: papers.changed.map((r) => ({ ...r, sigma: 1 })) };
+    await act(async () => root.unmount());
+    await open("/papers?sigma=3");
+    expect(host.textContent).toContain("The margins explain every one of the changes.");
+  });
+
+  /** Under the last of 40 rows the window stood still, and on a phone nothing of the next page was
+      on the screen. */
+  it("begins a page that is turned to at its first row, unless that is in view", async () => {
+    const jumps: string[] = [];
+    let top = -4000;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => ({ top }) as DOMRect);
+    Element.prototype.scrollIntoView = function () {
+      jumps.push(this.className);
+    };
+    await open("/papers");
+    jumps.length = 0; // the open tab
+    await press("Next");
+    expect(jumps.filter((name) => name.startsWith("table-wrap"))).toHaveLength(1);
+    top = 200;
+    await press("Prev");
+    expect(jumps.filter((name) => name.startsWith("table-wrap"))).toHaveLength(1);
   });
 });
 
@@ -205,10 +298,13 @@ describe("the landing page's panel of the new papers", () => {
   it("shows the four planets that moved the most, and leads to the lists", async () => {
     await open("/");
     const shown = panel("New papers, new numbers")!;
-    expect(shown.querySelector(".story__headline")!.textContent).toBe(changesHeadline(stories.papers));
+    expect(shown.querySelector(".story__headline")!.textContent).toBe(
+      `${changesHeadline(stories.papers)} ${unexplainedWords(stories.papers)}.`,
+    );
+    expect(shown.querySelector(".story__headline a")!.getAttribute("href")).toBe("/papers?sigma=3");
     expect(shown.querySelectorAll("tbody tr")).toHaveLength(4);
     const button = shown.querySelector<HTMLAnchorElement>(".story-more")!;
-    expect([button.textContent, button.getAttribute("href")]).toEqual(["All 71 changes, and 9 first numbers", "/papers"]);
+    expect([button.textContent, button.getAttribute("href")]).toEqual(["All 70 changes, and 11 first numbers", "/papers"]);
     const arrivals = [...host.querySelectorAll<HTMLAnchorElement>(".story-more")].find((a) => a.getAttribute("href") === "/papers?tab=new")!;
     expect(text(arrivals)).toBe("All 124 since September 19, with their papers");
   });

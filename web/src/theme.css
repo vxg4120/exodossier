@@ -658,6 +658,8 @@ button {
 .table-wrap {
   overflow-x: auto;
   width: 100%;
+  /* a page that the pager turns to begins under the top bar (DataTable, Pager) */
+  scroll-margin-top: calc(var(--topbar-h) + 10px);
   /* scroll-edge cues, CSS only: the two "local" covers ride with the content
      and hide the two "scroll" shades once an edge is reached, so a shade shows
      only on a side that has more table behind it. Tables sit on --surface. */
@@ -699,6 +701,22 @@ button {
 }
 .dtable tbody td .mono-hi {
   color: var(--ink);
+}
+.dtable--blocks tbody td:not(:first-child) {
+  /* where the table is narrow, a margin goes under its number and a paper's name over two lines,
+     not the last columns past the edge */
+  white-space: normal;
+}
+.dtable--blocks .margin {
+  /* ... and "+0.0000098 −0.0000012" in two */
+  white-space: normal;
+}
+@media (min-width: 721px) {
+  .paper-cell {
+    /* "Gaia Collaboration" in one line, where the browser would make three out of the name */
+    display: inline-block;
+    min-width: 18ch;
+  }
 }
 .dtable tbody tr:hover {
   background: var(--surface-2);
@@ -2019,6 +2037,10 @@ button {
   /* a table whose rows stand as blocks (DataTable, phoneBlocks), two cells side by side: in a line
      that scrolls sideways a planet's new number stood past the phone's edge. The columns' names go
      out of sight, as above, and each cell has its own. */
+  .table-wrap {
+    /* the top bar has a second row */
+    scroll-margin-top: calc(var(--topbar-h) + 44px);
+  }
   .dtable--blocks,
   .dtable--blocks tbody {
     display: block;
@@ -2062,12 +2084,17 @@ button {
   .dtable--blocks td:is([data-col="planet"], [data-col="released"]) {
     grid-row: 1;
   }
-  .dtable--blocks td[data-col="paper"] {
+  .dtable--blocks td:is([data-col="paper"], [data-col="first"]) {
     grid-column: 1 / -1;
   }
   .table-wrap .dtable--blocks tbody tr td:has(> .dash) {
-    /* no such number */
-    display: none;
+    /* no such number. Out of sight and still a cell: with one less, a screen reader would read the
+       next one under the wrong name */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .story .dtable--blocks tbody tr {
     /* in a panel with a margin of its own */
