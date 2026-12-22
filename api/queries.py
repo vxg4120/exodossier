@@ -46,6 +46,7 @@ from api.spellings import Reading, fold, readings, squash, strip_catalog_prefix
 from identity.disagree import (
     NUM_RE,
     PLANET_VERDICTS,
+    REFERENCE,
     group_sql,
     groups,
     label_set_aside,
@@ -109,9 +110,9 @@ CONFLICT_TYPES: dict[str, dict[str, Any]] = {
         "label": "Planet radius (> 10% across sources)",
         "description": (
             "The same planet, its radius more than 10% apart between sources, the widest gap "
-            "first. At the top are fits that went wrong in automatic catalogs. In about half of "
-            "the list the gap is the star's: a transit measures the planet against its star, and "
-            "the sources give the star different sizes."
+            "first. At the top are fits that went wrong in automatic catalogs. Often the gap is "
+            "the star's: a transit measures the planet against its star, and the sources give the "
+            "star different sizes."
         ),
     },
     "period": {
@@ -278,32 +279,33 @@ def _numeric_conflict_cte(attr_level: str) -> str:
     ``attr_level`` is a trusted internal literal ('candidate_id' or 'star_id'), never user input.
     Claims group on the guarded identity (see ``_IDENTITY``); ``eid`` is the stable
     candidate link for that planet or host group. A conflict requires >= 2 distinct values from
-    >= 2 distinct sources, relative spread over the caller's threshold.
+    >= 2 distinct sources and references, relative spread over the caller's threshold.
     """
     ident = _IDENTITY[attr_level]
     # Filter attribute before applying numeric regex/casts. This boundary also prevents the
     # planner from evaluating regex across unrelated claims after the computed-identity join.
     return f"""
     WITH {_identity_cte()}, attribute_claims AS MATERIALIZED (
-        SELECT {attr_level}, value, source
+        SELECT {attr_level}, value, source, {REFERENCE} AS reference
         FROM source_assertion sa
         WHERE attribute = %(attr)s AND qualifier IS NULL AND ({number_set_aside()}) IS NULL
     ),
     vals AS (
-        SELECT {ident['eid']} AS eid, (sa.value)::numeric AS v, sa.source
+        SELECT {ident['eid']} AS eid, (sa.value)::numeric AS v, sa.source, sa.reference
         FROM attribute_claims sa
         {ident['join']}
         WHERE sa.value ~ %(numre)s AND {_NO_ZERO_PERIOD}
     ),
     agg AS (
         SELECT eid, min(v) AS mn, max(v) AS mx,
-               count(DISTINCT v) AS n_values, count(DISTINCT source) AS n_sources
+               count(DISTINCT v) AS n_values, count(DISTINCT source) AS n_sources,
+               min(reference COLLATE "C") < max(reference COLLATE "C") AS more_than_one_reference
         FROM vals GROUP BY eid
     ),
     conflicted AS MATERIALIZED (
         SELECT eid, mn, mx, n_sources, (mx - mn) / mx AS spread
         FROM agg
-        WHERE n_values >= 2 AND n_sources >= 2 AND mx > 0
+        WHERE n_values >= 2 AND n_sources >= 2 AND more_than_one_reference AND mx > 0
           AND mx - mn > mx * %(threshold)s::numeric
     )
     """
@@ -892,14 +894,16 @@ def _attribute_conflict(attr: str, meta: dict, items: list[dict]) -> bool:
     if threshold is None:
         return False
     by_source: dict[str, set[Decimal]] = {}
+    references: set[str] = set()  # see identity/disagree.py
     for it in items:
         if it["qualifier"] is not None:  # a limit or a calculated value has no vote
             continue
         v = _num(it["value"])
         if v is not None and (v > 0 or attr != "period_days"):  # see _NO_ZERO_PERIOD
             by_source.setdefault(it["source"], set()).add(v)
+            references.update(it.get("references") or [it.get("source_ref") or it["source"]])
     values = {v for vs in by_source.values() for v in vs}
-    if len(by_source) < 2 or len(values) < 2:
+    if len(by_source) < 2 or len(references) < 2 or len(values) < 2:
         return False
     mx = max(values)
     # Cross-multiply exactly, matching SQL numeric arithmetic. Fraction avoids both binary
@@ -946,6 +950,14 @@ def _squashed(column: str) -> str:
     return f"translate(lower({column}), ' -', '')"
 
 
+def _names_typed(q: str) -> list[str]:
+    """What the filter looks for, squashed: the text itself, and the name the catalogs use where
+    they shorten it. "51 Pegasi" is 51 Peg to them (``api.spellings``)."""
+    typed = _squash(q)
+    shorter = (r.keys[0] for r in readings(q) if r.id_type is None and len(r.keys) == 1)
+    return list(dict.fromkeys([typed, *shorter])) if typed else []
+
+
 def _found_ctes(attr_level: str, only: str) -> str:
     """CTE ``found``: the rows of a ``conflicted`` set that go by what was typed, each with a name
     or designation that says so (``found_as``).
@@ -957,7 +969,7 @@ def _found_ctes(attr_level: str, only: str) -> str:
     key = _squashed("ei.id_value")
     # the KOI table pads its numbers: K00007.01 is KOI-7.01 everywhere else
     goes_by = f"""
-        CASE WHEN ei.id_type = 'name' THEN {key} LIKE %(within)s
+        CASE WHEN ei.id_type = 'name' THEN {key} LIKE ANY(%(within)s)
              ELSE {key} LIKE %(from_start)s OR ei.id_type || {key} LIKE %(from_start)s
                OR (ei.id_type = 'koi' AND 'koi' || ltrim(ei.id_value, 'K0') LIKE %(from_start)s)
         END"""
@@ -969,7 +981,7 @@ def _found_ctes(attr_level: str, only: str) -> str:
     named AS (
         SELECT ci.host_id, ci.eid, c.canonical_name AS label
         FROM candidate c JOIN candidate_identity ci ON ci.candidate_id = c.candidate_id
-        WHERE {_squashed('c.canonical_name')} LIKE %(within)s
+        WHERE {_squashed('c.canonical_name')} LIKE ANY(%(within)s)
         UNION ALL
         SELECT ci.host_id, ci.eid, {label}
         FROM entity_identifier ei JOIN candidate_identity ci ON ci.candidate_id = ei.candidate_id
@@ -977,7 +989,7 @@ def _found_ctes(attr_level: str, only: str) -> str:
         UNION ALL
         SELECT hi.host_id, NULL, s.canonical_name
         FROM star s JOIN host_identity hi ON hi.star_id = s.star_id
-        WHERE {_squashed('s.canonical_name')} LIKE %(within)s
+        WHERE {_squashed('s.canonical_name')} LIKE ANY(%(within)s)
         UNION ALL
         SELECT hi.host_id, NULL, {label}
         FROM entity_identifier ei JOIN host_identity hi ON hi.star_id = ei.star_id
@@ -1005,9 +1017,8 @@ def _conflict_page(
 
     A single statement, because the set is the expensive part of it. A page past the end has no
     rows and still says how long the list is."""
-    typed = _squash(q)
-    pattern = like_escape(typed)
-    found = _found_ctes(attr_level, only) if typed else f""",
+    names = _names_typed(q)
+    found = _found_ctes(attr_level, only) if names else f""",
     found AS (SELECT x.*, NULL::text AS found_as FROM conflicted x WHERE {only})"""
     with db.cursor() as cur:
         cur.execute(
@@ -1031,14 +1042,15 @@ def _conflict_page(
             LEFT JOIN page ON true
             ORDER BY page.place
             """,
-            {**params, "within": f"%{pattern}%", "from_start": f"{pattern}%"},
+            {**params, "within": [f"%{like_escape(name)}%" for name in names],
+             "from_start": f"{like_escape(names[0])}%" if names else None},
         )
         rows = cur.fetchall()
     whole = rows[0]
     page = [r for r in rows if r["candidate_id"] is not None]
     for r in page:
         # worth saying only where the names in the row do not show it
-        if any(typed in _squash(r[shown]) for shown in ("target", "host")):
+        if any(name in _squash(r[shown]) for shown in ("target", "host") for name in names):
             r["found_as"] = None
     return page, {
         "total": whole["total"],
@@ -1441,23 +1453,27 @@ def head_facts_for(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[st
                    (SELECT coalesce(json_agg(json_build_object(
                                'attribute', attribute, 'source', source, 'value', value,
                                'qualifier', qualifier, 'set_aside', set_aside,
-                               'canonical_disposition', canonical_disposition)
+                               'canonical_disposition', canonical_disposition,
+                               'references', papers)
                            ORDER BY attribute, source, value), '[]'::json)
+                    FROM (SELECT attribute, source, value, qualifier, set_aside,
+                                 canonical_disposition, json_agg(DISTINCT reference) AS papers
                     FROM (
                         SELECT sa.attribute, sa.source, sa.value, sa.qualifier,
                                dm.canonical_disposition,
-                               {set_aside('dm.canonical_disposition')} AS set_aside
+                               {set_aside('dm.canonical_disposition')} AS set_aside,
+                               {REFERENCE} AS reference
                         FROM source_assertion sa
                         LEFT JOIN disposition_mapping dm
                           ON sa.attribute = 'disposition'
                          AND dm.source = sa.source AND dm.source_value = sa.value
                         WHERE sa.candidate_id = ANY(m.cids)
-                        UNION
+                        UNION ALL
                         SELECT sa.attribute, sa.source, sa.value, sa.qualifier, NULL,
-                               {number_set_aside()}
+                               {number_set_aside()}, {REFERENCE}
                         FROM source_assertion sa
                         WHERE sa.star_id = ANY(m.sids)
-                    ) claims) AS claims,
+                    ) every_claim GROUP BY 1, 2, 3, 4, 5, 6) claims) AS claims,
                    (SELECT coalesce(json_object_agg(attribute, n), '{{}}'::json)
                     FROM (
                         SELECT x.attribute, count(DISTINCT x.source_ref) AS n

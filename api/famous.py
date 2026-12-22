@@ -58,6 +58,8 @@ def entry(facts: dict[str, Any], list_name: str, aliases: tuple[str, ...]) -> di
         "radius_re": facts.get("planet_radius_re"),
         # calculated | upper_limit | lower_limit when radius_re is not a measurement
         "radius_qualifier": facts["qualifiers"].get("planet_radius_re"),
+        # the mass on file is the least the planet can have, and so is a radius worked out from it
+        "mass_is_minimum": facts["qualifiers"].get("planet_mass_me") == "msini",
         "period_days": facts.get("period_days"),
         "disc_facility": facts.get("disc_facility"),
         "sources": _families(facts["claims"]),
@@ -191,7 +193,8 @@ def _details(p: dict[str, Any]) -> list[str]:
         lo, hi = range_text(*p["radius_range"])
         out.append(f"Radius claims range from {lo} to {hi} Earth radii.")
     elif p["radius_re"] is not None:
-        out.append(_RADIUS_TEXT[p["radius_qualifier"]].format(fmt(p["radius_re"])))
+        text = _RADIUS_TEXT[p["radius_qualifier"]].format(fmt(p["radius_re"]))
+        out.append(text.replace("the mass", "the minimum mass") if p["mass_is_minimum"] else text)
     if p["period_days"] is not None:
         out.append(f"Orbital period {fmt(p['period_days'])} days.")
     if p["sources"]:

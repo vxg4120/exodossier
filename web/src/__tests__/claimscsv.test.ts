@@ -43,9 +43,9 @@ describe("the claims as a spreadsheet", () => {
     expect(csv.charCodeAt(0)).toBe(0xfeff);
     expect(lines(csv.slice(1))).toEqual([
       "attribute,value,unit,kind,source,citation,link,retrieved,set_aside",
-      "planet_radius_re,1.12100000,R_earth,measurement,ps,Grimm et al. 2018,https://ui.adsabs.harvard.edu/abs/2018A%26A...613A..68G/abstract,2026-12-22,",
+      "planet_radius_re,1.12100000,R_earth,value,ps,Grimm et al. 2018,https://ui.adsabs.harvard.edu/abs/2018A%26A...613A..68G/abstract,2026-12-22,",
       "planet_radius_re,13.9,R_earth,estimate,pscomppars,,,,",
-      "planet_radius_re,4282.98,R_earth,measurement,ps,,,,from a replaced Kepler table",
+      "planet_radius_re,4282.98,R_earth,value,ps,,,,from a replaced Kepler table",
       "disposition,CONFIRMED,,verdict,koi,,,,",
       "",
     ]);
@@ -60,7 +60,7 @@ describe("the claims as a spreadsheet", () => {
 
   it("keeps a comma, a quote and a line break inside their cell", () => {
     const [, row] = lines(claimsCsv([group([{ source: "ps", value: 'a "b", c', observed_at: null }])]));
-    expect(row).toBe('planet_radius_re,"a ""b"", c",R_earth,measurement,ps,,,,');
+    expect(row).toBe('planet_radius_re,"a ""b"", c",R_earth,value,ps,,,,');
     const broken = claimsCsv([group([{ source: "ps", value: "a\r\nb", observed_at: null }])]);
     expect(broken).toContain('"a\r\nb"');
   });

@@ -171,7 +171,7 @@ describe("the list of periods", () => {
     answer = () => period;
     await open("/conflicts?tab=period");
     expect([...host.querySelectorAll(".tab")].map((t) => t.textContent)).toEqual([
-      "Disposition472", "Planet radius3,218", "Period378", "Host Teff768",
+      "Disposition472", "Planet radius3,218", "Period371", "Host Teff768",
     ]);
     expect(asked).toEqual(["?type=period&limit=40&offset=0"]);
     expect([...host.querySelectorAll("th")].map((h) => h.textContent)).toEqual([
@@ -193,11 +193,11 @@ describe("the landing page", () => {
   it("counts every list and opens it, and sends who wants all the dramatic cases to just those", async () => {
     counts = { ...stats, conflicts: { ...stats.conflicts, disposition_dramatic: 5 } };
     await open("/");
-    expect(host.textContent).toContain("3,218 planet radii, 378 orbital periods and 768 host star");
+    expect(host.textContent).toContain("3,218 planet radii, 371 orbital periods and 768 host star");
     expect(links()).toEqual([
       ["/conflicts?tab=disposition", "472"],
       ["/conflicts?tab=radius", "3,218"],
-      ["/conflicts?tab=period", "378"],
+      ["/conflicts?tab=period", "371"],
       ["/conflicts?tab=teff", "768"],
       ["/conflicts?dramatic=true", "all 5 in the conflict corpus →"],
     ]);

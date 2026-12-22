@@ -39,7 +39,7 @@ const KIND: Record<Qualifier, string> = {
 /** What kind of number it is, spelled out where a sign or a bare value would not say it (the list
     of claims and the spreadsheet). */
 export function kindWord(qualifier?: Qualifier | null): string {
-  return qualifier ? KIND[qualifier] : "measurement";
+  return qualifier ? KIND[qualifier] : "value";
 }
 
 /** The whole explanation, for a tooltip; undefined for a plain value. */

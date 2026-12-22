@@ -400,7 +400,7 @@ def test_the_list_and_the_page_agree_on_every_planet(db_conn, attribute):
     for row in db_conn.execute(
         f"""
         WITH {queries._identity_cte()}
-        SELECT {identity['eid']} AS eid, sa.source, sa.value, sa.qualifier,
+        SELECT {identity['eid']} AS eid, sa.source, sa.source_ref, sa.value, sa.qualifier,
                dm.canonical_disposition, {aside} AS set_aside
         FROM source_assertion sa
         {identity['join']}

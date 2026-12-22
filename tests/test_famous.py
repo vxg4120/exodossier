@@ -341,6 +341,7 @@ def test_a_famous_entry_is_the_contract_built_from_the_head_facts():
         "disposition": "CONFIRMED",
         "radius_re": 1.63,
         "radius_qualifier": None,
+        "mass_is_minimum": False,
         "period_days": 384.843,
         "disc_facility": "Kepler",
         "sources": ["NASA", "KOI"],
@@ -368,6 +369,10 @@ def test_the_list_says_when_a_famous_planets_radius_is_not_a_measurement(qualifi
     e = famous.entry(facts, "51 Pegasi b", ())
     assert e["radius_qualifier"] == qualifier
     assert text in famous._details(e)
+    # by the motion of its star alone a planet's mass is known as a minimum
+    facts["qualifiers"]["planet_mass_me"] = "msini"
+    assert text.replace("the mass", "the minimum mass") in famous._details(
+        famous.entry(facts, "51 Pegasi b", ()))
 
 
 def test_an_estimate_beside_one_measurement_is_no_range_of_claims():
@@ -749,6 +754,7 @@ def test_the_famous_payload_from_a_planted_graph(graph):
         "disposition": "CONFIRMED",
         "radius_re": 1.63,
         "radius_qualifier": None,
+        "mass_is_minimum": False,
         "period_days": 384.843,
         "disc_facility": "Kepler",
         "sources": ["NASA", "KOI"],

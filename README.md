@@ -39,8 +39,8 @@ TOI, KOI cumulative), on July 15, 2026:
   a false positive to another; in the dramatic kind one catalog calls it a FALSE POSITIVE and another
   CONFIRMED (e.g. *Kepler-1517 b*, *TOI-1836 c*).
 - **Planet radius**: planets whose radius differs by more than 10% between sources. A transit
-  measures the planet against its star, so in about half of them the gap is the star's. The widest
-  are fits that went wrong in automatic catalogs.
+  measures the planet against its star, so often the gap is the star's. The widest are fits that
+  went wrong in automatic catalogs.
 
 The site has today's counts (`/conflicts`, `/api/stats`). The first report, of July 15, 2026,
 counted 3,274 (3 dramatic) and 3,614 by a wider rule, so its figures do not compare with them:

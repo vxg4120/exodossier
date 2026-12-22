@@ -123,7 +123,10 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
           <h1 className="idhead__name">{candidate.name}</h1>
           <div className="idhead__host">
             host <span className="mono-hi">{star.name}</span>
-            {star.tic_id ? <span className="muted"> · TIC {star.tic_id}</span> : null}
+            {/* most hosts of a candidate have no other name than their TIC number */}
+            {star.tic_id && star.name !== `TIC ${star.tic_id}` ? (
+              <span className="muted"> · TIC {star.tic_id}</span>
+            ) : null}
           </div>
           {discovered ? <div className="idhead__host">{discovered}</div> : null}
           <div className="idhead__badges">

@@ -29,8 +29,11 @@ client = TestClient(app)
 
 class Plant:
     """Puts hosts and planets into the graph the way the nightly build does: a row, what it goes by
-    in the catalogs, and what each source says of it as ``attribute=[(source, value, ...), ...]``.
+    in the catalogs, and what each source says of it as ``attribute=[(source, value, ...), ...]``,
+    each value from a paper of its own unless ``paper`` names one.
     """
+
+    paper: str | None = None
 
     def __init__(self, conn):
         self.conn = conn
@@ -50,7 +53,8 @@ class Plant:
             for source, *values in said:
                 for n, value in enumerate(values):
                     self._new("source_assertion", **{column: owner}, source_key="k", source=source,
-                              attribute=attribute, value=value, source_ref=f"Paper {n}",
+                              attribute=attribute, value=value,
+                              source_ref=self.paper or f"{source}'s paper {n}",
                               observed_at=dt.datetime.now(dt.UTC), ingest_run_id=self.run)
         return owner
 
@@ -101,6 +105,8 @@ def lists(graph):
     # 442 stands in the middle of its star's TIC number, and in nothing it is called by
     wasp = plant.host("WASP-9", 990442990)
     plant.planet(wasp, "WASP-9 b", disposition=doubted)
+    peg = plant.host("51 Peg", teff_k=[("ps", "5000"), ("pscomppars", "5758")])
+    plant.planet(peg, "51 Peg b")
 
     trappist = plant.host("TRAPPIST-1", 278892590,
                           teff_k=[("ps", "2400"), ("pscomppars", "2566")])
@@ -165,6 +171,10 @@ def test_a_blank_filter_keeps_the_whole_list(lists, q):
     ("TRAPPIST-1 e", {"TRAPPIST-1 b": "TRAPPIST-1 e"}),
     ("TIC 278892590", {"TRAPPIST-1 b": "TIC 278892590"}),
     ("LP 714", {}),
+    # a constellation written out, and the name the planet was given
+    ("51 Pegasi b", {"51 Peg b": None}),
+    ("51 pegasi", {"51 Peg b": None}),
+    ("Dimidium", {"51 Peg b": None}),
 ])
 def test_a_list_of_hosts_is_searched_by_each_of_their_planets(lists, q, found):
     """Its row stands for the star and carries the name of one planet."""
@@ -264,6 +274,28 @@ def test_periods_more_than_one_percent_apart_are_listed_and_a_zero_is_no_period(
             for name, said in (("ps", ps), ("koi", koi))
             if (kept := [float(v) for v in said if float(v) > 0])
         }
+
+
+def test_the_solutions_of_one_paper_are_no_disagreement(graph):
+    """NASA's table holds both of them and the composite picks one: two sources, one paper."""
+    plant = Plant(graph)
+    plant.paper = "Han et al. 2019"
+    said = [("ps", "3140", "5480"), ("pscomppars", "5480")]
+    planet = plant.planet(plant.host("OGLE-2018-BLG-0740L"), "OGLE-2018-BLG-0740L b",
+                          period_days=said)
+
+    def disputed():
+        """In the list, on the planet's page and in the head of that page."""
+        page = queries.resolve_target(graph, planet)
+        head = queries.head_facts_for(graph, [planet])[planet]
+        return (queries.list_conflicts(graph, "period")["total"] == 1,
+                *("period_days" in facts["conflict_attributes"] for facts in (page, head)))
+
+    assert disputed() == (False, False, False)
+    # a second paper that gives one of the two is another opinion
+    plant.paper = "Ryu et al. 2020"
+    plant._owned("candidate_id", planet, {}, {"period_days": [("ps", "3140")]})
+    assert disputed() == (True, True, True)
 
 
 def test_a_temperature_or_a_radius_below_zero_is_not_the_period_rule_s_business(graph):

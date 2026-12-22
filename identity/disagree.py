@@ -24,6 +24,10 @@ A claim with a qualifier (a limit, a minimum mass, a value the Archive calculate
 does not count either. The qualifier says why, so its ``set_aside`` is empty like that of a claim
 that counts.
 
+And one reference does not disagree with itself. When a paper gives several solutions of the same
+data, ps holds them all and the composite table takes one of them: two sources, but the claims that
+count all cite one paper (``REFERENCE``), so there is nobody to disagree with it.
+
 The reasons are SQL, because the counts and the lists are; a query that hands claims to Python
 selects the same expression, so no reader decides for itself.
 """
@@ -43,6 +47,9 @@ NUM_RE = r"^-?[0-9]+\.?[0-9]*([eE][-+]?[0-9]+)?$"
 PLANET_VERDICTS = ("CONFIRMED", "KNOWN_PLANET", "CONTROVERSIAL")
 
 _SUPERSEDED_KOI = "Q1-Q(8|12|16) KOI Table|DR24 KOI Table"
+
+# SQL: who stands behind a claim (``sa``): the paper it cites, or a source that cites none.
+REFERENCE = "coalesce(sa.source_ref, sa.source)"
 
 
 def number_set_aside(claim: str = "sa") -> str:

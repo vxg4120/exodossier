@@ -78,7 +78,8 @@ export function About() {
             values whose relative spread, <code>(max − min) / max</code>, exceeds a threshold: 10% for
             planet radius, 1% for the orbital period, 5% for host effective temperature (Kane 2014 — a
             ~5% Teff error shifts the habitable-zone boundary ~10%, so HZ membership can flip). A
-            source that holds several publications keeps their full range. A transit measures a planet
+            source that holds several publications keeps their full range, but one paper that gives
+            several solutions does not disagree with itself. A transit measures a planet
             against its star, so a new size for the star moves the planet&rsquo;s radius too, and
             often that explains most of the gap. When TESS sees two transits far apart, the time
             between them is a whole number of orbits, and nobody can yet say how many. So where the

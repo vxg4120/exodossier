@@ -195,8 +195,8 @@ def test_a_snapshot_from_before_the_flags_still_builds(empty_catalog):
 # ---- a claim that is not a measurement never counts as a disagreement ------------------------
 
 
-def _item(source, value, qualifier=None):
-    return {"source": source, "value": value, "qualifier": qualifier}
+def _item(source, value, qualifier=None, paper=None):
+    return {"source": source, "value": value, "qualifier": qualifier, "source_ref": paper}
 
 
 def test_only_measurements_can_disagree():
@@ -210,6 +210,19 @@ def test_only_measurements_can_disagree():
         assert not disagree(_item("ps", "10"), _item("pscomppars", "20", qualifier))
     # ... and the measurements still do beside one
     assert disagree(_item("ps", "10"), _item("koi", "20"), _item("pscomppars", "15", "calculated"))
+
+
+def test_one_paper_does_not_disagree_with_itself():
+    """ps holds each solution a paper gives, and the composite table picks one of them."""
+    meta = queries.ATTRIBUTES["period_days"]
+    solutions = [_item("ps", "3140", paper="Han"), _item("ps", "5480", paper="Han"),
+                 _item("pscomppars", "5480", paper="Han")]
+    assert not queries._attribute_conflict("period_days", meta, solutions)
+    for other in (_item("ps", "3140", paper="Ryu"), _item("nea_toi", "5480")):
+        assert queries._attribute_conflict("period_days", meta, [*solutions, other])
+    # a limit from another paper is no second opinion
+    assert not queries._attribute_conflict(
+        "period_days", meta, [*solutions, _item("ps", "100", "lower_limit", paper="Ryu")])
 
 
 @pytest.mark.db
