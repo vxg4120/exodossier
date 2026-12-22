@@ -2,6 +2,8 @@
 
 _Generated 2026-07-15; light-curve data vintage 2026-07-15; 58 targets, 58 processed ok._
 
+_Corrected by hand on 2026-12-22, to what the report's code now says about the same run: the miss reasons of 1726.02, 2011.01 and 396.03, and the label of 4314.01. No number changed._
+
 **Framing.** This pipeline independently RECOVERS or FLAGS transit signals from raw TESS photometry and grades them against the known TFOPWG answer key. It does not confirm planets. A recovery = a BLS/TLS period within 1% of the catalog period or an integer harmonic, at depth-SNR ≥ 7.
 
 ## Gold planets: 16/20 known planets recovered
@@ -19,10 +21,10 @@ _Generated 2026-07-15; light-curve data vintage 2026-07-15; 58 targets, 58 proce
 | 1271.01 | KP | 6.135 | 6.135 | BLS | exact | 260.2 | 0.002 |
 | 5972.01 | KP | 3.525 | 3.525 | BLS | exact | 1520.1 | 0.000 |
 | 5789.01 | CP | 12.926 | 12.914 | TLS | exact | 15.2 | 0.010 |
-| 1726.02 | CP | 20.544 | MISS | - | - | - | strongest signal did not match catalog P (best SNR=48.8); wrong-alias/blend? |
-| 2011.01 | KP | 11.578 | MISS | - | - | - | shallow (217 ppm); best BLS/TLS SNR=30.8 < 7 |
+| 1726.02 | CP | 20.544 | MISS | - | - | - | strongest signal (SNR 48.8) is at 45.496 d, not at the catalog period |
+| 2011.01 | KP | 11.578 | MISS | - | - | - | strongest signal (SNR 30.8) is at 27.592 d, the period of HD 136352 c |
 | 2011.02 | KP | 27.592 | 27.592 | BLS | exact | 30.8 | 0.001 |
-| 396.03 | CP | 11.230 | MISS | - | - | - | shallow (209 ppm); best BLS/TLS SNR=26.5 < 7 |
+| 396.03 | CP | 11.230 | MISS | - | - | - | strongest signal (SNR 26.5) is at 3.585 d, the period of HR 858 b |
 | 1462.01 | CP | 2.178 | 2.178 | BLS | exact | 38.1 | 0.004 |
 | 144.01 | CP | 6.268 | 6.268 | BLS | exact | 95.5 | 0.002 |
 | 1469.01 | KP | 3.093 | 3.091 | TLS | exact | 21.0 | 0.003 |
@@ -57,7 +59,7 @@ These ARE eclipsing binaries / blends / false alarms. That the pipeline recovers
 | 886.01 | FP | 20.428 | 14.455 | 35.9 | signal |
 | 1051.01 | FA | 21.702 | 44.869 | 103.3 | signal |
 | 389.01 | FP | 13.459 | 13.459 | 59.2 | signal@catalog-P |
-| 4314.01 | FA | 73.581 | 37.002 | 24.8 | signal@catalog-P |
+| 4314.01 | FA | 73.581 | 37.002 | 24.8 | signal@harmonic x0.5 |
 | 1487.01 | FA | 23.288 | 17.587 | 15.6 | signal |
 | 1689.01 | FA | 9.124 | 45.696 | 59.7 | signal |
 | 1418.01 | FA | 0.676 | 0.677 | 41.9 | signal@catalog-P |

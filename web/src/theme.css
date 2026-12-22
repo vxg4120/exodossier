@@ -906,6 +906,11 @@ button {
   white-space: normal;
   color: var(--ink-dim);
 }
+/* ... and it stands under its result, in the same cell */
+.result-note {
+  display: block;
+  margin-top: 3px;
+}
 
 /* =============================================================================
    Search + results
@@ -1663,10 +1668,15 @@ button {
   .dtable .inline {
     flex-wrap: nowrap;
   }
-  /* the light-curve note, for the same reason: its column starts past the phone's right edge, so
-     one line each, like the chips, and every row is as tall as the pinned name says */
+  /* a cell that wraps on a wide screen, for the same reason: past the phone's right edge it keeps
+     to one line, like the chips, and every row is as tall as the pinned name says */
   .dtable .wrap-cell {
     white-space: nowrap;
+  }
+  /* the light-curve note stands beside that name, on screen, and wraps to the room left there */
+  .dtable .result-note {
+    min-width: 20ch;
+    white-space: normal;
   }
   /* tables that name their rows in the first column (conflicts, light curves) keep that
      column pinned while the rest scrolls under it (ported from orbital) */
@@ -2005,6 +2015,33 @@ button {
   color: var(--conflict);
 }
 
+/* how the sky stands at the chosen start, then what the forecast found */
+.ts-sky {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 12px;
+}
+.ts-sky__line {
+  margin: 0;
+  max-width: 84ch;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--ink-dim);
+}
+.ts-sky--note {
+  /* the start will not do as it is: a note with its way out, in the forecaster's own blue */
+  border: 1px solid var(--rule-2);
+  border-left: 2px solid var(--signal);
+  background: var(--surface-2);
+  padding: 10px 14px;
+}
+.ts-sky--note .ts-sky__line {
+  flex: 1 1 32ch;
+  color: var(--ink);
+}
+
 /* result summary strip */
 .ts-summary {
   display: flex;
@@ -2049,6 +2086,16 @@ button {
   padding: 3px 8px;
 }
 .ts-tally__chip .num {
+  color: var(--signal);
+}
+.ts-tally .label {
+  align-self: center;
+  margin-right: 4px;
+}
+.ts-streak {
+  color: var(--ink-faint);
+}
+.ts-streak.is-possible {
   color: var(--signal);
 }
 

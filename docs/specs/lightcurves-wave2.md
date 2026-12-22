@@ -80,9 +80,12 @@ tables hold nothing.
 - `GET /api/lightcurves/target/{candidate_id}`: one row, or 404 when the candidate is not in the
   slice.
 - Verdicts: gold planets `recovered` | `recovered_harmonic` | `missed`; gold false positives
-  `signal_at_catalog_period` | `signal` | `no_signal`; discovery `signal` | `below_threshold`; any
+  `signal_at_catalog_period` | `signal_at_harmonic` | `signal` | `no_signal` (the first three all
+  need SNR ≥ 7, and all count in `with_signal`); discovery `signal` | `below_threshold`; any
   cohort `pending` (no run), `running` (row still marked running) or `not_processed`
   (no_data / timeout / error).
+- `reason` of a `missed` planet: beyond the 50-day cap; or a strong signal at another period, with
+  the neighbour planet's name when it is within 1% of that planet's period; or no signal above 7.
 - Upstream: `pipeline/select_targets.py` fills `target`; `pipeline/process.py` fills
   `pipeline_run` + `detection` from the Parquet files under `data/lightcurves/` (on the laptop
   only: 211 MB, 749 files, 56 stars).
@@ -99,8 +102,9 @@ tables hold nothing.
 - A TOI dropped from the catalogs (or not yet re-linked) after a rebuild: the row still shows,
   named `TOI-<toi>`, with no link and no host.
 - A run row left in `running` (a crashed process) grades as `running`, not as a failure.
-- Discovery single-transit targets have no catalog period; the period columns show a dash and
-  the note shows the single-dip SNR.
+- Discovery single-transit targets have no catalog period. ExoFOP writes it as 0, which `target`
+  stores as it came and the API returns as null; the page says "not known", and the note says that
+  only one transit was seen, with the single-dip SNR.
 - Several runs for one target: only the latest (`max(pipeline_run_id)`) is graded, as in the
   report.
 
