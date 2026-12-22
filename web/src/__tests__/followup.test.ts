@@ -2,12 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   afterSettingsChange,
   defaultSite,
-  fromField,
   skyLine,
-  toField,
   type PassState,
 } from "../views/FollowUp";
 import { cannedForecast, SITES, type PassesResponse } from "../api/twoskies";
+import { fromField, readQuestion, toField, writeQuestion } from "../lib/forecast";
 
 const idle: PassState = { loading: false, data: null, error: null, stale: false };
 const data = { passes: [], n_found: 0, truncated: false } as unknown as PassesResponse;
@@ -49,6 +48,41 @@ describe("the form's defaults", () => {
       const s = defaultSite({ ra_deg: 0, dec_deg });
       expect(90 - Math.abs(s.lat - dec_deg), `declination ${dec_deg}`).toBeGreaterThanOrEqual(30);
     }
+  });
+});
+
+/** The address asks the question that the form holds, so a forecast can be kept and sent. */
+describe("the address of a forecast", () => {
+  const read = (query: string) => readQuestion(new URLSearchParams(query));
+
+  it("asks what was asked, to the last setting", () => {
+    const q = { ...read("ra=97.0957&dec=-65.5785&name=TOI-700&conflict=1"), site: "paranal", start: "2026-12-23T04:40", minutes: 120, within: 2 };
+    const address = writeQuestion({ ...q, target: q.target! }).toString();
+    expect(address).toBe(
+      "ra=97.0957&dec=-65.5785&name=TOI-700&conflict=1&site=paranal&start=2026-12-23T04%3A40&minutes=120&within=2",
+    );
+    expect(read(address)).toEqual(q);
+    expect(q.target).toMatchObject({ ...TOI_700, has_conflict: true });
+  });
+
+  it.each([
+    "",
+    "ra=&dec=",
+    "ra=300.18", // half a place in the sky, and Number(null) is 0
+    "ra=999&dec=22",
+    "ra=300&dec=-91",
+    "ra=abc&dec=1",
+  ])("has no target in %j", (query) => {
+    expect(read(query).target).toBeNull();
+  });
+
+  it("falls back to the form's own defaults for what it gets wrong", () => {
+    const plain = { site: null, start: null, minutes: 60, within: 5 };
+    expect(read("")).toEqual({ target: null, ...plain });
+    for (const start of ["yesterday", "2026-13-45T99:99", "2026-12-23", "2026-12-23T04:40:00Z"]) {
+      expect(read(`site=mars&start=${start}&minutes=61&within=`), start).toMatchObject(plain);
+    }
+    expect(read("ra=0&dec=0").target).toMatchObject({ ra_deg: 0, dec_deg: 0, host: "Selected candidate" });
   });
 });
 

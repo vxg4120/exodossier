@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
   getCongestionAstronomy,
   getPasses,
@@ -9,10 +9,20 @@ import {
   type PassesResponse,
   type SatPass,
   type SiteOption,
+  type TargetsResponse,
   type TwoSkyTarget,
 } from "../api/twoskies";
 import { useApi, type AsyncState } from "../hooks/useApi";
 import { dispositionMeta } from "../lib/dispositions";
+import {
+  fromField,
+  MINUTES,
+  readQuestion,
+  toField,
+  WITHIN_DEG,
+  writeQuestion,
+  type Question,
+} from "../lib/forecast";
 import { compact, fmtDateTime, fmtInt } from "../lib/format";
 import { planetPath } from "../lib/planetLink";
 import {
@@ -33,11 +43,6 @@ import { StatTile } from "../components/StatTile";
 import { CongestionHeatmap } from "../components/CongestionHeatmap";
 import { DataTable, type Column } from "../components/DataTable";
 import { Async, EmptyState, ErrorState, Loading } from "../components/States";
-
-/** The start field holds UTC, like every time on this page: read as the browser's own time zone, it
-    asked for the middle of the day at half of the observatories. */
-export const toField = (ms: number) => new Date(ms).toISOString().slice(0, 16);
-export const fromField = (value: string) => (value ? Date.parse(`${value}Z`) : NaN);
 
 /** The observatory a target starts on: the first preset it climbs well clear of the horizon at.
     Kitt Peak comes first, and a southern planet never rises there. */
@@ -207,41 +212,75 @@ const PASS_COLUMNS: Column<SatPass>[] = [
 /** ... and what a streak needs, when the API says. */
 const LIT_COLUMNS = [...PASS_COLUMNS.slice(0, 2), STREAK_COLUMN, ...PASS_COLUMNS.slice(2)];
 
+/** Marks the address that a forecast wrote. */
+const OWN = { ownForecast: true };
+
 export function FollowUp() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  const { state } = useLocation();
   const congestion = useApi(() => getCongestionAstronomy(), []);
   const targets = useApi(() => getTargets(), []);
 
-  // A candidate handed over from the Target page: /followup?ra=&dec=&name= — pre-fills the forecaster
-  // so checking follow-up passes is one click from vetting a candidate.
-  const prefill: TwoSkyTarget | null = useMemo(() => {
-    const ra = Number(params.get("ra"));
-    const dec = Number(params.get("dec"));
-    if (!Number.isFinite(ra) || !Number.isFinite(dec) || !params.get("ra") || !params.get("dec")) {
-      return null;
-    }
-    return {
-      candidate_id: null,
-      candidate: params.get("name") ?? "Selected candidate",
-      host: params.get("name") ?? "Selected candidate",
-      tic_id: null,
-      ra_deg: ra,
-      dec_deg: dec,
-      disposition: "", // the link does not carry it
-      has_conflict: params.get("conflict") === "1",
-      n_candidates: 1,
-      category: "custom",
-    };
-  }, [params]);
+  // The address that the visitor came with. A forecast run here is written into the address as well,
+  // and that is no arrival: the form must go on as it is.
+  const came = useRef(params);
+  if (!state?.ownForecast) came.current = params;
+  const question = readQuestion(came.current);
 
+  return (
+    <div className="view fadein">
+      <header className="vhead">
+        <div>
+          <h1 className="vhead__title">Follow-up · Two Skies</h1>
+          <p className="vhead__desc">
+            You confirm a TESS candidate from the ground — and you are no longer alone under the sky.
+            This bridge joins ExoDossier&rsquo;s exoplanet hosts to the live satellite catalog and asks
+            the follow-up observer&rsquo;s question: when you point a telescope at one of these
+            candidates to vet it, which satellites cross its line of sight during your window — and who
+            owns them.
+          </p>
+        </div>
+      </header>
+
+      {/* A visitor handed over from a planet's page came for the forecast, so it is the first thing
+          here for them: it stood one screen down, three on a phone, and nothing above it named the
+          planet. */}
+      {question.target ? null : <CrowdedSky congestion={congestion} />}
+      <Forecaster
+        key={came.current.toString()}
+        question={question}
+        targets={targets}
+        onRun={(q) => {
+          const next = writeQuestion(q);
+          if (next.toString() !== params.toString()) setParams(next, { replace: true, state: OWN });
+        }}
+      />
+      {question.target ? <CrowdedSky congestion={congestion} /> : null}
+    </div>
+  );
+}
+
+/** The form and its forecast. It opens on the question that the address asks, and runs it when that
+    is a whole one. */
+function Forecaster({
+  question,
+  targets,
+  onRun,
+}: {
+  question: Question;
+  targets: AsyncState<TargetsResponse>;
+  onRun: (asked: Parameters<typeof writeQuestion>[0]) => void;
+}) {
+  const [came] = useState(question);
+  const prefill = came.target;
   const [selected, setSelected] = useState<number>(0);
   // Null until the visitor chooses: the observatory then follows the target, and the start is
   // 22:00 on that observatory's own solar clock.
-  const [pickedSite, setPickedSite] = useState<string | null>(null);
-  const [editedWhen, setEditedWhen] = useState<string | null>(null);
+  const [pickedSite, setPickedSite] = useState<string | null>(came.site);
+  const [editedWhen, setEditedWhen] = useState<string | null>(came.start);
   const [now] = useState(() => Date.now());
-  const [windowMin, setWindowMin] = useState<number>(60);
-  const [sepDeg, setSepDeg] = useState<number>(5);
+  const [windowMin, setWindowMin] = useState<number>(came.minutes);
+  const [sepDeg, setSepDeg] = useState<number>(came.within);
   const [passes, setPasses] = useState<PassState>({
     loading: false,
     data: null,
@@ -267,11 +306,6 @@ export function FollowUp() {
   const when = editedWhen ?? toField(nextEvening(site, now));
   const start = fromField(when);
 
-  // When a candidate is handed over, jump the selection to it (index 0) once targets have loaded.
-  useEffect(() => {
-    if (prefill) setSelected(0);
-  }, [prefill]);
-
   // A forecast belongs to the target, start, site and window it was run with: when any of them
   // changes the old table goes, so the hint line above it can never describe another target's
   // passes — and the slot says the settings changed, so a forecast never vanishes without a word.
@@ -284,8 +318,9 @@ export function FollowUp() {
     setPasses(afterSettingsChange);
   }, [currentKey, when, site.key, windowMin, sepDeg]);
   // The button beside the next dark window sets the start and asks for its forecast in one press.
-  // This runs after the effect above has cleared the last one, with the new start in hand.
-  const [asked, setAsked] = useState(0);
+  // This runs after the effect above has cleared the last one, with the new start in hand. An
+  // address that asks for one forecast has it run at once.
+  const [asked, setAsked] = useState(prefill && came.start ? 1 : 0);
   useEffect(() => {
     if (asked) launch();
   }, [asked]);
@@ -304,6 +339,7 @@ export function FollowUp() {
     }
     const iso = new Date(start).toISOString();
     const mine = ++runId.current;
+    onRun({ target: current, site: site.key, start: when, minutes: windowMin, within: sepDeg });
     setPasses({ loading: true, data: null, error: null, stale: false });
     getPasses({ ra: current.ra_deg, dec: current.dec_deg, datetime: iso, site: site.key, window_min: windowMin, sep_deg: sepDeg })
       .then((data) => {
@@ -336,276 +372,262 @@ export function FollowUp() {
     `${optName(t)}  ·  ${dispositionMeta(t.disposition).label.toLowerCase()}`;
 
   return (
-    <div className="view fadein">
-      <header className="vhead">
-        <div>
-          <h1 className="vhead__title">Follow-up · Two Skies</h1>
-          <p className="vhead__desc">
-            You confirm a TESS candidate from the ground — and you are no longer alone under the sky.
-            This bridge joins ExoDossier&rsquo;s exoplanet hosts to the live satellite catalog and asks
-            the follow-up observer&rsquo;s question: when you point a telescope at one of these
-            candidates to vet it, which satellites cross its line of sight during your window — and who
-            owns them.
-          </p>
-        </div>
-      </header>
+    <Panel
+      title={prefill && current ? `Line of sight to ${current.host}` : "Line of sight"}
+      meta="illustrative · ground-based follow-up"
+    >
+      <div className="ts-caveat">
+        <span className="ts-caveat__title">Read this first — honest caveats</span>
+        <ul>
+          <li>
+            <strong>TESS itself is largely immune.</strong> It observes from a high lunar-resonant
+            orbit far above LEO. This tool is for <strong>ground-based follow-up</strong> — the
+            TFOP network and wide surveys that confirm TESS candidates from Earth.
+          </li>
+          <li>
+            <strong>Positions are approximate.</strong> The element sets are refreshed from
+            CelesTrak twice a day and from Space-Track once a day, and most were fitted within the
+            last day or two. Each one is still propagated forward from its own epoch, so positions
+            drift by arcminutes to degrees, and by more the further ahead the start is. They are
+            good for &ldquo;roughly which objects cross this patch of sky,&rdquo; not for
+            collision-grade work.
+          </li>
+          <li>
+            <strong>Every crossing is followed to the second.</strong> Each LEO payload whose path
+            comes within the threshold while the target is up is listed once, at its closest
+            approach. Rocket stages and debris are left out. The target&rsquo;s catalog position
+            is carried from the year 2000 to the date of the forecast, and refraction is ignored.
+          </li>
+          <li>
+            <strong>A streak needs a sunlit satellite and a dark sky.</strong> Both are checked at
+            each closest approach: whether the satellite is in the Earth&rsquo;s shadow, and
+            whether the Sun is more than 12° below the site&rsquo;s horizon. How bright a streak
+            would be is not estimated: a pass near the line of sight is a plausible contaminant,
+            not a certainty.
+          </li>
+        </ul>
+      </div>
 
-      {/* A visitor handed over from a planet's page came for the forecast, so it is the first thing
-          here for them: it stood one screen down, three on a phone, and nothing above it named the
-          planet. */}
-      {prefill ? null : <CrowdedSky congestion={congestion} />}
-
-      <Panel
-        title={prefill && current ? `Line of sight to ${current.host}` : "Line of sight"}
-        meta="illustrative · ground-based follow-up"
-      >
-        <div className="ts-caveat">
-          <span className="ts-caveat__title">Read this first — honest caveats</span>
-          <ul>
-            <li>
-              <strong>TESS itself is largely immune.</strong> It observes from a high lunar-resonant
-              orbit far above LEO. This tool is for <strong>ground-based follow-up</strong> — the
-              TFOP network and wide surveys that confirm TESS candidates from Earth.
-            </li>
-            <li>
-              <strong>Positions are approximate.</strong> The element sets are refreshed from
-              CelesTrak twice a day and from Space-Track once a day, and most were fitted within the
-              last day or two. Each one is still propagated forward from its own epoch, so positions
-              drift by arcminutes to degrees, and by more the further ahead the start is. They are
-              good for &ldquo;roughly which objects cross this patch of sky,&rdquo; not for
-              collision-grade work.
-            </li>
-            <li>
-              <strong>Every crossing is followed to the second.</strong> Each LEO payload whose path
-              comes within the threshold while the target is up is listed once, at its closest
-              approach. Rocket stages and debris are left out. The target&rsquo;s catalog position
-              is carried from the year 2000 to the date of the forecast, and refraction is ignored.
-            </li>
-            <li>
-              <strong>A streak needs a sunlit satellite and a dark sky.</strong> Both are checked at
-              each closest approach: whether the satellite is in the Earth&rsquo;s shadow, and
-              whether the Sun is more than 12° below the site&rsquo;s horizon. How bright a streak
-              would be is not estimated: a pass near the line of sight is a plausible contaminant,
-              not a certainty.
-            </li>
-          </ul>
-        </div>
-
-        <Async state={targets} loadingLabel="Loading targets">
-          {() => (
-            <>
-              <div className="ts-form">
-                <div className="ts-field ts-field--grow">
-                  <label className="ts-field__label" htmlFor="ts-target">
-                    Exoplanet target
-                  </label>
-                  <select
-                    id="ts-target"
-                    className="ts-select"
-                    value={selected}
-                    onChange={(e) => setSelected(Number(e.target.value))}
-                  >
-                    {prefill ? (
-                      <optgroup label="From the target page">
-                        <option value={0}>{optName(prefill)}</option>
-                      </optgroup>
-                    ) : null}
-                    <optgroup label="Famous systems">
-                      {famous.map((t) => (
-                        <option key={t.host} value={targetList.indexOf(t)}>
-                          {optLabel(t)}
-                        </option>
-                      ))}
+      <Async state={targets} loadingLabel="Loading targets">
+        {() => (
+          <>
+            <div className="ts-form">
+              <div className="ts-field ts-field--grow">
+                <label className="ts-field__label" htmlFor="ts-target">
+                  Exoplanet target
+                </label>
+                <select
+                  id="ts-target"
+                  className="ts-select"
+                  value={selected}
+                  onChange={(e) => setSelected(Number(e.target.value))}
+                >
+                  {prefill ? (
+                    <optgroup label="From the address">
+                      <option value={0}>{optName(prefill)}</option>
                     </optgroup>
-                    <optgroup label="Conflict-flagged (disputed disposition)">
-                      {conflict.map((t) => (
-                        <option key={t.host} value={targetList.indexOf(t)}>
-                          {optLabel(t)}
-                        </option>
-                      ))}
-                    </optgroup>
-                  </select>
-                </div>
-
-                <div className="ts-field">
-                  <label className="ts-field__label" htmlFor="ts-when">
-                    Start (UTC)
-                  </label>
-                  <input
-                    id="ts-when"
-                    ref={whenRef}
-                    className="ts-datetime"
-                    type="datetime-local"
-                    value={when}
-                    aria-invalid={formError ? true : undefined}
-                    aria-describedby="ts-when-note"
-                    onChange={(e) => {
-                      setEditedWhen(e.target.value);
-                      setFormError(null);
-                    }}
-                  />
-                  {formError ? (
-                    <p
-                      id="ts-when-note"
-                      role="alert"
-                      className="hint"
-                      style={{ color: "var(--err)", margin: 0 }}
-                    >
-                      {formError}
-                    </p>
-                  ) : (
-                    <p id="ts-when-note" className="hint" style={{ margin: 0 }}>
-                      {Number.isNaN(start)
-                        ? "no start set"
-                        : `${fmtDateTime(solarTime(site, start).toISOString())} solar time`}
-                    </p>
-                  )}
-                </div>
-
-                <div className="ts-field">
-                  <label className="ts-field__label" htmlFor="ts-site">
-                    Observatory
-                  </label>
-                  <select
-                    id="ts-site"
-                    ref={siteRef}
-                    className="ts-select"
-                    value={site.key}
-                    onChange={(e) => setPickedSite(e.target.value)}
-                  >
-                    {SITES.map((s) => (
-                      <option key={s.key} value={s.key}>
-                        {s.name}
+                  ) : null}
+                  <optgroup label="Famous systems">
+                    {famous.map((t) => (
+                      <option key={t.host} value={targetList.indexOf(t)}>
+                        {optLabel(t)}
                       </option>
                     ))}
-                  </select>
-                </div>
-
-                <div className="ts-field">
-                  <label className="ts-field__label" htmlFor="ts-window">
-                    Window
-                  </label>
-                  <select
-                    id="ts-window"
-                    className="ts-select"
-                    value={windowMin}
-                    onChange={(e) => setWindowMin(Number(e.target.value))}
-                  >
-                    <option value={30}>30 min</option>
-                    <option value={60}>60 min</option>
-                    <option value={120}>120 min</option>
-                    <option value={180}>180 min</option>
-                  </select>
-                </div>
-
-                <div className="ts-field">
-                  <label className="ts-field__label" htmlFor="ts-sep">
-                    Threshold
-                  </label>
-                  <select
-                    id="ts-sep"
-                    className="ts-select"
-                    value={sepDeg}
-                    onChange={(e) => setSepDeg(Number(e.target.value))}
-                  >
-                    <option value={1}>1°</option>
-                    <option value={2}>2°</option>
-                    <option value={5}>5°</option>
-                    <option value={10}>10°</option>
-                  </select>
-                </div>
-
-                <button
-                  ref={runRef}
-                  className="btn btn--submit"
-                  onClick={run}
-                  disabled={!current}
-                  aria-busy={passes.loading || undefined}
-                >
-                  {passes.loading ? "Propagating…" : "Run forecast"}
-                </button>
+                  </optgroup>
+                  <optgroup label="Conflict-flagged (disputed disposition)">
+                    {conflict.map((t) => (
+                      <option key={t.host} value={targetList.indexOf(t)}>
+                        {optLabel(t)}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
               </div>
 
-              {current ? (
-                <p className="hint">
-                  {current.host} · RA <span className="num">{current.ra_deg.toFixed(3)}°</span> / Dec{" "}
-                  <span className="num">{current.dec_deg.toFixed(3)}°</span>
-                  {current.candidate_id != null ? (
-                    <>
-                      {" "}
-                      ·{" "}
-                      <Link to={planetPath(current, current.candidate)} className="hint">
-                        view dossier ›
-                      </Link>
-                    </>
-                  ) : null}
-                  {current.has_conflict ? (
-                    <>
-                      {" "}
-                      · <span className="ts-conflict-dot">⚠ catalogs disagree on disposition</span>
-                    </>
-                  ) : null}
-                </p>
-              ) : null}
-
-              {/* one line that stays mounted, so a screen reader hears it change: the sky at the
-                  chosen start, then what the forecast found */}
-              <div className={line?.next || line?.better ? "ts-sky ts-sky--note" : "ts-sky"}>
-                <p className="ts-sky__line" role="status">
-                  {line?.text}
-                </p>
-                {line?.next ? (
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      setEditedWhen(toField(line.next!));
-                      setFormError(null);
-                      setAsked((n) => n + 1);
-                      // this button goes with the line it belongs to
-                      runRef.current?.focus();
-                    }}
+              <div className="ts-field">
+                <label className="ts-field__label" htmlFor="ts-when">
+                  Start (UTC)
+                </label>
+                <input
+                  id="ts-when"
+                  ref={whenRef}
+                  className="ts-datetime"
+                  type="datetime-local"
+                  value={when}
+                  aria-invalid={formError ? true : undefined}
+                  aria-describedby="ts-when-note"
+                  onChange={(e) => {
+                    setEditedWhen(e.target.value);
+                    setFormError(null);
+                  }}
+                />
+                {formError ? (
+                  <p
+                    id="ts-when-note"
+                    role="alert"
+                    className="hint"
+                    style={{ color: "var(--err)", margin: 0 }}
                   >
-                    Forecast from {hm(new Date(line.next).toISOString())} UTC
-                  </button>
-                ) : line?.better ? (
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      setPickedSite(line.better!.key);
-                      siteRef.current?.focus();
-                    }}
-                  >
-                    Switch to {line.better.place}
-                  </button>
-                ) : null}
-              </div>
-
-              <div style={{ marginTop: 14 }}>
-                {passes.loading ? (
-                  <Loading label="SGP4-propagating the LEO catalog" />
-                ) : passes.error ? (
-                  <ErrorState message={passes.error} onRetry={run} />
-                ) : passes.data ? (
-                  <PassesResult data={passes.data} />
-                ) : passes.stale ? (
-                  <EmptyState
-                    title="Forecast out of date"
-                    message="The settings changed since the last run. Run the forecast again for this target, time and window."
-                  />
+                    {formError}
+                  </p>
                 ) : (
-                  <EmptyState
-                    title="No forecast yet"
-                    message="Pick a target, time and observatory, then run the forecast."
-                  />
+                  <p id="ts-when-note" className="hint" style={{ margin: 0 }}>
+                    {Number.isNaN(start)
+                      ? "no start set"
+                      : `${fmtDateTime(solarTime(site, start).toISOString())} solar time`}
+                  </p>
                 )}
               </div>
-            </>
-          )}
-        </Async>
-      </Panel>
 
-      {prefill ? <CrowdedSky congestion={congestion} /> : null}
-    </div>
+              <div className="ts-field">
+                <label className="ts-field__label" htmlFor="ts-site">
+                  Observatory
+                </label>
+                <select
+                  id="ts-site"
+                  ref={siteRef}
+                  className="ts-select"
+                  value={site.key}
+                  onChange={(e) => setPickedSite(e.target.value)}
+                >
+                  {SITES.map((s) => (
+                    <option key={s.key} value={s.key}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="ts-field">
+                <label className="ts-field__label" htmlFor="ts-window">
+                  Window
+                </label>
+                <select
+                  id="ts-window"
+                  className="ts-select"
+                  value={windowMin}
+                  onChange={(e) => setWindowMin(Number(e.target.value))}
+                >
+                  {MINUTES.map((m) => (
+                    <option key={m} value={m}>
+                      {m} min
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="ts-field">
+                <label className="ts-field__label" htmlFor="ts-sep">
+                  Threshold
+                </label>
+                <select
+                  id="ts-sep"
+                  className="ts-select"
+                  value={sepDeg}
+                  onChange={(e) => setSepDeg(Number(e.target.value))}
+                >
+                  {WITHIN_DEG.map((d) => (
+                    <option key={d} value={d}>
+                      {d}°
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                ref={runRef}
+                className="btn btn--submit"
+                onClick={run}
+                disabled={!current}
+                aria-busy={passes.loading || undefined}
+              >
+                {passes.loading ? "Propagating…" : "Run forecast"}
+              </button>
+            </div>
+
+            {current ? (
+              <p className="hint">
+                {current.host} · RA <span className="num">{current.ra_deg.toFixed(3)}°</span> / Dec{" "}
+                <span className="num">{current.dec_deg.toFixed(3)}°</span>
+                {current.candidate_id != null ? (
+                  <>
+                    {" "}
+                    ·{" "}
+                    <Link to={planetPath(current, current.candidate)} className="hint">
+                      view dossier ›
+                    </Link>
+                  </>
+                ) : null}
+                {current.has_conflict ? (
+                  <>
+                    {" "}
+                    · <span className="ts-conflict-dot">⚠ catalogs disagree on disposition</span>
+                  </>
+                ) : null}
+              </p>
+            ) : null}
+
+            {/* one line that stays mounted, so a screen reader hears it change: the sky at the
+                chosen start, then what the forecast found */}
+            <div className={line?.next || line?.better ? "ts-sky ts-sky--note" : "ts-sky"}>
+              <p className="ts-sky__line" role="status">
+                {line?.text}
+              </p>
+              {line?.next ? (
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setEditedWhen(toField(line.next!));
+                    setFormError(null);
+                    setAsked((n) => n + 1);
+                    // this button goes with the line it belongs to
+                    runRef.current?.focus();
+                  }}
+                >
+                  Forecast from {hm(new Date(line.next).toISOString())} UTC
+                </button>
+              ) : line?.better ? (
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setPickedSite(line.better!.key);
+                    siteRef.current?.focus();
+                  }}
+                >
+                  Switch to {line.better.place}
+                </button>
+              ) : null}
+            </div>
+
+            <div style={{ marginTop: 14 }}>
+              {passes.loading ? (
+                <Loading label="SGP4-propagating the LEO catalog" />
+              ) : passes.error ? (
+                <ErrorState message={passes.error} onRetry={run} />
+              ) : passes.data ? (
+                <>
+                  <p className="hint">
+                    The address of this page now asks for this forecast. Save it or send it, and it
+                    runs again on the newest element sets.
+                  </p>
+                  <PassesResult data={passes.data} />
+                </>
+              ) : passes.stale ? (
+                <EmptyState
+                  title="Forecast out of date"
+                  message="The settings changed since the last run. Run the forecast again for this target, time and window."
+                />
+              ) : (
+                <EmptyState
+                  title="No forecast yet"
+                  message="Pick a target, time and observatory, then run the forecast."
+                />
+              )}
+            </div>
+          </>
+        )}
+      </Async>
+    </Panel>
   );
 }
 

@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cannedForecast, type PassesResponse } from "../api/twoskies";
 import fixture from "../api/fixtures/twoskies.json";
@@ -53,10 +53,17 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+/** The rail's link to the page, and what the address holds. */
+let address = "";
+function Rail() {
+  address = useLocation().search;
+  return <Link to="/followup">Follow-up</Link>;
+}
 const open = (query = "") =>
   act(async () =>
     root.render(
       <MemoryRouter initialEntries={[`/followup${query}`]}>
+        <Rail />
         <FollowUp />
       </MemoryRouter>,
     ),
@@ -235,6 +242,65 @@ describe("the forecast", () => {
     expect(host.querySelector(".ts-summary")).toBeNull();
     expect(host.textContent).toContain("Forecast out of date");
     expect(line()).toBe("At this start HD 189733 is 36° up at Kitt Peak and the sky is dark.");
+  });
+});
+
+describe("a forecast in the address", () => {
+  const titles = () => [...host.querySelectorAll(".panel__title")].map((t) => t.textContent);
+
+  it("is written there when it runs, and the page stays as it is", async () => {
+    await open();
+    await set("site", "la_palma");
+    await set("window", "120");
+    expect(address).toBe(""); // choosing is not asking
+    await press(/Run forecast/);
+    const [first] = fixture.targets.targets;
+    expect(Object.fromEntries(new URLSearchParams(address))).toMatchObject({
+      name: first.host,
+      ra: String(first.ra_deg),
+      site: "la_palma",
+      start: field("when").value,
+      minutes: "120",
+      within: "5",
+    });
+    expect(titles()).toEqual(["The sky is getting crowded", "Line of sight"]);
+    expect(asked).toHaveLength(1);
+    expect(host.textContent).toContain("The address of this page now asks for this forecast.");
+  });
+
+  it("is run at once for whoever opens it, with every setting", async () => {
+    await open("?ra=97.0957&dec=-65.5785&name=TOI-700&site=siding_spring&start=2026-12-24T12:10&minutes=30&within=10");
+    expect(asked).toEqual([
+      { ra: "97.0957", dec: "-65.5785", datetime: "2026-12-24T12:10:00.000Z", site: "siding_spring", window_min: "30", sep_deg: "10" },
+    ]);
+    expect(["when", "site", "window", "sep"].map((id) => field(id).value)).toEqual([
+      "2026-12-24T12:10",
+      "siding_spring",
+      "30",
+      "10",
+    ]);
+    expect(titles()[0]).toBe("Line of sight to TOI-700");
+    expect(host.querySelector(".ts-summary")).not.toBeNull();
+  });
+
+  it("is not run for a planet handed over: the visitor has not asked yet", async () => {
+    await open(`${HD_189733}&site=paranal`);
+    expect(asked).toEqual([]);
+    expect(field("site").value).toBe("paranal");
+  });
+
+  it("is over when the page is opened anew", async () => {
+    await open(HD_189733);
+    await press(/Forecast from/);
+    await set("sep", "2");
+    await act(async () => host.querySelector("a")!.click());
+    expect(address).toBe("");
+    expect(titles()).toEqual(["The sky is getting crowded", "Line of sight"]);
+    expect([field("sep").value, text("#ts-target optgroup option")]).toEqual([
+      "5",
+      expect.stringContaining(fixture.targets.targets[0].host),
+    ]);
+    expect(host.querySelector(".ts-summary")).toBeNull();
   });
 });
 
