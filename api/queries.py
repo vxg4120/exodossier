@@ -1100,7 +1100,7 @@ def head_facts_for(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[st
             SELECT grp.asked, rep.candidate_id AS eid, rep.canonical_name AS name,
                    rep.disposition, rep.period_days, rep.planet_radius_re, rep.planet_mass_me,
                    rep.semi_major_axis_au, rep.discovery_method, rep.disc_year,
-                   rep.disc_facility, rep.qualifiers,
+                   rep.disc_facility, rep.qualifiers || s.qualifiers AS qualifiers,
                    s.canonical_name AS host, s.tic_id, s.teff_k, s.distance_pc,
                    (SELECT coalesce(json_agg(json_build_object(
                                'attribute', attribute, 'source', source, 'value', value,

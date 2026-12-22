@@ -95,7 +95,7 @@ function PartValue({ part, attribute }: { part: ClaimPart; attribute: string }) 
       {/* an estimate or a limit takes no part in a disagreement, so it never wears its colour */}
       <span className={`claim__val${part.qualifier ? " is-apart" : ""}`}>
         {fmtQualified(part.min, part.qualifier)}
-        {lo === hi ? null : ` – ${hi}`}
+        {lo === hi ? null : ` – ${fmtQualified(part.max, part.qualifier)}`}
       </span>
       {tag ? <span className="qual">{tag}</span> : null}
       {part.count > 1 ? <span className="claim__canon">×{part.count}</span> : null}

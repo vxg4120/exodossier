@@ -241,7 +241,8 @@ def description_for(facts: dict[str, Any]) -> str:
     if teff and "teff_k" in facts["conflict_attributes"]:
         sentences.append(teff)
     elif facts.get("teff_k") is not None:
-        sentences.append(f"Host Teff {fmt(facts['teff_k'])} K.")
+        bound = _BOUND.get(facts["qualifiers"].get("teff_k"), "")
+        sentences.append(f"Host Teff {bound}{fmt(facts['teff_k'])} K.")
     if facts.get("period_days") is not None:
         bound = _BOUND.get(facts["qualifiers"].get("period_days"), "")
         sentences.append(f"Orbital period {bound}{fmt(facts['period_days'])} days.")

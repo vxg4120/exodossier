@@ -290,6 +290,7 @@ export interface NewPlanet {
   radius_re: number | null;
   radius_qualifier?: Qualifier | null;
   period_days: number | null;
+  period_qualifier?: Qualifier | null;
   first_seen: string;
 }
 

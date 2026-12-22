@@ -69,6 +69,11 @@ _RADIUS_QUALIFIER = """
          WHEN extra->>'pl_radelim' = '1' THEN 'upper_limit'
          WHEN extra->>'pl_radelim' = '-1' THEN 'lower_limit' END
 """
+# A period is never calculated, but it can be a limit: a planet seen on part of one orbit has
+# "more than 5,300 days".
+_PERIOD_QUALIFIER = """
+    CASE extra->>'pl_orbperlim' WHEN '1' THEN 'upper_limit' WHEN '-1' THEN 'lower_limit' END
+"""
 
 _SNAPSHOTS = {
     "pscomppars": ("nea", "tap_pscomppars", "raw_pscomppars"),
@@ -287,7 +292,8 @@ def _confirmed(cur: psycopg.Cursor, snaps: list[dict]) -> dict[str, Any]:
             f"""
             SELECT DISTINCT ON (pl_name)
                    pl_name, hostname, disc_facility, planet_radius_re, period_days,
-                   {_RADIUS_QUALIFIER} AS radius_qualifier
+                   {_RADIUS_QUALIFIER} AS radius_qualifier,
+                   {_PERIOD_QUALIFIER} AS period_qualifier
             FROM raw_pscomppars
             WHERE ingest_run_id = %(run)s AND pl_name = ANY(%(names)s)
             ORDER BY pl_name, raw_id
@@ -302,6 +308,7 @@ def _confirmed(cur: psycopg.Cursor, snaps: list[dict]) -> dict[str, Any]:
                 "radius_re": _f(r["planet_radius_re"]),
                 "radius_qualifier": r["radius_qualifier"],
                 "period_days": _f(r["period_days"]),
+                "period_qualifier": r["period_qualifier"],
                 "first_seen": first_seen(partial[r["pl_name"]], run_dates),
             }
             for r in cur.fetchall()
@@ -309,6 +316,7 @@ def _confirmed(cur: psycopg.Cursor, snaps: list[dict]) -> dict[str, Any]:
     # newest first; inside one snapshot there is no finer arrival order, so by name
     rows.sort(key=lambda r: r["pl_name"])
     rows.sort(key=lambda r: r["first_seen"], reverse=True)
+    timed = [r for r in rows if r["period_qualifier"] is None]  # a limit holds no record
 
     return {
         "series": series,
@@ -326,8 +334,8 @@ def _confirmed(cur: psycopg.Cursor, snaps: list[dict]) -> dict[str, Any]:
         "records": {
             "smallest": record([r for r in rows if measured_radius(r) is not None], "radius_re",
                                largest=False),
-            "shortest_period": record(rows, "period_days", largest=False),
-            "longest_period": record(rows, "period_days", largest=True),
+            "shortest_period": record(timed, "period_days", largest=False),
+            "longest_period": record(timed, "period_days", largest=True),
         },
     }
 
