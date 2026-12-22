@@ -3187,9 +3187,8 @@ button {
     height: auto !important;
     aspect-ratio: 1;
   }
-  /* the drawings of a planet's claims were measured on the screen: wider than the paper, their
-     right end was cut off */
-  .strip .story-svg {
+  /* the drawings were measured on the screen: wider than the paper, their right end was cut off */
+  .story-svg {
     max-width: 100%;
     height: auto;
   }

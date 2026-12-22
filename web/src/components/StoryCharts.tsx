@@ -7,7 +7,8 @@ import { TfopwgBadge } from "./DispositionBadge";
 
 /* Hand-rolled story visuals in the CongestionHeatmap manner: plain SVG and CSS, no chart
    library. The SVGs render at their container's measured pixel width rather than scaling a
-   viewBox, so type stays at its token size on a phone instead of shrinking with the plot. */
+   viewBox, so type stays at its token size on a phone instead of shrinking with the plot. They
+   have a viewBox all the same, for paper: it is narrower than the screen they were measured on. */
 
 /** 1, 2 or 5 times a power of ten: the step for roughly `n` ticks across `span`. */
 function niceStep(span: number, n: number): number {
@@ -79,7 +80,7 @@ export function SnapshotSteps({ points }: { points: ConfirmedPoint[] }) {
 
   return (
     <div className="story-plot" ref={ref}>
-      <svg className="story-svg" width={W} height={H} role="img" aria-label={summary}>
+      <svg className="story-svg" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary}>
         {ticks.map((t) => (
           <g key={t}>
             <line className="story-grid" x1={m.l} x2={W - m.r} y1={y(t)} y2={y(t)} />
@@ -136,8 +137,9 @@ export function MonthBars({ months }: { months: { month: string; count: number; 
   const plotH = H - m.t - m.b;
   const band = plotW / months.length;
   const barW = Math.max(Math.min(band * 0.64, 34), 5);
-  const max = Math.max(...months.map((d) => d.count), 1);
-  const peak = months.findIndex((d) => d.count === max);
+  const most = Math.max(...months.map((d) => d.count));
+  const max = Math.max(most, 1);
+  const peak = months.findIndex((d) => d.count === most);
   const roomy = band >= 24;
   const everyMonth = band >= 30;
   const base = m.t + plotH;
@@ -146,12 +148,12 @@ export function MonthBars({ months }: { months: { month: string; count: number; 
 
   const summary =
     `TOIs alerted per month for ${months.length} months, ${fmtMonth(months[0].month)} to ` +
-    `${fmtMonth(months[months.length - 1].month)}. The busiest month was ` +
-    `${fmtMonth(months[peak].month)} with ${fmtInt(max)}.`;
+    `${fmtMonth(months[months.length - 1].month)}. ` +
+    (most === 0 ? "None was alerted." : `The busiest month was ${fmtMonth(months[peak].month)} with ${fmtInt(most)}.`);
 
   return (
     <div className="story-plot" ref={ref}>
-      <svg className="story-svg" width={W} height={H} role="img" aria-label={summary}>
+      <svg className="story-svg" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary}>
         <line className="story-baseline" x1={m.l} x2={W - m.r} y1={base} y2={base} />
         {months.map((d, i) => {
           const cx = m.l + band * i + band / 2;
