@@ -438,6 +438,30 @@ def test_the_payload_is_computed_once_and_dropped_on_a_graph_rebuild(monkeypatch
 
 
 @pytest.mark.usefixtures("_cold_famous")
+def test_a_payload_read_before_a_rebuild_is_not_kept_after_it(monkeypatch):
+    """It takes seconds to compute and is kept for hours, and the rebuild waits for no reader."""
+    import api.deps
+
+    @contextlib.contextmanager
+    def bounded(**kwargs):
+        yield object()
+
+    graph = ["old", "new"]
+
+    def compute(conn):
+        read = graph.pop(0)
+        if read == "old":  # another request notices the rebuild that commits meanwhile
+            graph_stamp.graph.observe("build-2")
+        return {"planets": [], "missing": [read]}
+
+    monkeypatch.setattr(api.deps, "bounded_db", bounded)
+    monkeypatch.setattr(graph_stamp.graph, "check", lambda: None)
+    monkeypatch.setattr(famous, "compute", compute)
+    graph_stamp.graph.observe("build-1")
+    assert [famous.payload()["missing"] for _ in range(3)] == [["old"], ["new"], ["new"]]
+
+
+@pytest.mark.usefixtures("_cold_famous")
 def test_a_failed_computation_is_not_cached(monkeypatch):
     import api.deps
 

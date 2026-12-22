@@ -361,6 +361,19 @@ def test_newest_arrivals_fall_back_to_the_snapshots_without_a_release_date():
     assert st.newest_arrivals([]) == ([], 0)
 
 
+def test_the_planets_left_out_are_counted_with_the_kind_of_date_the_list_ends_on():
+    """NASA releases on Thursdays, and so does the odd month begin: October 1, 2026. The page says
+    of the ones left out that they 'were released on October 1' or 'arrived between' two snapshots,
+    whichever is true of the last one listed, so the two must not be added up."""
+    released = [_arrival(f"HD {n} b", "2026-10-01", "2026-11-01") for n in range(100, 114)]
+    by_october = [_arrival(f"{name} b", None, "2026-10-01") for name in ("Gaia-9001", "TOI-9001")]
+    shown, more = st.newest_arrivals(by_october + released)
+    assert {r["released"] for r in shown} == {"2026-10-01"} and more == 2
+
+    shown, more = st.newest_arrivals(by_october + released[:11])
+    assert shown[-1]["pl_name"] == "Gaia-9001 b" and more == 1
+
+
 def test_the_page_is_as_old_as_the_older_of_its_two_sources(monkeypatch):
     """With ExoFOP down for a month the figures still said they were tonight's."""
     monkeypatch.setattr(st, "_snapshots", lambda cur: {

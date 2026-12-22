@@ -165,6 +165,7 @@ def payload() -> dict[str, Any]:
         _recent_failure()  # the computation this request waited on failed
         from api.deps import bounded_db
 
+        cleared = famous_cache.cleared
         try:
             with bounded_db(statement_timeout_ms=10_000) as conn:
                 value = compute(conn)
@@ -172,7 +173,7 @@ def payload() -> dict[str, Any]:
             _failed["at"], _failed["error"] = time.monotonic(), exc
             raise
         _failed["at"] = _failed["error"] = None
-        famous_cache.put(_KEY, value)
+        famous_cache.put(_KEY, value, cleared=cleared)
         return value
 
 
