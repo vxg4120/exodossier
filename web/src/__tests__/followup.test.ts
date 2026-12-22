@@ -79,7 +79,8 @@ describe("the address of a forecast", () => {
   it("falls back to the form's own defaults for what it gets wrong", () => {
     const plain = { site: null, start: null, minutes: 60, within: 5 };
     expect(read("")).toEqual({ target: null, ...plain });
-    for (const start of ["yesterday", "2026-13-45T99:99", "2026-12-23", "2026-12-23T04:40:00Z"]) {
+    const impossible = ["2026-02-30T19:30", "2026-12-23T24:00"]; // a browser reads them as the next day
+    for (const start of ["yesterday", "2026-13-45T99:99", "2026-12-23", "2026-12-23T04:40:00Z", ...impossible]) {
       expect(read(`site=mars&start=${start}&minutes=61&within=`), start).toMatchObject(plain);
     }
     expect(read("ra=0&dec=0").target).toMatchObject({ ra_deg: 0, dec_deg: 0, host: "Selected candidate" });
@@ -96,7 +97,7 @@ describe("skyLine before a forecast", () => {
   });
 
   it("names daylight, twilight and a target that is down, with the next dark window", () => {
-    const later = "HD 189733 is next up in the dark on 2026-12-23 from 01:25 UTC.";
+    const later = "HD 189733 is next up in the dark on 2026-12-23 from 01:25 to 02:40 UTC.";
     const next = at("2026-12-23T01:25Z");
     expect(skyLine(HD_189733, kitt, at("2026-12-22T21:00Z"), 60, null)).toEqual({
       text: `At this start it is daytime at Kitt Peak: the Sun is 30° up. ${later}`,
@@ -109,7 +110,7 @@ describe("skyLine before a forecast", () => {
     expect(skyLine(HD_189733, kitt, at("2026-12-23T08:00Z"), 60, null)).toEqual({
       text:
         "At this start HD 189733 is below the horizon at Kitt Peak. " +
-        "It is next up in the dark on 2026-12-24 from 01:30 UTC.",
+        "It is next up in the dark on 2026-12-24 from 01:30 to 02:35 UTC.",
       next: at("2026-12-24T01:30Z"),
     });
   });
@@ -125,6 +126,23 @@ describe("skyLine before a forecast", () => {
     const now = at("2026-12-22T18:00Z");
     expect(skyLine(HD_189733, kitt, start, 60, null, now).next).toBe(at("2026-12-23T01:25Z"));
     expect(skyLine(HD_189733, kitt, start, 60, null).next).toBe(at("2026-12-24T01:30Z"));
+  });
+
+  it("says that a window is over, and offers the next one from today", () => {
+    // a forecast of 14 December that was kept, opened on the 22nd
+    const now = at("2026-12-22T19:59Z");
+    const k2 = { host: "K2-18", ra_deg: 172.560141, dec_deg: 7.5878315 };
+    const down = skyLine(k2, kitt, at("2026-12-14T05:26Z"), 60, null, now);
+    expect(down.text).toMatch(
+      /^This window is over\. At this start K2-18 is below the horizon at Kitt Peak\. It is next up in the dark on 2026-12-23 from /,
+    );
+    const up = skyLine(CNC_55, kitt, at("2026-12-14T06:30Z"), 60, null, now);
+    expect(up.text).toMatch(
+      /^This window is over\. At this start 55 Cnc is \d+° up at Kitt Peak and the sky is dark\. 55 Cnc is next up in the dark on 2026-12-23 from /,
+    );
+    for (const line of [down, up]) expect(line.next).toBeGreaterThan(now);
+    // while it lasts it is not over
+    expect(skyLine(CNC_55, kitt, at("2026-12-23T05:26Z"), 60, null, at("2026-12-23T06:25Z")).next).toBeUndefined();
   });
 
   it("sends a target that never rises to an observatory where it does", () => {
@@ -162,7 +180,7 @@ describe("skyLine after a forecast", () => {
       text:
         "It is daytime at Kitt Peak for this whole window: the Sun is 30° up at the start and 23° up " +
         "at the end. Nothing can leave a streak then. " +
-        "HD 189733 is next up in the dark on 2026-12-23 from 01:25 UTC.",
+        "HD 189733 is next up in the dark on 2026-12-23 from 01:25 to 02:40 UTC.",
       next: at("2026-12-23T01:25Z"),
     });
   });
@@ -177,7 +195,7 @@ describe("skyLine after a forecast", () => {
       "The sky at Kitt Peak is dark for only part of this window, 01:25 to 01:40 UTC. " +
         "2 of the 6 satellites that come within 5° of HD 189733 can leave a streak. " +
         "The other 4 cross in the Earth's shadow or while the sky is bright. " +
-        "HD 189733 is next up in the dark on 2026-12-23 from 01:25 UTC.",
+        "HD 189733 is next up in the dark on 2026-12-23 from 01:25 to 02:40 UTC.",
     );
     expect(dusk.next).toBe(at("2026-12-23T01:25Z"));
   });

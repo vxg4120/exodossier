@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   getCongestionAstronomy,
   getPasses,
@@ -32,10 +32,12 @@ import {
   MIN_ALT_DEG,
   nextDarkWindow,
   nextEvening,
+  noonBefore,
   ofDate,
   PLAN_ALT_DEG,
   solarTime,
   sunAltitude,
+  type DarkWindow,
   type SkyPoint,
 } from "../lib/sky";
 import { Panel } from "../components/Panel";
@@ -99,7 +101,7 @@ function streakSentence(n: number, streaks: number, within: string, allDark: boo
 
 export interface SkyLine {
   text: string;
-  /** Epoch ms of the next dark window with the target up, when this one is not that. */
+  /** Epoch ms at which the next dark window with the target up begins, when this one is not that. */
   next?: number;
   /** An observatory the target does rise at, when it never does at this one. */
   better?: SiteOption;
@@ -108,7 +110,8 @@ export interface SkyLine {
 /** The line under the form. Before a forecast: how the sky stands at the chosen start, so that a
     start in daylight or with the target down shows before it is run, with the next one that
     would do. After it: what the forecast found, daylight first. `from` is where the search for
-    the next one begins. Exported for its unit test. */
+    the next one begins; when that is after the window, the window is over, as it is for whoever
+    opens the forecast a week later. Exported for its unit test. */
 export function skyLine(
   target: SkyPoint & { host: string },
   site: SiteOption,
@@ -119,12 +122,22 @@ export function skyLine(
 ): SkyLine {
   const { host } = target;
   const next = () => {
-    const at = nextDarkWindow(target, site, from, minutes);
+    const dark = nextDarkWindow(target, site, from, minutes);
     // the window at hand is all there is of a target that is up for less than it lasts
-    return at === null || at === start ? undefined : at;
+    return dark === null || dark.from === start ? undefined : dark;
   };
-  const later = (ms: number | undefined, subject = host) =>
-    ms === undefined ? "" : ` ${subject} is next up in the dark on ${utc(ms).replace(" ", " from ")} UTC.`;
+  const later = (dark: DarkWindow | undefined, subject = host) =>
+    dark
+      ? ` ${subject} is next up in the dark on ${utc(dark.from).replace(" ", " from ")} to ${utc(dark.to).slice(-5)} UTC.`
+      : "";
+  const isOver = from >= start + minutes * 60_000;
+  const over = isOver ? "This window is over. " : "";
+  /** What needs no other window, unless this one is over. */
+  const good = (text: string): SkyLine => {
+    if (!isOver) return { text };
+    const at = next();
+    return { text: `${over}${text}${later(at)}`, next: at?.from };
+  };
 
   // unless the forecast caught it in the few minutes for which it is just above the limit
   if (!data?.target_visible && culmination(ofDate(target, start), site) <= PLAN_ALT_DEG) {
@@ -148,16 +161,16 @@ export function skyLine(
         : `The sky at ${site.place} does not get dark in this window`;
       const at = next();
       return {
-        text: `${why}: the Sun is ${height(sun.start)} at the start and ${height(sun.end)} at the end. Nothing can leave a streak then.${later(at)}`,
-        next: at,
+        text: `${over}${why}: the Sun is ${height(sun.start)} at the start and ${height(sun.end)} at the end. Nothing can leave a streak then.${later(at)}`,
+        next: at?.from,
       };
     }
-    if (data.dark) return { text: streakSentence(n, streaks, within, true) };
+    if (data.dark) return good(streakSentence(n, streaks, within, true));
     const when = parts!.map((p) => `${hm(p.start_utc)} to ${hm(p.end_utc)}`).join(" and ");
     const at = next();
     return {
-      text: `The sky at ${site.place} is dark for only part of this window, ${when} UTC. ${streakSentence(n, streaks, within, false)}${later(at)}`,
-      next: at,
+      text: `${over}The sky at ${site.place} is dark for only part of this window, ${when} UTC. ${streakSentence(n, streaks, within, false)}${later(at)}`,
+      next: at?.from,
     };
   }
 
@@ -166,19 +179,19 @@ export function skyLine(
   const up = high >= MIN_ALT_DEG;
   const dark = sun < DARK_SUN_ALT_DEG;
   if (up && dark) {
-    return { text: `At this start ${host} is ${deg(high)} up at ${site.place} and the sky is dark.` };
+    return good(`At this start ${host} is ${deg(high)} up at ${site.place} and the sky is dark.`);
   }
   const at = next();
   if (up) {
     const light = sun > 0 ? `it is daytime at ${site.place}` : `the sky at ${site.place} is not dark`;
-    return { text: `At this start ${light}: the Sun is ${height(sun)}.${later(at)}`, next: at };
+    return { text: `${over}At this start ${light}: the Sun is ${height(sun)}.${later(at)}`, next: at?.from };
   }
   // floored, so that 19.6 degrees never reads as "20° up, below 20°"
   const low =
     high < 0
       ? `below the horizon at ${site.place}`
       : `only ${Math.floor(high)}° up at ${site.place}, and the forecast needs ${MIN_ALT_DEG}°`;
-  return { text: `At this start ${host} is ${low}.${later(at, "It")}`, next: at };
+  return { text: `${over}At this start ${host} is ${low}.${later(at, "It")}`, next: at?.from };
 }
 
 /** Whether a pass can leave a streak, in the table's words. */
@@ -212,20 +225,24 @@ const PASS_COLUMNS: Column<SatPass>[] = [
 /** ... and what a streak needs, when the API says. */
 const LIT_COLUMNS = [...PASS_COLUMNS.slice(0, 2), STREAK_COLUMN, ...PASS_COLUMNS.slice(2)];
 
-/** Marks the address that a forecast wrote. */
-const OWN = { ownForecast: true };
-
 export function FollowUp() {
   const [params, setParams] = useSearchParams();
-  const { state } = useLocation();
   const congestion = useApi(() => getCongestionAstronomy(), []);
   const targets = useApi(() => getTargets(), []);
 
-  // The address that the visitor came with. A forecast run here is written into the address as well,
-  // and that is no arrival: the form must go on as it is.
-  const came = useRef(params);
-  if (!state?.ownForecast) came.current = params;
-  const question = readQuestion(came.current);
+  // Every arrival at an address opens the form anew on what it asks, and Back and the menu's own link
+  // to this page are arrivals too. A forecast run here is written into the address as well, and that
+  // is none: the form goes on as it is.
+  const here = params.toString();
+  const written = useRef<string | null>(null);
+  const arrival = useRef({ here, params, count: 0 });
+  if (here !== arrival.current.here) {
+    const { count } = arrival.current;
+    arrival.current =
+      here === written.current ? { ...arrival.current, here } : { here, params, count: count + 1 };
+    written.current = null;
+  }
+  const question = readQuestion(arrival.current.params);
 
   return (
     <div className="view fadein">
@@ -247,12 +264,14 @@ export function FollowUp() {
           planet. */}
       {question.target ? null : <CrowdedSky congestion={congestion} />}
       <Forecaster
-        key={came.current.toString()}
+        key={arrival.current.count}
         question={question}
         targets={targets}
         onRun={(q) => {
           const next = writeQuestion(q);
-          if (next.toString() !== params.toString()) setParams(next, { replace: true, state: OWN });
+          if (next.toString() === here) return;
+          written.current = next.toString();
+          setParams(next, { replace: true });
         }}
       />
       {question.target ? <CrowdedSky congestion={congestion} /> : null}
@@ -356,9 +375,10 @@ function Forecaster({
       });
   }
 
-  // "Next" counts from now while the start is the form's own: a target that has set by 22:00 is
-  // up earlier the same evening. From a start the visitor chose, it counts from there.
-  const from = editedWhen === null ? Math.min(now, start) : start;
+  // "Next" counts from now while the start is the form's own, and from the noon before a start that
+  // was chosen: a target that has set by then is up earlier in the same night. Never from before
+  // now: a forecast that was kept for last week is answered with tonight.
+  const from = editedWhen === null ? now : Math.max(now, noonBefore(site, start));
   const line = useMemo(
     () =>
       current && !Number.isNaN(start)

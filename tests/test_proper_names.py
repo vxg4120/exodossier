@@ -11,7 +11,7 @@ from collections import Counter
 import pytest
 from psycopg.rows import dict_row
 
-from api.queries import search_targets
+from api.queries import resolve_target, search_targets
 from identity import build
 from scripts import collect_proper_names as collect
 from tests.archive_rows import land
@@ -79,12 +79,17 @@ def test_the_graph_takes_the_names_as_identifiers_and_joins_nothing_by_them(empt
         "LEFT JOIN star s ON s.star_id = ei.star_id "
         "JOIN merge_log m ON m.rule_fired = 'proper_name' AND m.details->>'id_value' = ei.id_value "
     ).fetchall()) == [
-        ("Test-1", "name", "Luytens star"), ("Test-1", "proper_name", "Luyten's star"),
-        ("Test-1 b", "name", "Luyten's star b"), ("Test-1 b", "name", "Luytens star b"),
-        ("Test-1 c", "name", "Luyten's star c"), ("Test-1 c", "name", "Luytens star c"),
-        ("Test-1 c", "name", "Xolotl"), ("Test-1 c", "proper_name", "Xólotl")]
+        ("Test-1", "proper_name", "Luyten's star"), ("Test-1", "spelling", "Luytens star"),
+        ("Test-1 b", "name", "Luyten's star b"), ("Test-1 b", "spelling", "Luytens star b"),
+        ("Test-1 c", "name", "Luyten's star c"), ("Test-1 c", "proper_name", "Xólotl"),
+        ("Test-1 c", "spelling", "Luytens star c"), ("Test-1 c", "spelling", "Xolotl")]
 
     # with accents and apostrophes, without them, and with the apostrophe of a phone
     empty_catalog.row_factory = dict_row
     for typed in ("Xólotl", "xolotl", "Luyten's star c", "Luytens Star c", "Luyten\u2019s star c"):
         assert [r["target"] for r in search_targets(empty_catalog, typed)] == ["Test-1 c"], typed
+    # what is there for the search alone is no name that the page lists
+    listed = resolve_target(empty_catalog, "xolotl")["identifiers"]
+    assert {i["id_type"] for i in listed} == {"name", "proper_name", "tic"}
+    assert {i["id_value"] for i in listed} == {
+        "Test-1", "Test-1 c", "Luyten's star", "Luyten's star c", "Xólotl", "990000001"}

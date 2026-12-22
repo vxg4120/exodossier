@@ -59,6 +59,9 @@ describe("Search results", () => {
     const html = show([{ ...planet(1), found_as: "Poltergeist" }, { ...planet(2), found_as: null }, planet(3)]);
     const meta = [...html.matchAll(/result-row__meta">(.*?)<\/span>/g)].map((m) => m[1].replace(/<[^>]+>/g, ""));
     expect(meta).toEqual(["found as Poltergeist · HD 1", "HD 2", "HD 3"]);
+    // Pollux is the star, and its planet is called Thestias
+    const star = show([{ ...planet(1), found_as: "Pollux", found_as_host: true }]);
+    expect(star.replace(/<[^>]+>/g, "")).toContain("HD 1, found as Pollux · TIC 1");
   });
 
   it("links each planet by the address that outlives the nightly renumbering", () => {

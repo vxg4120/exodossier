@@ -1,7 +1,7 @@
 import type { Assertion, AttributeGroup } from "../api/types";
 import { useWidth } from "../hooks/useWidth";
-import { attributeLabel, unitLabel, unitWords } from "../lib/attributes";
-import { claimLine, claimNumber, inOrder } from "../lib/claims";
+import { attributeLabel, unitLabel } from "../lib/attributes";
+import { claimLine, claimNumber, inOrder, rangeInWords } from "../lib/claims";
 import { sourceClass } from "../lib/dispositions";
 import { fmtNum } from "../lib/format";
 
@@ -130,9 +130,9 @@ function sentence(group: AttributeGroup, strip: Strip, method?: string | null): 
   const sources = strip.lanes.length;
   let text =
     `${attributeLabel(group.attribute, method)}: ${dots.length} claims by ` +
-    `${sources === 1 ? "one source" : `${sources} sources`}, from ${fmtNum(strip.low)} to ` +
-    `${fmtNum(strip.high)}${unitWords(group.unit)}`;
-  if (aside > 0) text += `, ${aside} of them set aside`;
+    `${sources === 1 ? "one source" : `${sources} sources`}, ` +
+    rangeInWords(dots.map((d) => d.claim), group.unit);
+  if (aside > 0) text += `, ${aside} of the ${dots.length} set aside`;
   if (typeof group.resolved === "number") {
     const { resolved } = group;
     const near = dots.filter((d) => Math.abs(d.value - resolved) <= 0.05 * Math.abs(resolved)).length;

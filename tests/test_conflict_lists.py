@@ -201,12 +201,12 @@ def test_a_name_of_its_own_is_a_name_and_not_a_number(graph):
     plant.planet(star, "47 UMa b", {"proper_name": "Taphao Thong"},
                  planet_radius_re=[("ps", "1"), ("koi", "2")])
     eps = plant.host("eps Eri")
-    plant.planet(eps, "eps Eri b", {"proper_name": "\u00c6gir"},
+    plant.planet(eps, "eps Eri b", {"proper_name": "\u00c6gir", "spelling": "AEgir"},
                  planet_radius_re=[("ps", "1"), ("koi", "2")])
     for q in ("pro", "proper", "proper_name", "proper_name\u00c6"):
         assert _found(graph, "radius", q=q) == {}, q
     for q, found in (("Thong", {"47 UMa b": "Taphao Thong"}), ("chala", {"47 UMa b": "Chalawan"}),
-                     ("\u00c6gir", {"eps Eri b": "\u00c6gir"})):
+                     ("\u00c6gir", {"eps Eri b": "\u00c6gir"}), ("aegir", {"eps Eri b": "AEgir"})):
         assert _found(graph, "radius", q=q) == found, q
 
 

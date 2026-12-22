@@ -41,6 +41,8 @@ export interface SearchResult {
   /** The name or number that was found, when the row shows it nowhere else: Poltergeist for
       PSR B1257+12 c. An older API leaves it out. */
   found_as?: string | null;
+  /** Whether that is a name of the star: Pollux is not what its planet is called. */
+  found_as_host?: boolean;
 }
 
 export interface SearchResponse {

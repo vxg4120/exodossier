@@ -1,7 +1,8 @@
 /* What can be said of several claims at once: who stands behind them, in what order they are read,
    and which of them are shown and do not count. The claims table, its drawing, the spreadsheet and
    the badge at the top of a planet's page all take it from here. */
-import type { Assertion, AttributeGroup, SetAside } from "../api/types";
+import type { Assertion, AttributeGroup, Qualifier, SetAside } from "../api/types";
+import { unitWords } from "./attributes";
 import { dispositionMeta, dispositionRank } from "./dispositions";
 import { fmtExact, fmtNum } from "./format";
 import { kindWord } from "./qualifiers";
@@ -55,6 +56,26 @@ export function leading(claims: Assertion[]): Assertion[] {
 export function claimNumber(claim: Assertion): number | null {
   const n = claim.value ? Number(claim.value) : NaN;
   return Number.isFinite(n) ? n : null;
+}
+
+/** Whether a number only bounds the true one: "less than 12", "more than 3". */
+export const isLimit = (kind?: Qualifier | null) => kind === "upper_limit" || kind === "lower_limit";
+
+/** What several numbers span, for whoever is told of a picture: "from 13.1 to 13.22 Earth masses, and
+    1 upper limit". The highest of the limits is no highest value, so they are counted beside it. */
+export function rangeInWords(claims: Assertion[], unit: string | null): string {
+  const said = (of: Assertion[]) => {
+    const numbers = of.map(claimNumber).filter((n) => n !== null);
+    const [lo, hi] = [Math.min(...numbers), Math.max(...numbers)].map((n) => fmtNum(n));
+    return lo === hi ? `${lo}${unitWords(unit)}` : `from ${lo} to ${hi}${unitWords(unit)}`;
+  };
+  const values = claims.filter((c) => !isLimit(c.qualifier));
+  const limits = (["upper_limit", "lower_limit"] as const).flatMap((kind) => {
+    const of = claims.filter((c) => c.qualifier === kind);
+    const words = `${of.length} ${kindWord(kind)}${of.length === 1 ? "" : "s"}`;
+    return of.length === 0 ? [] : [values.length > 0 ? words : `${words}, ${said(of)}`];
+  });
+  return [...(values.length > 0 ? [said(values)] : []), ...limits].join(", and ");
 }
 
 /** The citation behind a claim. "Calculated Value" is NASA's word for an estimate, which the kind

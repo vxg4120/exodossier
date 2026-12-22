@@ -38,7 +38,9 @@ export function readQuestion(params: URLSearchParams): Question {
   const name = params.get("name") || "Selected candidate";
   const site = params.get("site");
   const start = params.get("start") ?? "";
-  const known = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(start) && !Number.isNaN(fromField(start));
+  // there and back: a browser reads 30 February as 2 March, and would ask for that night
+  const at = fromField(start);
+  const known = !Number.isNaN(at) && toField(at) === start;
   return {
     target:
       ra === null || dec === null

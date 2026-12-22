@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Link, MemoryRouter, useLocation } from "react-router-dom";
+import { Link, MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cannedForecast, type PassesResponse } from "../api/twoskies";
 import fixture from "../api/fixtures/twoskies.json";
@@ -53,10 +53,13 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-/** The rail's link to the page, and what the address holds. */
+/** The rail's link to the page, what the address holds, and the browser's Back and Forward. */
 let address = "";
+let go: (steps: number) => Promise<void>;
 function Rail() {
+  const navigate = useNavigate();
   address = useLocation().search;
+  go = (steps) => act(async () => navigate(steps));
   return <Link to="/followup">Follow-up</Link>;
 }
 const open = (query = "") =>
@@ -191,7 +194,7 @@ describe("a planet handed over from its dossier", () => {
     await open(HD_189733);
     expect(line()).toBe(
       "At this start HD 189733 is below the horizon at Kitt Peak. " +
-        "It is next up in the dark on 2026-12-23 from 01:25 UTC.",
+        "It is next up in the dark on 2026-12-23 from 01:25 to 02:40 UTC.",
     );
     await press(/Forecast from 01:25 UTC/);
     expect(asked).toEqual([expect.objectContaining({ datetime: "2026-12-23T01:25:00.000Z" })]);
@@ -301,6 +304,50 @@ describe("a forecast in the address", () => {
       expect.stringContaining(fixture.targets.targets[0].host),
     ]);
     expect(host.querySelector(".ts-summary")).toBeNull();
+  });
+
+  it("is over then as well when the form was opened without a planet", async () => {
+    const note = "The address of this page now asks for this forecast.";
+    await open();
+    await press(/Run forecast/);
+    expect(host.textContent).toContain(note);
+    await act(async () => host.querySelector("a")!.click());
+    expect(address).toBe("");
+    expect(host.textContent).not.toContain(note);
+    expect(host.textContent).toContain("No forecast yet");
+  });
+
+  it("is there again for whoever goes back to it, and forward", async () => {
+    await open(HD_189733);
+    await set("site", "la_palma");
+    await press(/Forecast from/);
+    const kept = address;
+    await act(async () => host.querySelector("a")!.click());
+    await press(/Run forecast/);
+    const second = address;
+    const shows = () => [titles().find((t) => t!.startsWith("Line")), field("site").value, asked[asked.length - 1].ra];
+    const other = shows();
+
+    await go(-1);
+    expect(address).toBe(kept);
+    expect(shows()).toEqual(["Line of sight to HD 189733", "la_palma", "300.18"]);
+    expect(host.querySelector(".ts-summary")).not.toBeNull();
+    await go(1);
+    expect(address).toBe(second);
+    expect(shows().slice(1)).toEqual(other.slice(1));
+    expect(asked).toHaveLength(4);
+  });
+
+  it("counts the whole night of its start: the target was up before it", async () => {
+    // 22:00 at Kitt Peak, when HD 189733 has set
+    await open(`${HD_189733}&site=kitt_peak&start=2026-12-23T05:26`);
+    expect(line()).toContain("next up in the dark on 2026-12-23 from 01:25 to 02:40 UTC.");
+  });
+
+  it("says so when its night is over", async () => {
+    await open(`${HD_189733}&site=kitt_peak&start=2026-12-14T01:30`);
+    expect(asked).toHaveLength(1); // it is run all the same, for a streak in last week's picture
+    expect(line()).toMatch(/^This window is over\. .* HD 189733 is next up in the dark on 2026-12-23 from 01:25 to 02:40 UTC\.$/);
   });
 });
 

@@ -183,7 +183,7 @@ def test_a_name_is_shown_with_the_accents_it_has(graph):
     """NASA's tables write Gokturk, so that is stored beside the name and was the one shown."""
     _plant(graph)
     name = "G\u00f6kt\u00fcrk"
-    _planet(graph, _star(graph, "WASP-52"), "WASP-52 b", also="Gokturk", proper_name=name)
+    _planet(graph, _star(graph, "WASP-52"), "WASP-52 b", spelling="Gokturk", proper_name=name)
     # the last one is how some papers and files write it: each letter, and its accent after it
     for typed in (name, name.lower(), "Go\u0308ktu\u0308rk"):
         assert [r["found_as"] for r in queries.search_targets(graph, typed)] == [name], typed
@@ -203,6 +203,10 @@ def test_a_row_says_which_name_was_found_when_it_shows_another(graph):
     assert found_as("KOI-752.01") == ["KOI K00752.01"]
     assert found_as("700.02") == ["TOI 700.02"]
     assert found_as("Kepler-90 c") == ["Kepler-90 c"]
+    # Lich is the star, and Lich c a name of its planet
+    for text, of_the_star in (("Lich", True), ("Lich c", False), ("polterg", False),
+                              ("TRAPPIST-1", False)):
+        assert {r["found_as_host"] for r in queries.search_targets(graph, text)} == {of_the_star}
     # the planet's name, its star's and the TIC number are there to read
     for text in ("51 Pegasi b", "Dimidium", "TRAPPIST-1", "TIC 278892590", "278892590"):
         assert set(found_as(text)) == {None}, text

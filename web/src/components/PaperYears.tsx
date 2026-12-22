@@ -1,7 +1,7 @@
 import type { AttributeGroup, Qualifier } from "../api/types";
 import { useWidth } from "../hooks/useWidth";
-import { attributeLabel, unitLabel, unitWords } from "../lib/attributes";
-import { claimLine, references } from "../lib/claims";
+import { attributeLabel, unitLabel } from "../lib/attributes";
+import { claimLine, isLimit, rangeInWords, references } from "../lib/claims";
 import { fmtNum } from "../lib/format";
 import { histories, valueAxis, yearTicks, type Axis, type History, type PaperValue } from "../lib/papers";
 import { Panel } from "./Panel";
@@ -19,8 +19,6 @@ const CH = 7;
 /** px between two labels under the axis of years. */
 const YEAR_GAP = 42;
 
-const isLimit = (q?: Qualifier | null) => q === "upper_limit" || q === "lower_limit";
-
 /** A filled dot for a measurement, a hollow one for a number nobody measured, and for a limit a
     triangle that points to where the true value lies. */
 function Mark({ x, y, qualifier }: { x: number; y: number; qualifier?: Qualifier | null }) {
@@ -36,26 +34,26 @@ interface Dot extends PaperValue {
 }
 
 /** Every value in its place. Those of one year that would hide each other stand side by side, in
-    three columns at most. */
+    three columns at most, and never closer to another year than to their own: on an axis of forty
+    years a dot is as wide as a year. */
 function place(values: PaperValue[], x: (year: number) => number, y: (value: number) => number): Dot[] {
   const last = new Map<string, number>();
+  const step = Math.min(2 * R, (x(1) - x(0)) / 3);
   return values.map((v) => {
     const at = y(v.value);
     const free = [0, -1, 1].find((c) => (last.get(`${v.year} ${c}`) ?? Infinity) - at >= 2 * R) ?? 0;
     last.set(`${v.year} ${free}`, at);
-    return { ...v, x: x(v.year) + free * 2 * R, y: at };
+    return { ...v, x: x(v.year) + free * step, y: at };
   });
 }
 
 /** The picture in a sentence. */
 function sentence({ group, values }: History, method?: string | null): string {
-  const numbers = values.map((v) => v.value);
-  const papers = references(values.map((v) => v.claim)).length;
+  const claims = values.map((v) => v.claim);
   const shown = typeof group.resolved === "number" ? ` This page shows ${fmtNum(group.resolved)} first.` : "";
   return (
-    `${attributeLabel(group.attribute, method)} in ${papers} papers from ${values[0].year} to ` +
-    `${values[values.length - 1].year}: from ${fmtNum(Math.min(...numbers))} to ` +
-    `${fmtNum(Math.max(...numbers))}${unitWords(group.unit)}.${shown}`
+    `${attributeLabel(group.attribute, method)} in ${references(claims).length} papers from ` +
+    `${values[0].year} to ${values[values.length - 1].year}: ${rangeInWords(claims, group.unit)}.${shown}`
   );
 }
 

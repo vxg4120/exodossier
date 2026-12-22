@@ -688,20 +688,22 @@ def _flush_candidate_links(conn, links: dict) -> None:
 
 
 def _as_typed(name: str) -> str:
-    """The name without its accents and apostrophes. NASA's own table has it like that, and a typed
-    text is read like that (api/spellings.py), so this is how Xólotl and Luyten's star are found."""
+    """The name without its accents and apostrophes, which is how a typed text is read
+    (api/spellings.py): this is how xolotl and luytens star find Xólotl and Luyten's star."""
     return fold(name).replace("'", "")
 
 
 def _link_proper_names(conn, named: dict[str, dict[str, list[str]]]) -> dict:
     """Give the planets and stars in ``named`` the names of their own (scripts/
     collect_proper_names.py). NASA also counts a planet by its star's name, so the planets of
-    Pollux are Pollux b and so on: those are plain names, like the ones in its tables."""
+    Pollux are Pollux b and so on: those are plain names, like the ones in its tables. A name with
+    accents gets a ``spelling`` without them, which the search reads and no page lists."""
     stats = {"proper_names": 0}
 
-    def link_names(entity: str, entity_id: int, names: set[str]) -> None:
-        for name in sorted(names):
-            merge.link(conn, entity, entity_id, "name", name, "nea", "proper_name", 1.000)
+    def link(entity: str, entity_id: int, id_type: str, name: str) -> bool:
+        if (typed := _as_typed(name)) != name:
+            merge.link(conn, entity, entity_id, "spelling", typed, "nea", "proper_name", 1.000)
+        return merge.link(conn, entity, entity_id, id_type, name, "nea", "proper_name", 1.000)
 
     with conn.cursor() as cur:
         for entity, kind in (("candidate", "planets"), ("star", "stars")):
@@ -711,9 +713,7 @@ def _link_proper_names(conn, named: dict[str, dict[str, list[str]]]) -> dict:
                 "AND id_value = ANY(%s) ORDER BY 1, 2", (list(named[kind]),))
             for entity_id, catalog_name in cur.fetchall():
                 for name in named[kind][catalog_name]:
-                    stats["proper_names"] += merge.link(
-                        conn, entity, entity_id, "proper_name", name, "nea", "proper_name", 1.000)
-                    link_names(entity, entity_id, {_as_typed(name)} - {name})
+                    stats["proper_names"] += link(entity, entity_id, "proper_name", name)
         cur.execute(
             "SELECT DISTINCT p.candidate_id, p.id_value, s.id_value AS star "
             "FROM entity_identifier s JOIN candidate c USING (star_id) "
@@ -724,8 +724,7 @@ def _link_proper_names(conn, named: dict[str, dict[str, list[str]]]) -> dict:
             "ORDER BY 1, 2", (list(named["stars"]),))
         for candidate_id, planet, star in cur.fetchall():
             for name in named["stars"][star]:
-                link_names("candidate", candidate_id,
-                           {n + planet[-2:] for n in (name, _as_typed(name))})
+                link("candidate", candidate_id, "name", name + planet[-2:])
     return stats
 
 

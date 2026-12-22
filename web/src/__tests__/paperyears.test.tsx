@@ -163,6 +163,40 @@ describe("paper by paper", () => {
     expect(new Set(xs).size).toBe(5);
   });
 
+  it("keeps each dot at its own year, however long the axis", () => {
+    // 1990 to 2026, and three papers of 2008 that would hide each other between two of its neighbors
+    const values = [
+      ...[1990, 2007, 2009].map((year) => claim("10", year)),
+      claim("12", 2026),
+      ...["10", "10.01", "10.02"].map((value) => claim(value, 2008)),
+    ];
+    const plot = draw([group("teff_k", values)]).querySelector("figure")!;
+    const xs = [...plot.querySelectorAll("circle")].map((c) => Number(c.getAttribute("cx")));
+    const perYear = (xs[6] - xs[0]) / 36;
+    expect(new Set(xs).size).toBe(7);
+    for (const x of xs.slice(2, 5)) expect(Math.abs(x - (xs[0] + 18 * perYear))).toBeLessThan(perYear / 2);
+    // and so its tooltip is that of its year
+    const bands = [...plot.querySelectorAll("rect")].map((r) => ({
+      from: Number(r.getAttribute("x")),
+      to: Number(r.getAttribute("x")) + Number(r.getAttribute("width")),
+      year: Number(r.textContent!.slice(0, 4)),
+    }));
+    const over = (x: number) => bands.find((b) => b.from <= x && x <= b.to)!.year;
+    expect(xs.map(over)).toEqual([1990, 2007, 2008, 2008, 2008, 2009, 2026]);
+  });
+
+  it("says a limit is one, and counts it in no range", () => {
+    const name = (...values: Assertion[]) =>
+      draw([group("planet_mass_me", values)]).querySelector("figure svg")!.getAttribute("aria-label");
+    const limit = (value: string, year: number) => claim(value, year, { qualifier: "upper_limit" });
+    expect(name(claim("13.1", 2011), claim("13.22", 2017), limit("2742", 2021))).toBe(
+      "Planet mass in 3 papers from 2011 to 2021: from 13.1 to 13.22 d, and 1 upper limit.",
+    );
+    expect(name(limit("6.2", 2011), limit("9", 2017), limit("14", 2021))).toBe(
+      "Planet mass in 3 papers from 2011 to 2021: 3 upper limits, from 6.2 to 14 d.",
+    );
+  });
+
   it("is not there for a planet without a history", () => {
     expect(draw(planet("K2-52 b").attributes).childElementCount).toBe(0);
     expect(draw([]).childElementCount).toBe(0);
