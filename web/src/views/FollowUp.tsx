@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   getCongestionAstronomy,
@@ -13,6 +13,7 @@ import {
   type TwoSkyTarget,
 } from "../api/twoskies";
 import { useApi, type AsyncState } from "../hooks/useApi";
+import { useMedia } from "../hooks/useMedia";
 import { dispositionMeta } from "../lib/dispositions";
 import {
   fromField,
@@ -279,6 +280,71 @@ export function FollowUp() {
   );
 }
 
+/** What the forecast can say and what it cannot: a point each, and the reason behind it. */
+const CAVEATS: { point: string; why: ReactNode }[] = [
+  {
+    point: "TESS itself is largely immune.",
+    why: (
+      <>
+        It observes from a high lunar-resonant orbit far above LEO. This tool is for{" "}
+        <strong>ground-based follow-up</strong> — the TFOP network and wide surveys that confirm TESS
+        candidates from Earth.
+      </>
+    ),
+  },
+  {
+    point: "Positions are approximate.",
+    why:
+      "The element sets are refreshed from CelesTrak twice a day and from Space-Track once a day, and " +
+      "most were fitted within the last day or two. Each one is still propagated forward from its own " +
+      "epoch, so positions drift by arcminutes to degrees, and by more the further ahead the start is. " +
+      "They are good for “roughly which objects cross this patch of sky,” not for collision-grade work.",
+  },
+  {
+    point: "Every crossing is followed to the second.",
+    why:
+      "Each LEO payload whose path comes within the threshold while the target is up is listed once, at " +
+      "its closest approach. Rocket stages and debris are left out. The target’s catalog position is " +
+      "carried from the year 2000 to the date of the forecast, and refraction is ignored.",
+  },
+  {
+    point: "A streak needs a sunlit satellite and a dark sky.",
+    why:
+      "Both are checked at each closest approach: whether the satellite is in the Earth’s shadow, and " +
+      "whether the Sun is more than 12° below the site’s horizon. How bright a streak would be is not " +
+      "estimated: a pass near the line of sight is a plausible contaminant, not a certainty.",
+  },
+];
+
+/** On a phone each reason waits behind its point: written out, they were a screen of text before
+    the form. */
+function Caveats() {
+  const phone = useMedia("(max-width: 560px)");
+  return (
+    <div className="ts-caveat">
+      <span className="ts-caveat__title">Read this first — honest caveats</span>
+      <ul>
+        {CAVEATS.map(({ point, why }) => (
+          <li key={point}>
+            {phone ? (
+              <details>
+                <summary>
+                  <strong>{point}</strong>
+                </summary>
+                {why}
+              </details>
+            ) : (
+              <>
+                <strong>{point}</strong> {why}
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** The form and its forecast. It opens on the question that the address asks, and runs it when that
     is a whole one. */
 function Forecaster({
@@ -396,37 +462,7 @@ function Forecaster({
       title={prefill && current ? `Line of sight to ${current.host}` : "Line of sight"}
       meta="illustrative · ground-based follow-up"
     >
-      <div className="ts-caveat">
-        <span className="ts-caveat__title">Read this first — honest caveats</span>
-        <ul>
-          <li>
-            <strong>TESS itself is largely immune.</strong> It observes from a high lunar-resonant
-            orbit far above LEO. This tool is for <strong>ground-based follow-up</strong> — the
-            TFOP network and wide surveys that confirm TESS candidates from Earth.
-          </li>
-          <li>
-            <strong>Positions are approximate.</strong> The element sets are refreshed from
-            CelesTrak twice a day and from Space-Track once a day, and most were fitted within the
-            last day or two. Each one is still propagated forward from its own epoch, so positions
-            drift by arcminutes to degrees, and by more the further ahead the start is. They are
-            good for &ldquo;roughly which objects cross this patch of sky,&rdquo; not for
-            collision-grade work.
-          </li>
-          <li>
-            <strong>Every crossing is followed to the second.</strong> Each LEO payload whose path
-            comes within the threshold while the target is up is listed once, at its closest
-            approach. Rocket stages and debris are left out. The target&rsquo;s catalog position
-            is carried from the year 2000 to the date of the forecast, and refraction is ignored.
-          </li>
-          <li>
-            <strong>A streak needs a sunlit satellite and a dark sky.</strong> Both are checked at
-            each closest approach: whether the satellite is in the Earth&rsquo;s shadow, and
-            whether the Sun is more than 12° below the site&rsquo;s horizon. How bright a streak
-            would be is not estimated: a pass near the line of sight is a plausible contaminant,
-            not a certainty.
-          </li>
-        </ul>
-      </div>
+      <Caveats />
 
       <Async state={targets} loadingLabel="Loading targets">
         {() => (
