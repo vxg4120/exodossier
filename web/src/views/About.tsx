@@ -92,6 +92,11 @@ export function About() {
             these are shown and labeled for what they are, and none of them counts as a disagreement.
           </p>
           <p>
+            A planet&rsquo;s own page compares more than the lists do: the depth and duration of its
+            transit and the radius and surface gravity (log&nbsp;g) of its star, at 10% each, and
+            the star&rsquo;s TESS and V magnitudes, at 5%.
+          </p>
+          <p>
             Mass, orbit size, host mass and distance are listed with their sources, but not compared.
             For a planet found by microlensing, several published solutions far apart often fit the
             same event, which is one measurement with more than one reading, not two archives at

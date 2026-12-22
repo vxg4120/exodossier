@@ -5,6 +5,7 @@ Every rule is planted next to the case it must not swallow: a claim that does no
 page with the reason, and a real dispute stays a dispute.
 """
 
+import html
 import json
 import pathlib
 import random
@@ -424,6 +425,23 @@ def test_the_list_and_the_page_agree_on_every_planet(db_conn, attribute):
 
 
 # ---- the catalog the site is built with offline ------------------------------------------------
+
+
+def test_the_method_page_tells_every_threshold():
+    """A planet's page marks a transit depth or a star's radius as disagreeing too, and the About
+    page explained the thresholds of the four lists alone."""
+    # no source gives a parallax
+    thresholds = {a: f"{100 * s['threshold']:g}%" for a, s in queries.ATTRIBUTES.items()
+                  if s.get("threshold") and a != "parallax_mas"}
+    assert thresholds == {
+        "planet_radius_re": "10%", "period_days": "1%", "teff_k": "5%", "depth_ppm": "10%",
+        "duration_hr": "10%", "rstar_rsun": "10%", "logg": "10%", "tmag": "5%", "vmag": "5%"}
+    page = pathlib.Path(__file__).resolve().parents[1] / "web/src/views/About.tsx"
+    text = " ".join(html.unescape(page.read_text().replace("&rsquo;", "'")).split())
+    for told in ("10% for planet radius, 1% for the orbital period, 5% for host effective temp",
+                 "the depth and duration of its transit and the radius and surface gravity (log g) "
+                 "of its star, at 10% each, and the star's TESS and V magnitudes, at 5%"):
+        assert told in text
 
 
 def test_the_offline_catalog_flags_what_the_api_would_flag():
