@@ -39,7 +39,10 @@ work makes it ready for what Roman publishes, and uses what Roman has published 
   moved by up to 20 arcsec during commissioning, so a fixed model would put stars near an edge on
   the wrong side of it. An outline is read once per pointing (position to 2 arcsec, angle to 0.1
   deg, UTC day), only where a catalogued star is within reach, and again when MAST reprocesses the
-  exposure it came from.
+  exposure it came from. It is the calibrated image's outline, which has been aligned to Gaia's
+  stars: MAST lists the raw file under the same name, with an outline up to 9 arcsec away. Sharing
+  one costs little: 12 stars, all within 1 arcsec of a detector's edge, have a count that is 1 to 13
+  files out among hundreds.
 - **The Roman tables are filled a little at a time and never rebuilt.** They are not `raw_*`
   snapshots, so the prune leaves them alone, and nothing in them points at the graph, which is
   renumbered every night. `star_roman` is derived and is refilled at the end of the rebuild.
@@ -51,7 +54,9 @@ work makes it ready for what Roman publishes, and uses what Roman has published 
    it; later runs ask for files made since the last one, compare their count with MAST's own, and
    read the whole list again when the two differ.
 2. `roman_footprints` reads the outlines of the pointings that still need them, 60 visits a request,
-   and commits after each. The first run takes about 8 minutes; a normal night takes under one.
+   and commits after each. The first run takes about 8 minutes; a normal night takes under one. The
+   18 detectors of an exposure are calibrated one by one, so a pointing that lacks some is asked for
+   again until its file is 30 days old.
 
 `identity/roman.py` fills `star_roman` at the end of `scripts/build_graph.py`.
 

@@ -3,7 +3,8 @@
 The stand-in answers the requests the loader really makes (conditions, columns, pages, counts)
 from a list of files, so these tests cover what is asked for as well as what is kept. It has the
 real one's manners too, as seen on 2026-12-22: it ignores a condition on a column it does not know,
-and leaves such a column out of its rows.
+leaves such a column out of its rows, and gives the raw file's outline unless it is asked for the
+calibrated image's.
 """
 
 import datetime as dt
@@ -22,9 +23,16 @@ def _outline(ra, dec, half=0.06):
     return SQUARE.format(ra - half, dec - half, ra + half, dec + half)
 
 
+@pytest.fixture(autouse=True)
+def _a_camera_of_two_detectors(monkeypatch):
+    """The stand-in's exposures have WFI01 and WFI02; Roman's have eighteen."""
+    monkeypatch.setattr(roman, "DETECTORS", 2)
+
+
 def _files(exposure, visit, ra, dec, *, start=DAY, made="2026-12-08T10:00:00.0000000",
            level="1, 2", access="PUBLIC", program=1087, detectors=(1, 2)):
-    """MAST's rows for one exposure: one file set per detector, WFI02 0.2 deg east of WFI01."""
+    """MAST's rows for one exposure: one file set per detector, WFI02 0.2 deg east of WFI01. The
+    raw file's outline is drawn 0.002 deg (7 arcsec) from the calibrated image's."""
     return [
         {
             "fileSetName": f"{exposure}_wfi{n:02d}_f146", "detector": f"WFI{n:02d}",
@@ -33,6 +41,8 @@ def _files(exposure, visit, ra, dec, *, start=DAY, made="2026-12-08T10:00:00.000
             "optical_element": "F146", "exposure_start_time": start, "exposure_time": 54.7,
             "ra": ra, "dec": dec, "pa_aperture": 61.03, "access": access, "visit_id": visit,
             "filedate": made, "s_region": _outline(ra + 0.2 * (n - 1), dec),
+            "raw_region": _outline(ra + 0.2 * (n - 1), dec + 0.002),
+            "product_type": "l2" if "2" in level else "UNCAL",
         }
         for n in detectors
     ]
@@ -86,6 +96,8 @@ class FakeMast:
             return _Answer({"totalResults": len(found)})
         assert json["sort_by"] == ["fileSetName"], "pages only add up when they are sorted"
         found.sort(key=lambda f: f["fileSetName"])
+        if {"product_type": "l2"} not in json["conditions"]:
+            found = [{**f, "s_region": f.get("raw_region")} for f in found]
         page = found[json["offset"]:json["offset"] + min(json["limit"], self.most)]
         return _Answer({
             "results": [{c: f[c] for c in json["select_cols"] if c in f} for f in page],
@@ -495,6 +507,51 @@ def test_outlines_are_read_once_per_pointing_and_only_near_a_catalogued_star(emp
         [289.94, 43.94, 290.06, 43.94, 290.06, 44.06, 289.94, 44.06])
     # done is done: nothing is due, so the nightly makes no request and no ledger row
     assert roman.outlines_due(empty_catalog, roman.catalogued_positions(empty_catalog)) == []
+
+
+@pytest.mark.db
+def test_the_outline_kept_is_the_calibrated_images_not_the_raw_files(empty_catalog):
+    """MAST has both under one name, up to 9 arcsec apart. Without saying which, four in five of
+    the outlines first stored were the raw file's, and five stars were listed as imaged that are in
+    no calibrated image."""
+    roman.sync_exposures(empty_catalog, _mast(A), _run(empty_catalog))
+    _catalogue(empty_catalog, (290.0, 44.0))
+    due = roman.outlines_due(empty_catalog, roman.catalogued_positions(empty_catalog))
+    roman.fetch_outlines(empty_catalog, _mast(A), due)
+    south = empty_catalog.execute("SELECT DISTINCT corners[2] FROM roman_footprint").fetchall()
+    assert south == [(pytest.approx(43.94),)]
+
+
+@pytest.mark.db
+def test_a_pointing_is_asked_for_until_every_detector_is_there(empty_catalog):
+    """The detectors of one exposure are calibrated one by one, over hours or days."""
+    def made(days_ago):
+        return f"{dt.datetime.now(dt.UTC) - dt.timedelta(days=days_ago):%Y-%m-%dT%H:%M:%S}.0000000"
+
+    recent = _files("r0108701001001001001_0001", "0108701001001001001", 290.0, 44.0, made=made(2))
+    old = _files("r0104301001001001001_0001", "0104301001001001001", 268.0, -29.0, made=made(40))
+    roman.sync_exposures(empty_catalog, _mast([*recent, *old]), _run(empty_catalog))
+    _catalogue(empty_catalog, (290.0, 44.0), (268.0, -29.0))
+    stars = roman.catalogued_positions(empty_catalog)
+    first_only = _mast([recent[0], old[0]])  # WFI02's calibrated images are not there yet
+    assert roman.fetch_outlines(empty_catalog, first_only,
+                                roman.outlines_due(empty_catalog, stars)) == 2
+
+    due = roman.outlines_due(empty_catalog, stars)
+    assert [d["exemplar"] for d in due] == ["r0108701001001001001_0001"]  # not the old one
+    roman.fetch_outlines(empty_catalog, _mast([*recent, *old]), due)
+    assert _outlined(empty_catalog)["r0108701001001001001_0001"] == [1, 2]
+    assert roman.outlines_due(empty_catalog, stars) == []
+
+
+@pytest.mark.db
+def test_a_night_without_the_outlines_it_asked_for_is_not_a_good_one(empty_catalog, stand_in):
+    many = [{**f, "s_region": None} for f in MANY]
+    roman.sync_exposures(empty_catalog, _mast(many), _run(empty_catalog))
+    _catalogue(empty_catalog, (290.7, 44.0))
+    stand_in(many)
+    with pytest.raises(roman.RomanSearchError, match=r"MAST gave the outlines of 0 of 1\d\d "):
+        roman.run_roman_footprints(empty_catalog)
 
 
 @pytest.mark.db

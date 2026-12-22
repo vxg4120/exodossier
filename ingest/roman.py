@@ -15,7 +15,8 @@ Two pulls turn that list into something the graph can use:
 
 Outlines are read and not computed from the pointing. The published detector layout moved several
 times during commissioning (by up to 20 arcsec), so a fixed focal-plane model puts stars near a
-detector's edge on the wrong side of it.
+detector's edge on the wrong side of it. The outline read is the calibrated image's, which has been
+aligned to Gaia's stars; the raw file's is up to 9 arcsec from it.
 
 identity/roman.py joins the outlines to the catalogued stars at the end of every graph rebuild.
 """
@@ -58,8 +59,16 @@ _NEEDED = [
     "productLevel", "program", "optical_element", "exposure_start_time", "ra", "dec", "access",
     "visit_id", "filedate",
 ]
+
+# One file name stands for several products, each with an outline of its own. Asked by name alone,
+# MAST answers with the raw file's one time and the calibrated image's the next.
+OUTLINES = [{"exposure_type": "WFI_IMAGE"}, {"product_type": "l2"}]
 _OUTLINE_COLS = ["fileSetName", "detector", "s_region"]
 VISITS_PER_REQUEST = 60
+DETECTORS = 18
+# The calibrated images of one exposure appear one detector at a time, over hours and now and then
+# over days. A pointing that lacks some is asked for again until its file is this old.
+SETTLES = dt.timedelta(days=30)
 
 # The far corner of the detector array is 0.66 deg from the centre of WFI01.
 REACH_DEG = 0.7
@@ -401,8 +410,9 @@ def catalogued_positions(conn) -> np.ndarray:
 
 
 def outlines_due(conn, stars: np.ndarray) -> list[dict]:
-    """The pointings whose outlines are missing, or older than their exposure's current file, and
-    that have a catalogued star in reach. Each comes with the exposure that will speak for it."""
+    """The pointings whose outlines are missing, incomplete, or older than their exposure's current
+    file, and that have a catalogued star in reach. Each comes with the exposure that will speak
+    for it."""
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -414,8 +424,11 @@ def outlines_due(conn, stars: np.ndarray) -> list[dict]:
                 ORDER BY (exposure_name = p.exemplar) DESC NULLS LAST, exposure_name LIMIT 1
             ) e ON true
             WHERE p.outlined_from IS NULL OR e.file_date > p.outlined_from
+               OR (e.file_date > now() - %s AND %s > (SELECT count(*) FROM roman_footprint f
+                                                      WHERE f.pointing_id = p.pointing_id))
             ORDER BY e.visit_id, p.pointing_id
-            """
+            """,
+            (SETTLES, DETECTORS),
         )
         rows = cur.fetchall()
     if not rows or not len(stars):
@@ -430,8 +443,8 @@ def outlines_due(conn, stars: np.ndarray) -> list[dict]:
 
 
 def fetch_outlines(conn, mast: MastSearch, due: list[dict]) -> int:
-    """Read the 18 outlines of each due pointing, whole visits at a time, and commit after each
-    batch so that a backfill cut short carries on the next night. Returns the pointings done."""
+    """Read the outlines of each due pointing, whole visits at a time, and commit after each batch
+    so that a backfill cut short carries on the next night. Returns the pointings done."""
     by_visit: dict[str, list[dict]] = {}
     for d in due:
         by_visit.setdefault(d["visit_id"], []).append(d)
@@ -441,9 +454,7 @@ def fetch_outlines(conn, mast: MastSearch, due: list[dict]) -> int:
         batch = visits[i:i + VISITS_PER_REQUEST]
         wanted = {d["exemplar"]: d for v in batch for d in by_visit[v]}
         corners: dict[str, dict[int, list[float]]] = {}
-        for row in mast.rows(
-            [{"visit_id": ",".join(batch)}, {"exposure_type": "WFI_IMAGE"}], _OUTLINE_COLS
-        ):
+        for row in mast.rows([{"visit_id": ",".join(batch)}, *OUTLINES], _OUTLINE_COLS):
             match = _NAME.match(row["fileSetName"])
             outline = parse_corners(row["s_region"])
             if match and outline and match.group(1) in wanted:
@@ -484,6 +495,9 @@ def run_roman_footprints(conn) -> int:
 
     def work(mast: MastSearch, run_id: int) -> tuple[int, str]:
         done = fetch_outlines(conn, mast, due)
-        return done, f"outlines of {done} of {len(due)} pointings"
+        note = f"outlines of {done} of {len(due)} pointings"
+        if _too_many(len(due) - done, len(due)):
+            raise RomanSearchError(f"MAST gave the {note}")
+        return done, note
 
     return _pull(conn, "roman_footprints", None, work)
