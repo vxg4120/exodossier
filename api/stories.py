@@ -1,6 +1,6 @@
 """The landing page's stories: what changed in the archives across the retained raw snapshots.
 
-The identity graph is rebuilt nightly with TRUNCATE, so it has no history of its own. The raw
+The identity graph is rebuilt from scratch every night, so it has no history of its own. The raw
 tables do: ``scripts/prune_snapshots.py`` keeps the first OK run of each month plus the newest
 three, and those snapshots are the only record of what the archives said before today. Every
 change story here is a diff between two of them, looked up by date at request time (run ids are

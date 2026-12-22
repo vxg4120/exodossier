@@ -33,7 +33,7 @@ note on how the numbers were made. The existing technical panels stay, below a d
   the reentry panel's "first-generation Starlink" count uses the name prefix `Starlink V1.0`,
   which is how GCAT names that cohort; it is labelled as a name match.
 - 2026-10-16 (Claude): **Exo change stories diff the retained raw snapshots.** The exo graph is
-  rebuilt nightly with TRUNCATE, so it has no history; the raw_* tables keep the first OK run of
+  rebuilt from scratch every night, so it has no history; the raw_* tables keep the first OK run of
   each month plus the newest three (scripts/prune_snapshots.py). Runs are looked up dynamically
   by date, never hard-coded ids.
 

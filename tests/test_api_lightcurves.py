@@ -6,9 +6,9 @@ outcome) inside a transaction that is rolled back at teardown, after emptying th
 that same transaction, so they run the same on a database with a real run and on one without.
 The API's get_db dependency is pointed at that transaction for the duration of a test.
 
-The rebuild test runs identity/build.py's own reset (TRUNCATE of the derived graph, RESTART
-IDENTITY CASCADE) inside that transaction and checks that the results survive it and re-resolve
-to the re-inserted candidate's new id.
+The rebuild test runs identity/build.py's own reset (every row of the derived graph deleted, the
+ids counted from 1 again) inside that transaction and checks that the results survive it and
+re-resolve to the re-inserted candidate's new id.
 """
 
 import warnings
@@ -256,7 +256,7 @@ def test_empty_state(lc_db):
 
 
 def test_build_truncate_list_spares_the_result_tables():
-    """The rebuild's TRUNCATE names only the derived graph, never a Wave 2 table."""
+    """The rebuild empties only the derived graph, never a Wave 2 table."""
     from identity.build import _DERIVED_TABLES
 
     named = {t.strip() for t in _DERIVED_TABLES.split(",")}
@@ -266,8 +266,8 @@ def test_build_truncate_list_spares_the_result_tables():
 
 @pytest.mark.db
 def test_results_survive_the_graph_rebuild(planted, lc_db):
-    """The nightly rebuild truncates the graph with CASCADE and renumbers candidates. The results
-    must survive it, and once the planet is back under a NEW candidate_id the row links there."""
+    """The nightly rebuild empties the graph and renumbers candidates. The results must survive
+    it, and once the planet is back under a NEW candidate_id the row links there."""
     from identity.build import _reset
 
     before = client.get("/api/lightcurves/results", params={"limit": 200}).json()
@@ -277,7 +277,7 @@ def test_results_survive_the_graph_rebuild(planted, lc_db):
     with lc_db.cursor() as cur:
         cur.execute("SELECT max(candidate_id) AS m FROM candidate")
         high = cur.fetchone()["m"]
-    _reset(lc_db)  # exactly the build's TRUNCATE ... RESTART IDENTITY CASCADE
+    _reset(lc_db)  # exactly what the build does first
 
     # The graph is gone, the results are not; with no crosswalk nothing links.
     s = client.get("/api/lightcurves/summary").json()

@@ -1,16 +1,16 @@
 """Notice a graph rebuild, so what is cached from the old graph is dropped with it.
 
-identity/build.py rebuilds the derived graph from scratch (``TRUNCATE ... RESTART IDENTITY``),
-so after a rebuild a numeric candidate_id can name a different planet, a TOI that is new tonight
-resolves for the first time, and which of two same-name twins owns a name can change. The page
-heads (api/entity_head.py), the famous planets (api/famous.py) and the sitemap
-(api/routers/sitemap.py) are cached for longer than that is tolerable, so they subscribe here.
+identity/build.py rebuilds the derived graph from scratch and numbers it from 1 again, so after a
+rebuild a numeric candidate_id can name a different planet, a TOI that is new tonight resolves for
+the first time, and which of two same-name twins owns a name can change. The page heads
+(api/entity_head.py), the famous planets (api/famous.py) and the sitemap (api/routers/sitemap.py)
+are cached for longer than that is tolerable, so they subscribe here.
 
 The stamp is ``api.queries.graph_stamp``: one primary-key read. ``claim`` hands the check to one
 caller per ``CHECK_S``; that caller reads the stamp on a connection it already holds or opens a
 bounded one, and ``observe`` calls every listener when the stamp moved. A failed check (the
-database down, or locked by the rebuild itself) keeps the previous stamp and is retried after the
-same interval, so it costs one bounded attempt a minute, not one per request.
+database down) keeps the previous stamp and is retried after the same interval, so it costs one
+bounded attempt a minute, not one per request.
 """
 
 from __future__ import annotations

@@ -32,7 +32,11 @@ from identity.normalize import canonical_candidate_name, periods_match
 logger = logging.getLogger(__name__)
 
 COORD_TOL_ARCSEC = 2.0
-_DERIVED_TABLES = "merge_log, source_assertion, entity_identifier, candidate, star"
+# Children first, so that no row is deleted while another still points at it. No other table has a
+# foreign key into these: the light-curve tables go by TOI and TIC (migration 0007).
+_DERIVED_TABLES = "merge_log, source_assertion, entity_identifier, star_roman, candidate, star"
+# The ids the API hands out. They count from 1 again; the ids nobody sees just go on.
+_ID_SEQUENCES = ("star_star_id_seq", "candidate_candidate_id_seq")
 _PLANET_LETTER = re.compile(r"\s+[a-z]$")
 
 
@@ -56,9 +60,23 @@ def _runs(conn) -> dict[str, int | None]:
 
 
 def _reset(conn) -> None:
-    """Drop the derived graph so the build is idempotent (raw + ledger + dispo map are kept)."""
+    """Drop the derived graph so the build is idempotent (raw + ledger + dispo map are kept).
+
+    DELETE, not TRUNCATE. The API reads these tables at any time, and TRUNCATE locks every reader
+    out until the build commits: planet pages and search hung for 100 s on 2026-12-22. It also
+    deadlocks with a reader that holds one table and wants the next, which fails the night or the
+    visitor's page. After a DELETE readers go on seeing the previous graph until the commit. The
+    rows it leaves behind are for scripts/build_graph.py to vacuum."""
     with conn.cursor() as cur:
-        cur.execute(f"TRUNCATE {_DERIVED_TABLES} RESTART IDENTITY CASCADE")
+        # Readers pass this lock. A second rebuild waits at it: its DELETE would not see the rows
+        # that the first has yet to commit, and its own rows would then collide with them.
+        cur.execute("LOCK TABLE star IN SHARE ROW EXCLUSIVE MODE")
+        for table in _DERIVED_TABLES.split(", "):
+            cur.execute(f"DELETE FROM {table}")
+        for sequence in _ID_SEQUENCES:
+            # Not setval, which a rolled back build would leave behind, and not ALTER TABLE, which
+            # locks readers out.
+            cur.execute(f"ALTER SEQUENCE {sequence} RESTART")
 
 
 # --- pass 1: TIC stars --------------------------------------------------------

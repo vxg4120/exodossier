@@ -7,6 +7,7 @@ No database: the query function is replaced with a counter, and the pure helpers
 import datetime as dt
 import threading
 import time
+from contextlib import contextmanager
 
 import pytest
 
@@ -14,6 +15,11 @@ from api import stories as st
 from api.routers import stories
 
 DB = object()  # the request's connection; the fakes never touch it
+
+
+def open_db():
+    """What a cached route is given: the connection is there for the asking (api.deps.OpenDb)."""
+    return DB
 
 
 def _wait_for_refresh(cache, timeout_s=5.0):
@@ -42,10 +48,11 @@ class _Counter:
 
 
 def _fake_db(conn):
-    def get_db():
+    @contextmanager
+    def refresh_db():
         yield conn
 
-    return get_db
+    return refresh_db
 
 
 # ---------------------------------------------------------------------------------------------
@@ -54,8 +61,8 @@ def _fake_db(conn):
 def test_stories_are_computed_once_and_served_from_memory(monkeypatch):
     compute = _Counter({"as_of": "2026-10-15"})
     monkeypatch.setattr(stories, "catalog_stories", compute)
-    assert stories.get_stories(DB) == {"as_of": "2026-10-15"}
-    assert stories.get_stories(DB) == {"as_of": "2026-10-15"}
+    assert stories.get_stories(open_db) == {"as_of": "2026-10-15"}
+    assert stories.get_stories(open_db) == {"as_of": "2026-10-15"}
     assert compute.calls == [(DB,)]
 
 
@@ -64,7 +71,7 @@ def test_concurrent_cold_stories_requests_compute_once(monkeypatch):
     monkeypatch.setattr(stories, "catalog_stories", compute)
     results = []
     threads = [
-        threading.Thread(target=lambda: results.append(stories.get_stories(DB)))
+        threading.Thread(target=lambda: results.append(stories.get_stories(open_db)))
         for _ in range(4)
     ]
     for t in threads:
@@ -77,34 +84,33 @@ def test_concurrent_cold_stories_requests_compute_once(monkeypatch):
 
 def test_stale_stories_are_served_while_one_background_refresh_runs(monkeypatch):
     monkeypatch.setattr(stories, "catalog_stories", _Counter({"as_of": "2026-10-14"}))
-    stories.get_stories(DB)
+    stories.get_stories(open_db)
 
     refresh_conn = object()
     fresh = _Counter({"as_of": "2026-10-15"}, delay_s=0.2)
     monkeypatch.setattr(stories, "catalog_stories", fresh)
-    monkeypatch.setattr(stories, "get_db", _fake_db(refresh_conn))
+    monkeypatch.setattr(stories, "refresh_db", _fake_db(refresh_conn))
     monkeypatch.setattr(stories.stories_cache, "ttl_s", 0.0)
     started = time.monotonic()
-    served = [stories.get_stories(DB)["as_of"] for _ in range(3)]
+    served = [stories.get_stories(open_db)["as_of"] for _ in range(3)]
     assert served == ["2026-10-14"] * 3
     assert time.monotonic() - started < 0.15
     _wait_for_refresh(stories.stories_cache)
     assert fresh.calls == [(refresh_conn,)]
     monkeypatch.setattr(stories.stories_cache, "ttl_s", 3600.0)
-    assert stories.get_stories(DB)["as_of"] == "2026-10-15"
+    assert stories.get_stories(open_db)["as_of"] == "2026-10-15"
 
 
 def test_a_failed_stories_refresh_keeps_the_previous_payload(monkeypatch):
     monkeypatch.setattr(stories, "catalog_stories", _Counter({"as_of": "2026-10-14"}))
-    stories.get_stories(DB)
+    stories.get_stories(open_db)
 
     def broken_db():
         raise OSError("database unreachable")
-        yield  # pragma: no cover
 
-    monkeypatch.setattr(stories, "get_db", broken_db)
+    monkeypatch.setattr(stories, "refresh_db", broken_db)
     monkeypatch.setattr(stories.stories_cache, "ttl_s", 0.0)
-    assert stories.get_stories(DB)["as_of"] == "2026-10-14"
+    assert stories.get_stories(open_db)["as_of"] == "2026-10-14"
     _wait_for_refresh(stories.stories_cache)
     assert stories.stories_cache.value == {"as_of": "2026-10-14"}
 
@@ -122,13 +128,13 @@ def test_a_refresh_that_finds_empty_snapshots_keeps_the_previous_payload(monkeyp
     """A TRUNCATE committed mid-refresh makes the raw tables read as empty: the compute raises,
     and the cache keeps the payload it has instead of replacing it with zeros."""
     monkeypatch.setattr(stories, "catalog_stories", _Counter({"as_of": "2026-10-14"}))
-    stories.get_stories(DB)
+    stories.get_stories(open_db)
 
     empty = _Raises()
     monkeypatch.setattr(stories, "catalog_stories", empty)
-    monkeypatch.setattr(stories, "get_db", _fake_db(object()))
+    monkeypatch.setattr(stories, "refresh_db", _fake_db(object()))
     monkeypatch.setattr(stories.stories_cache, "ttl_s", 0.0)
-    assert stories.get_stories(DB)["as_of"] == "2026-10-14"
+    assert stories.get_stories(open_db)["as_of"] == "2026-10-14"
     _wait_for_refresh(stories.stories_cache)
     assert empty.calls == 1
     assert stories.stories_cache.value == {"as_of": "2026-10-14"}
@@ -137,12 +143,12 @@ def test_a_refresh_that_finds_empty_snapshots_keeps_the_previous_payload(monkeyp
 def test_a_cold_start_with_empty_snapshots_serves_the_empty_payload_uncached(monkeypatch):
     empty = _Raises()
     monkeypatch.setattr(stories, "catalog_stories", empty)
-    out = stories.get_stories(DB)
+    out = stories.get_stories(open_db)
     assert out == st.empty_stories()
     assert out["as_of"] is None and out["confirmed"]["series"] == []
     assert out["toi_verdicts"]["transitions"] == [] and out["toi_mix"] == []
     assert stories.stories_cache.value is None  # not cached: the next request computes again
-    stories.get_stories(DB)
+    stories.get_stories(open_db)
     assert empty.calls == 2
 
 
@@ -204,15 +210,18 @@ def test_the_lifespan_warms_the_stories_cache(monkeypatch):
     from fastapi.testclient import TestClient
 
     from api import main
-    from api.routers import conflicts, stats
+    from api.routers import conflicts, sitemap, stats
 
+    # every warmer is replaced: a real one would go on computing after this test, and the answer
+    # would land in the cache under a later one
     warmed = []
-    for cache in (stats.stats_cache, conflicts.first_disposition_page, stories.stories_cache):
+    for cache in (stats.stats_cache, conflicts.first_disposition_page, stories.stories_cache,
+                  sitemap.sitemap_cache):
         monkeypatch.setattr(cache, "warm", lambda keep_warm=False, c=cache: warmed.append(
             (c.name, keep_warm)))
     with TestClient(main.app):
         pass
-    assert ("stories", True) in warmed
+    assert len(warmed) == 4 and ("stories", True) in warmed
 
 
 # ---------------------------------------------------------------------------------------------

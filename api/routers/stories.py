@@ -9,14 +9,12 @@ the payload it has. Only a cold start, with nothing cached yet, answers with the
 which the SPA hides panel by panel; it is not cached, so the next request computes again.
 """
 
-from contextlib import contextmanager
 from typing import Annotated, Any
 
-import psycopg
 from fastapi import APIRouter, Depends
 
 from api.cache import RefreshingCache
-from api.deps import get_db
+from api.deps import OpenDb, optional_db, refresh_db
 from api.stories import SnapshotsUnavailable, catalog_stories, empty_stories
 
 router = APIRouter(tags=["stories"])
@@ -25,7 +23,7 @@ STORIES_TTL_S = 300.0
 
 
 def _refresh_stories() -> dict[str, Any]:
-    with contextmanager(get_db)() as conn:
+    with refresh_db() as conn:
         return catalog_stories(conn)
 
 
@@ -35,9 +33,9 @@ stories_cache: RefreshingCache[dict[str, Any]] = RefreshingCache(
 
 
 @router.get("/stories")
-def get_stories(db: Annotated[psycopg.Connection, Depends(get_db)]):
+def get_stories(open_db: Annotated[OpenDb, Depends(optional_db)]):
     try:
-        return stories_cache.get(lambda: catalog_stories(db))
+        return stories_cache.get(lambda: catalog_stories(open_db()))
     except SnapshotsUnavailable:
         # Reached only when nothing is cached: a cached payload is returned without computing.
         return empty_stories()

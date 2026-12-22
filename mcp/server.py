@@ -52,6 +52,9 @@ def _ro_db() -> Iterator[psycopg.Connection]:
     try:
         conn.row_factory = dict_row
         conn.read_only = True
+        # one snapshot per call: a rebuild that commits meanwhile must not put two graphs in one
+        # answer
+        conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         yield conn
     finally:
         conn.close()

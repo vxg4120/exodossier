@@ -568,7 +568,7 @@ def test_the_sitemap_lists_the_planets_page_and_every_famous_planet(monkeypatch)
     def bounded(**kwargs):
         yield object()
 
-    monkeypatch.setattr(sitemap, "bounded_db", bounded)
+    monkeypatch.setattr(sitemap, "refresh_db", bounded)
     monkeypatch.setattr(sitemap, "sitemap_targets", lambda conn: [{"preferred_id": "TOI-700 d"}])
     monkeypatch.setattr(famous, "compute", lambda conn: _payload())
     paths = sitemap._refresh()

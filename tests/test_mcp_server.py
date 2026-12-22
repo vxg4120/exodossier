@@ -7,6 +7,7 @@ server does itself. Read-only; requires a reachable ``exo`` database and the ``m
 (skipped otherwise).
 """
 
+import importlib.util
 import json
 import os
 import sys
@@ -60,6 +61,16 @@ def test_server_advertises_all_tools():
         "target_conflicts", "list_conflicts",
         "roman_coverage", "roman_targets", "roman_exposures",
     }
+
+
+def test_a_tool_reads_one_graph_from_start_to_end():
+    """A rebuild that commits while a tool is answering must not put two graphs in one answer."""
+    spec = importlib.util.spec_from_file_location("exodossier_mcp_server", _SERVER)
+    server = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(server)
+    with server._ro_db() as db:
+        level = db.execute("SHOW transaction_isolation").fetchone()["transaction_isolation"]
+    assert level == "repeatable read"
 
 
 @pytest.mark.graph

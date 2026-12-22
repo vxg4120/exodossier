@@ -20,7 +20,7 @@ TESTS_DIR = Path(__file__).resolve().parent
 
 # Fixtures that open a connection, directly or through one that does.
 _DB_FIXTURES = {"db_conn", "clean_graph", "client", "planted", "lc_db", "synthetic_tic",
-                "empty_catalog", "night", "sky", "scratch"}
+                "empty_catalog", "night", "sky", "scratch", "own_schema"}
 # Calls that reach the database through the API layer: building a TestClient inside the test, or
 # a request on the module-level `client = TestClient(app)` the API test modules share. A module
 # that merely imports the app for its pure helpers (the stories cache tests) is not evidence.
@@ -28,7 +28,7 @@ _CLIENT_NAMES = {"client", "TestClient"}
 # Tests that build the app client on purpose without a database: the shell-head test serves a
 # static file, and the lifespan test monkeypatches every cache warmer before the app starts.
 # The target-head, crawler, famous-planets and Roman tests replace the one database lookup each
-# route makes.
+# route makes. The database-down tests are about what is answered when no connection can be made.
 # Listing them here is the declaration; a new entry needs the same kind of justification.
 _DB_FREE_API_TESTS = {
     "test_seo_head.py::test_served_shell_heads",
@@ -41,6 +41,11 @@ _DB_FREE_API_TESTS = {
     "test_famous.py::test_the_api_serves_the_payload_and_a_503_without_a_database",
     "test_famous.py::test_served_planets_page",
     "test_roman_api.py::test_without_a_database_the_page_is_told_so",
+    "test_database_down.py::test_what_is_in_memory_is_served_while_the_database_is_down",
+    "test_database_down.py::test_with_nothing_in_memory_the_answer_is_a_503_that_says_when_to_ask_again",
+    "test_database_down.py::test_every_way_of_giving_up_is_the_same_503",
+    "test_database_down.py::test_a_bad_request_is_still_told_so",
+    "test_database_down.py::test_overriding_the_connection_reaches_the_routes_that_open_it_late",
 }
 
 

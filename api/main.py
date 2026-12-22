@@ -9,11 +9,14 @@ This is the conflict-aware provenance layer: it surfaces where the exoplanet arc
 with full provenance — it does not yet adjudicate or confirm.
 """
 
+import logging
 import pathlib
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+import psycopg
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from api.routers import (
     attribution,
@@ -28,6 +31,8 @@ from api.routers import (
     target,
     twoskies,
 )
+
+log = logging.getLogger("api.main")
 
 
 @asynccontextmanager
@@ -59,6 +64,16 @@ app.add_middleware(
     allow_methods=["GET", "OPTIONS"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(psycopg.OperationalError)
+async def database_unavailable(request: Request, exc: psycopg.OperationalError) -> JSONResponse:
+    """The database is down, or a limit of api/deps.py was hit (a lock, a slow statement). Neither
+    lasts, so the answer says when to ask again; a 500 would say that the request is broken."""
+    log.warning("%s: database unavailable: %s", request.url.path, exc)
+    return JSONResponse({"detail": "the catalog is unavailable"}, status_code=503,
+                        headers={"Retry-After": "10"})
+
 
 app.include_router(stats.router, prefix="/api")
 app.include_router(stories.router, prefix="/api")
