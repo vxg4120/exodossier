@@ -3057,6 +3057,11 @@ button {
 .colophon .num {
   color: var(--ink-faint);
 }
+/* While something still loads, the page is short, so the colophon would stand in the middle of the
+   screen until what comes pushes it off. It keeps its place unseen until then. */
+main:has(.state--loading) > .colophon {
+  visibility: hidden;
+}
 
 /* =============================================================================
    What a number is, when it is not a plain measurement (components/Qualified)
