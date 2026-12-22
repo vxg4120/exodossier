@@ -1079,6 +1079,12 @@ button {
   align-items: center;
   margin-top: 8px;
 }
+.idhead__note {
+  margin: 10px 0 0;
+  max-width: 52ch;
+  font-size: var(--fs-sm);
+  color: var(--ink);
+}
 .kv {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
@@ -1146,6 +1152,16 @@ button {
   color: var(--ink-faint);
   font-size: var(--fs-micro);
   text-transform: uppercase;
+}
+
+.archive-links {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+.archive-links li {
+  padding: 3px 0;
 }
 
 /* the who-says-what claims table (the visual payoff) */
@@ -1224,12 +1240,14 @@ button {
 }
 .claim__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 0 8px;
 }
 .claim__val {
   color: var(--ink);
-  word-break: break-word;
+  /* between words, never inside one ("Fals / posi"), unless one cannot fit on a line */
+  overflow-wrap: break-word;
   font-variant-numeric: tabular-nums;
 }
 .claims td.is-conflict .claim__val {
@@ -1240,11 +1258,72 @@ button {
   color: var(--ink-faint);
   letter-spacing: 0.03em;
 }
-.claim__ref {
+.claim__ref,
+.claim__more {
   font-size: var(--fs-xs);
   color: var(--ink-faint);
-  font-style: italic;
   max-width: 60ch;
+}
+/* the citation, and the line that names several of them and opens the whole list */
+.claim__ref,
+.claim__more summary {
+  font-style: italic;
+}
+.claim__more summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.claim__more summary:hover,
+.claim__more[open] summary {
+  color: var(--ink-dim);
+}
+.claim__ref a,
+.claim-list a {
+  /* a link, not a label, told apart without a pointer: as in the colophon */
+  color: var(--ink-dim);
+  text-decoration: underline dotted;
+  text-decoration-color: var(--ink-faint);
+  text-underline-offset: 3px;
+}
+.claim__ref a:hover,
+.claim-list a:hover {
+  color: var(--signal);
+}
+/* the citations stand in one column, wherever their values end */
+.claim-list {
+  display: grid;
+  grid-template-columns: fit-content(60%) 1fr;
+  column-gap: 12px;
+  list-style: none;
+  margin: 4px 0 8px;
+  padding: 0 0 0 10px;
+  border-left: 1px solid var(--rule-2);
+}
+.claim-list li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  padding: 2px 0;
+}
+.claim-list__val {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.claim-list__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+}
+.claim-list .is-aside .claim-list__val {
+  color: var(--ink-faint);
+}
+.claims__note {
+  margin: 6px 0 0;
+  font-size: var(--fs-xs);
+  color: var(--ink-dim);
 }
 
 /* assert-line lists (siblings) */
@@ -1617,17 +1696,46 @@ button {
   .topbar .topbar__help {
     margin: 0 8px;
   }
-  /* claims: break between words, never inside one. word-break: break-word
-     let the table shrink the column to a few characters ("Fals / posi");
-     overflow-wrap only breaks a word that cannot fit on a line by itself, so
-     the table keeps its width and scrolls behind the edge cue instead. */
-  .claim__head {
-    flex-wrap: wrap;
+  /* claims: each attribute with its resolved value on one line, and what every source says at full
+     width below. As a table this one was 450px wide in a box of 330: the values stood past the
+     phone's right edge, and scrolling to them took the names of the attributes away. The roles in
+     the markup keep it a table for a screen reader. */
+  .claims,
+  .claims tbody {
+    display: block;
   }
-  .claim__val {
-    white-space: normal;
-    word-break: normal;
-    overflow-wrap: break-word;
+  .claims thead {
+    /* out of sight, still read aloud */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .claims tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-bottom: 1px solid var(--rule);
+  }
+  .claims tbody th.claims__attr,
+  .claims tbody td {
+    border-bottom: none;
+  }
+  .claims__resolved::before {
+    content: "resolved ";
+    color: var(--ink-faint);
+    font-size: var(--fs-xs);
+  }
+  .claims__unit {
+    display: inline;
+    margin-left: 1px;
+  }
+  .claims__said {
+    grid-column: 1 / -1;
+  }
+  .claims__said:not(.is-conflict) {
+    /* a tinted cell keeps its edge clear of what it holds */
+    padding-top: 0;
   }
   /* panel head: meta drops to its own line instead of squeezing the title */
   .panel__head {
@@ -1783,6 +1891,19 @@ button {
   }
   .colophon a {
     display: inline-block;
+    padding: 10px 0;
+  }
+  /* a citation, and the line that opens a list of them, likewise: the box grows and nothing
+     moves. In the open list the links push the lines apart. */
+  .claim__more summary,
+  .claim__ref a {
+    padding: 10px 0;
+    margin: -10px 0;
+  }
+  .claim__ref a {
+    display: inline-block;
+  }
+  .claim-list a {
     padding: 10px 0;
   }
   /* the cell truncates with an ellipsis, which cannot shorten an atomic inline: the link

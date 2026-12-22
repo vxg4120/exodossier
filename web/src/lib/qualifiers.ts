@@ -25,6 +25,19 @@ export function qualifierTag(qualifier?: Qualifier | null): string | null {
   return null;
 }
 
+const KIND: Record<Qualifier, string> = {
+  calculated: "estimate",
+  msini: "minimum",
+  upper_limit: "upper limit",
+  lower_limit: "lower limit",
+};
+
+/** What kind of number it is, spelled out where a sign or a bare value would not say it (the list
+    of claims and the spreadsheet). */
+export function kindWord(qualifier?: Qualifier | null): string {
+  return qualifier ? KIND[qualifier] : "measurement";
+}
+
 /** The whole explanation, for a tooltip; undefined for a plain value. */
 export function qualifierTitle(attribute: string, qualifier?: Qualifier | null): string | undefined {
   switch (qualifier) {
