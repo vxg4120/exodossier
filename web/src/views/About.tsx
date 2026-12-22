@@ -48,7 +48,9 @@ export function About() {
           <p>
             For the exoplanets people search for by name, the{" "}
             <Link to="/planets">famous planets</Link> page lists what each archive says about them
-            side by side, and where the sources disagree. The{" "}
+            side by side, and where the sources disagree. <Link to="/papers">New papers</Link> lists
+            what the last three months changed: the numbers that moved, and the planets that are new.
+            The{" "}
             <Link to="/roman">Roman Space Telescope</Link> page shows which of the catalog&rsquo;s
             stars NASA has imaged with it so far, and how the planets it finds will be added.
           </p>

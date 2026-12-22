@@ -87,6 +87,8 @@ describe("a link to a planet", () => {
     ["/conflicts", "the disposition list"],
     ["/conflicts?tab=radius", "the radius list"],
     ["/conflicts?tab=teff", "the temperature list"],
+    ["/papers", "the numbers that new papers changed"],
+    ["/papers?tab=new", "the new planets"],
     ["/lightcurves", "the light-curve checks"],
     ["/followup", "the forecast's target"],
     ["/roman", "the imaged stars"],

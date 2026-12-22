@@ -14,13 +14,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import api.deps  # noqa: E402
 from api.main import app  # noqa: E402
-from api.routers import conflicts, search, stats, stories  # noqa: E402
+from api.routers import conflicts, papers, search, stats, stories  # noqa: E402
 
 pytestmark = pytest.mark.filterwarnings(r"ignore:Using `httpx`")
 
 CACHED = {
     "/api/stats": stats.stats_cache,
     "/api/stories": stories.stories_cache,
+    "/api/papers": papers.papers_cache,
     "/api/conflicts?type=disposition&limit=12": conflicts.first_disposition_page,
 }
 PAGE = {"type": "disposition", "rows": [{"candidate_id": i} for i in range(200)], "total": 321,
@@ -44,12 +45,14 @@ def _down(monkeypatch):
 def test_what_is_in_memory_is_served_while_the_database_is_down():
     stats.stats_cache.get(lambda: {"stars": 1})
     stories.stories_cache.get(lambda: {"as_of": "2026-12-22"})
+    papers.papers_cache.get(lambda: {"changed": []})
     conflicts.first_disposition_page.get(lambda: PAGE)
     client = TestClient(app)
     answers = {path: client.get(path) for path in CACHED}
     assert {path: r.status_code for path, r in answers.items()} == dict.fromkeys(CACHED, 200)
     assert [r.json() for r in answers.values()] == [
-        {"stars": 1}, {"as_of": "2026-12-22"}, {**PAGE, "rows": PAGE["rows"][:12], "limit": 12}]
+        {"stars": 1}, {"as_of": "2026-12-22"}, {"changed": []},
+        {**PAGE, "rows": PAGE["rows"][:12], "limit": 12}]
 
 
 def test_with_nothing_in_memory_the_answer_is_a_503_that_says_when_to_ask_again():

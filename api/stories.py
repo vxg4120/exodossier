@@ -12,7 +12,8 @@ Two snapshot series feed it:
   * ``raw_exofop_toi`` (ExoFOP, the TESS Objects of Interest list): how TFOPWG verdicts on TESS
     candidates moved, the current verdict mix, and how many TOIs were alerted each month.
 The day each new planet was released comes from the archive itself (the newest ``raw_ps``): the
-snapshots only say between which two of them it arrived, and that changes as they are pruned.
+snapshots only say between which two of them it arrived, and that changes as they are pruned. What
+new papers changed on known planets comes from there as well (``api.papers``, the /papers page).
 
 The API returns facts (counts, dates, names); the SPA phrases them. Read-only throughout. The
 pure helpers below take plain Python values so they are tested without a database.
@@ -34,6 +35,8 @@ from collections import Counter
 from typing import Any
 
 import psycopg
+
+from api import papers
 
 # Sentinels in a verdict transition, next to the TFOPWG codes (PC, APC, CP, KP, FP, FA) and None
 # (a TOI on the list with no TFOPWG disposition yet). Codes are two or three letters, so these
@@ -500,7 +503,8 @@ def empty_stories() -> dict[str, Any]:
     """The payload with no snapshot at all: every block present and empty, which the SPA hides.
     Served only on a cold start whose compute raised ``SnapshotsUnavailable``."""
     # both helpers return their empty blocks before they touch the cursor
-    return {"as_of": None, "confirmed": _confirmed(None, []), **_toi(None, [])}
+    return {"as_of": None, "confirmed": _confirmed(None, []), **_toi(None, []),
+            "papers": papers.in_short(papers.no_papers())}
 
 
 def catalog_stories(db: psycopg.Connection) -> dict[str, Any]:
@@ -526,4 +530,5 @@ def catalog_stories(db: psycopg.Connection) -> dict[str, Any]:
         "as_of": min(s[-1]["date"] for s in snaps.values()),
         "confirmed": confirmed,
         **toi,
+        "papers": papers.in_short(papers.latest_papers(db)),
     }

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from psycopg.rows import dict_row
 
-from api import queries, roman
+from api import papers, queries, roman
 from api.deps import bounded_db
 from api.routers import lightcurves, twoskies
 from api.spellings import squash
@@ -292,23 +292,24 @@ def test_the_old_name_of_a_joined_record_opens_the_planet(empty_catalog, table, 
 # ---- links that outlive the rebuild -----------------------------------------------------------
 
 
-def _claim(db, run: int, column: str, owner: int, attribute: str, value: str, source: str) -> None:
+def _claim(db, run: int, column: str, owner: int, attribute: str, value: str, source: str,
+           key: str = "k", ref: str | None = None) -> None:
     db.execute(
-        f"INSERT INTO source_assertion ({column}, source_key, attribute, value, source, "
-        "observed_at, ingest_run_id) VALUES (%s, 'k', %s, %s, %s, now(), %s)",
-        (owner, attribute, value, source, run))
+        f"INSERT INTO source_assertion ({column}, source_key, source_ref, attribute, value, "
+        "source, observed_at, ingest_run_id) VALUES (%s, %s, %s, %s, %s, %s, now(), %s)",
+        (owner, key, ref, attribute, value, source, run))
 
 
 def _plant_disputes(db) -> None:
     """One planet on every list of the site: disputed in its verdict, its size, its period and its
-    star's temperature, with a sibling, with its signal listed again on the star next to it, and
-    picked for the light-curve check."""
+    star's temperature, with a sibling that is new, with its signal listed again on the star next to
+    it, with a new paper that gives it another mass, and picked for the light-curve check."""
     run = db.execute(
         "INSERT INTO ingest_run (source, endpoint, started_at, status) "
         "VALUES ('t', 't', now(), 'ok') RETURNING ingest_run_id").fetchone()["ingest_run_id"]
     star = _star(db, "Test-1", tic=990000001, ra=10, dec=20)
     b = _planet(db, star, "Test-1 b", period=5.5, toi="9001.01")
-    _planet(db, star, "Test-1 c")
+    c = _planet(db, star, "Test-1 c")
     _planet(db, _star(db, "TIC 990000002", tic=990000002, ra=10.0001, dec=20), "TOI 9002.01",
             "FALSE_POSITIVE", period=5.5, toi="9002.01")
     for attribute, archive, tess in (("disposition", "CONFIRMED", "FP"),
@@ -318,12 +319,21 @@ def _plant_disputes(db) -> None:
         _claim(db, run, "candidate_id", b, attribute, tess, "nea_toi")
     _claim(db, run, "star_id", star, "teff_k", "5000", "pscomppars")
     _claim(db, run, "star_id", star, "teff_k", "6500", "nea_toi")
+    for planet, name, ref, day, mass in ((b, "Test-1 b", "Old 2020", "2020-01-02", "5"),
+                                         (b, "Test-1 b", "New 2026", "2026-11-05", "8"),
+                                         (c, "Test-1 c", "New 2026", "2026-11-05", "3")):
+        db.execute("INSERT INTO raw_ps (pl_name, pl_refname, pl_pubdate, soltype, extra, "
+                   "ingest_run_id) VALUES (%s, %s, %s, 'Published Confirmed', "
+                   "jsonb_build_object('releasedate', %s::text), %s)",
+                   (name, ref, day[:7], day, run))
+        _claim(db, run, "candidate_id", planet, "planet_mass_me", mass, "ps", name, ref)
 
 
 def _links(db) -> list[tuple[str, str, str | None]]:
     """(list, planet, address) of every row that names a planet."""
     dossier = queries.resolve_target(db, "Test-1 b")
     planet = dossier["candidate"]
+    lately = papers.latest_papers(db)
     lists = {
         **{kind: queries.list_conflicts(db, kind)["rows"] for kind in queries.CONFLICT_TYPES},
         "search": queries.search_targets(db, "Test-1"),
@@ -331,6 +341,8 @@ def _links(db) -> list[tuple[str, str, str | None]]:
         "siblings": dossier["sibling_candidates"],
         "same signal": dossier["same_signal"],
         "conflicts of one": [queries.target_conflicts(db, "Test-1 b")],
+        "changed numbers": lately["changed"],
+        "new planets": lately["new"],
         "light curves": lightcurves._load(db),
         "follow-up": twoskies.targets(db, 24)["targets"],
     }
@@ -357,7 +369,7 @@ def test_every_list_links_to_an_address_that_outlives_the_rebuild(graph):
     assert _opens(graph, str(number)) != "Test-1 b"
     assert {where for where, _planet_name, _address in before} == {
         *queries.CONFLICT_TYPES, "search", "dossier", "siblings", "same signal",
-        "conflicts of one", "light curves", "follow-up"}
+        "conflicts of one", "changed numbers", "new planets", "light curves", "follow-up"}
     for where, planet, address in before:
         assert _opens(graph, address) == planet, where
     assert _links(graph) == before

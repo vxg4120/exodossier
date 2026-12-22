@@ -12,6 +12,7 @@ import type {
   ConflictsResponse,
   ConflictType,
   FamousPlanetsResponse,
+  LatestPapers,
   LightcurveCohort,
   LightcurveResults,
   LightcurveSummary,
@@ -38,6 +39,7 @@ import attributionFixture from "./fixtures/attribution.json";
 import storiesFixture from "./fixtures/stories.json";
 import lightcurvesFixture from "./fixtures/lightcurves.json";
 import famousFixture from "./fixtures/famous.json";
+import papersFixture from "./fixtures/papers.json";
 import romanFixture from "./fixtures/roman.json";
 import romanSkyFixture from "./fixtures/roman_sky.json";
 
@@ -303,6 +305,11 @@ export function getLightcurveResults(
 export function getStories(): Promise<Stories> {
   if (MOCK) return delay(storiesFixture as Stories);
   return realGet<Stories>("/stories");
+}
+
+export function getPapers(): Promise<LatestPapers> {
+  if (MOCK) return delay(papersFixture as LatestPapers);
+  return realGet<LatestPapers>("/papers");
 }
 
 /* The famous-planets list lives in api/famous.py; the SPA only renders what the API resolved.

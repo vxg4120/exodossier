@@ -12,6 +12,8 @@ Tools (all read-only):
   * target_conflicts(id)               -> just the conflicting attributes for one target
   * list_conflicts(type, limit, q)     -> a page of the disposition|radius|period|teff conflicts,
                                           on request those that the margins do not explain
+  * new_papers(kind, limit)            -> what the papers of the last three months changed, gave
+                                          first, or added to the planets
   * roman_coverage()                   -> what the Roman Space Telescope has imaged of the catalog
   * roman_targets(kind, limit)         -> the catalogued stars it has imaged, most exposures first
   * roman_exposures(id, limit)         -> the public Roman files one target's host star falls in
@@ -42,7 +44,7 @@ import psycopg  # noqa: E402
 from mcp.server.fastmcp import FastMCP  # noqa: E402
 from psycopg.rows import dict_row  # noqa: E402
 
-from api import queries, roman  # noqa: E402
+from api import papers, queries, roman  # noqa: E402
 from common.db import get_conn  # noqa: E402
 
 mcp = FastMCP("exodossier")
@@ -190,6 +192,34 @@ def list_conflicts(
         return _bad_argument("min_sigma", min_sigma, "0: a verdict has no margin")
     with _ro_db() as db:
         return queries.list_conflicts(db, type, limit, offset, q, dramatic, min_sigma)
+
+
+@mcp.tool()
+def new_papers(kind: str = "changed", limit: int = 25, offset: int = 0) -> dict[str, Any]:
+    """What the papers that NASA's Exoplanet Archive took in over three months say of the planets,
+    the newest first. ``kind`` is changed (a number of a known planet that is 1 % or more away from
+    the one in the latest of its earlier papers, which is ``before``) | first (a number of a known
+    planet that no earlier paper gave) | new (a planet that no paper confirmed before, with the
+    ``numbers`` of the one that did). The numbers are ``planet_radius_re`` and ``planet_mass_me`` in
+    Earth's and ``period_days``; limits are left out, and a ``qualifier`` of ``msini`` makes a mass
+    a minimum mass. ``released`` is the day on which the archive had the paper for that planet and
+    ``published`` the month it came out, which can be long before. ``sigma`` is how far apart the
+    two numbers are by their margins, null when one has none: from 3 on, the margins do not explain
+    the change. The newer number is not the better one, and the archive may go on showing the other.
+    Returns ``{kind, as_of, since, rows, total, limit, offset}``: the rows are of the papers
+    released from ``since`` to ``as_of``, both null as long as the graph lacks the days."""
+    if kind not in papers.KINDS:
+        return {"error": "bad_kind", "message": f"unknown kind {kind!r}",
+                "valid_kinds": list(papers.KINDS)}
+    refused = _bad_page(limit, offset)
+    if refused:
+        return refused
+    with _ro_db() as db:
+        found = papers.latest_papers(db)
+    rows = found[kind]
+    return {"kind": kind, "as_of": found["as_of"], "since": found["since"],
+            "rows": rows[offset:offset + limit], "total": len(rows), "limit": limit,
+            "offset": offset}
 
 
 @mcp.tool()

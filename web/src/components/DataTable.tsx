@@ -5,6 +5,8 @@ export interface Column<Row> {
   key: string;
   header: ReactNode;
   num?: boolean;
+  /** What the column is called beside its cells when the rows stand as blocks (phoneBlocks). */
+  label?: string;
   render: (row: Row) => ReactNode;
 }
 
@@ -18,6 +20,9 @@ interface DataTableProps<Row> {
   isLinkable?: (row: Row) => boolean;
   /** Pin the first column while the rest scrolls sideways (theme.css). */
   stickyFirst?: boolean;
+  /** On a phone each row stands as a block instead, two cells side by side, each with the `label`
+      of its column (theme.css, `.dtable--blocks`). */
+  phoneBlocks?: boolean;
 }
 
 /** Dense hairline table. Numeric columns are right-aligned tabular. When onRowClick is set the
@@ -29,26 +34,30 @@ export function DataTable<Row>({
   onRowClick,
   isLinkable,
   stickyFirst,
+  phoneBlocks,
 }: DataTableProps<Row>) {
+  // laid out as a grid, a table is none to a screen reader any more unless it says so
+  const role = (name: string) => (phoneBlocks ? name : undefined);
   return (
     <div className={`table-wrap${stickyFirst ? " table-wrap--sticky-first" : ""}`}>
-      <table className="dtable">
-        <thead>
-          <tr>
+      <table className={`dtable${phoneBlocks ? " dtable--blocks" : ""}`} role={role("table")}>
+        <thead role={role("rowgroup")}>
+          <tr role={role("row")}>
             {columns.map((c) => (
-              <th key={c.key} className={c.num ? "is-num" : undefined}>
+              <th key={c.key} className={c.num ? "is-num" : undefined} role={role("columnheader")}>
                 {c.header}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role={role("rowgroup")}>
           {rows.map((row) => {
             const onClick = onRowClick && (isLinkable?.(row) ?? true) ? onRowClick : undefined;
             const clickable = Boolean(onClick);
             return (
               <tr
                 key={rowKey(row)}
+                role={role("row")}
                 className={clickable ? "is-link" : undefined}
                 onClick={onClick ? () => onClick(row) : undefined}
                 tabIndex={clickable ? 0 : undefined}
@@ -66,7 +75,13 @@ export function DataTable<Row>({
                 }
               >
                 {columns.map((c) => (
-                  <td key={c.key} className={c.num ? "is-num" : undefined}>
+                  <td
+                    key={c.key}
+                    className={c.num ? "is-num" : undefined}
+                    role={role("cell")}
+                    data-col={phoneBlocks ? c.key : undefined}
+                    data-label={phoneBlocks ? c.label : undefined}
+                  >
                     {c.render(row)}
                   </td>
                 ))}

@@ -1,6 +1,6 @@
 """MCP server tests — spawn ``mcp/server.py`` over stdio and exercise every tool.
 
-Confirms the server starts, advertises its eight read-only tools, and that each returns clean,
+Confirms the server starts, advertises its nine read-only tools, and that each returns clean,
 correctly-shaped JSON — including the same known-data spot checks the HTTP API is held to (a
 host whose temperature the catalogs dispute; the dramatic disposition corpus) and the argument
 validation the server does itself. Read-only; requires a reachable ``exo`` database and the ``mcp``
@@ -59,7 +59,7 @@ def test_server_advertises_all_tools():
     tools = anyio.run(_list_tools)
     assert set(tools) == {
         "catalog_stats", "search_targets", "resolve_target",
-        "target_conflicts", "list_conflicts",
+        "target_conflicts", "list_conflicts", "new_papers",
         "roman_coverage", "roman_targets", "roman_exposures",
     }
 
@@ -202,6 +202,8 @@ def test_list_conflicts_tool_keeps_what_the_margins_do_not_explain():
         ("list_conflicts", {"type": "disposition", "limit": 0}, "limit"),
         ("list_conflicts", {"type": "disposition", "offset": -1}, "offset"),
         ("list_conflicts", {"type": "disposition", "offset": 1_000_001}, "offset"),
+        ("new_papers", {"kind": "first", "limit": 0}, "limit"),
+        ("new_papers", {"offset": -1}, "offset"),
         ("roman_targets", {"limit": 201}, "limit"),
         ("roman_exposures", {"id": "Kepler-1413 b", "offset": -1}, "offset"),
     ],
@@ -212,6 +214,25 @@ def test_out_of_range_limit_and_offset_are_refused_before_sql(tool, args, name):
     data = anyio.run(_call, tool, args)
     assert data.get("error") == "bad_argument"
     assert data["message"].startswith(f"{name}=")
+
+
+@pytest.mark.parametrize("kind", ["changed", "first", "new"])
+def test_the_tool_of_the_new_papers_answers_on_any_migrated_database(kind):
+    page = anyio.run(_call, "new_papers", {"kind": kind, "limit": 2, "offset": 1})
+    assert set(page) == {"kind", "as_of", "since", "rows", "total", "limit", "offset"}
+    assert (page["kind"], page["limit"], page["offset"]) == (kind, 2, 1)
+    assert len(page["rows"]) == min(2, max(0, page["total"] - 1))
+    if page["as_of"] is None:
+        assert page["since"] is None and page["total"] == 0
+    for row in page["rows"]:
+        assert page["since"] <= row["released"] <= page["as_of"]
+        assert row["preferred_id"] and row["paper"]
+        assert ("before" in row, "numbers" in row) == (kind == "changed", kind == "new")
+
+
+def test_the_tool_of_the_new_papers_names_its_kinds():
+    refused = anyio.run(_call, "new_papers", {"kind": "newest"})
+    assert (refused["error"], refused["valid_kinds"]) == ("bad_kind", ["changed", "first", "new"])
 
 
 def test_the_roman_tools_answer_on_any_migrated_database():

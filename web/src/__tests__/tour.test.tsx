@@ -126,12 +126,12 @@ describe("the tour started from another page", () => {
 });
 
 describe("the tour on a phone", () => {
-  /* jsdom has no layout: the strip of views is 390px wide and each of its eight links 100px, and
+  /* jsdom has no layout: the strip of views is 390px wide and each of its nine links 100px, and
      to scroll one of its parts into view is to scroll the strip. */
   const PHONE = 390;
   const strip = () => host.querySelector<HTMLElement>(".rail")!;
   const place = (el: Element): [left: number, width: number] => {
-    if (el.matches(".rail__nav")) return [-strip().scrollLeft, 800];
+    if (el.matches(".rail__nav")) return [-strip().scrollLeft, 900];
     if (!el.matches(".navlink")) return [0, PHONE];
     return [[...el.parentElement!.children].indexOf(el) * 100 - strip().scrollLeft, 100];
   };
