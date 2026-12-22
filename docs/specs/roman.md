@@ -55,6 +55,10 @@ work makes it ready for what Roman publishes, and uses what Roman has published 
 
 `identity/roman.py` fills `star_roman` at the end of `scripts/build_graph.py`.
 
+A bad night costs only that night. An answer from MAST that is empty, stops short, lacks a column, or
+has lost over 100 and over a tenth of the public exposures held is an error: nothing is changed, the
+nightly tells the owner, and the next one asks again.
+
 Pages: `/roman`, and a panel on each planet's page whose star Roman has imaged. API: `/api/roman`,
 `/api/roman/sky`, `/api/roman/targets`, `/api/target/{id}/roman`. Agent tools: `roman_coverage`,
 `roman_targets`, `roman_exposures`.
@@ -64,6 +68,10 @@ Pages: `/roman`, and a panel on each planet's page whose star Roman has imaged. 
   last read (`MILESTONES_AS_OF`). A planned date stays "planned" until somebody checks that it
   happened, and a test fails if the list says otherwise. The mission calls its season dates subject
   to change.
+- If the alert names `run_roman_exposures` night after night and the ledger says "MAST's list lacks
+  … nothing was changed", look at MAST. When the files really are gone, accept the shorter list with
+  `DELETE FROM roman_exposure;`. The next run then reads the whole list and keeps the outlines that
+  still apply; until it and the rebuild have run, `/roman` counts no exposures.
 - When the mission publishes a list of candidates, write a loader for it and decide its place in
   `identity/precedence.yml`.
 - When the Archive credits its first planet to Roman, check the facility name it uses:
