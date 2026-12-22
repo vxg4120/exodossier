@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from api import roman as roman_page
 from api.routers import (
     attribution,
     conflicts,
@@ -39,6 +40,10 @@ async def lifespan(_app: FastAPI):
     conflicts.first_disposition_page.warm(keep_warm=True)
     # the first crawler to ask for /sitemap.xml must not wait on its full-graph scans
     sitemap.sitemap_cache.warm(keep_warm=True)
+    # else the first visitor to /roman after a rebuild gets the numbers of the visit before theirs,
+    # however many nights old
+    roman_page.summary_cache.warm(keep_warm=True)
+    roman_page.sky_cache.warm(keep_warm=True)
     yield
 
 
@@ -88,7 +93,6 @@ if (_WEB_DIST / "index.html").exists():
     from fastapi.staticfiles import StaticFiles
 
     from api import entity_head, famous
-    from api import roman as roman_page
     from api.seo import match, render_head, site_origin
 
     # The shell is read once here; every SPA response is rendered from this string.

@@ -389,7 +389,8 @@ def exposures(
 
 # ---- the caches ----------------------------------------------------------------------------------
 # Both answers change only with the nightly rebuild; a rebuild marks them stale and the next
-# request starts the refresh (api/graph_stamp.py).
+# request starts the refresh (api/graph_stamp.py). When nobody comes, api/main.py's timer does,
+# within one TTL.
 TTL_S = 3600.0
 
 
