@@ -43,6 +43,7 @@ SPACECRAFT_PATH = "/resolver/13181526"
 
 # The mission's own dates, from the pages named beside them, read on MILESTONES_AS_OF. A planned
 # date that has passed stays "planned" until somebody checks that it happened and edits this list.
+# The frames of September 14 were taken before the camera could be focused or guided.
 MILESTONES_AS_OF = "2026-12-22"
 _COMMISSIONING = "https://roman-docs.stsci.edu/roman-news-hub/roman-commissioning-datasets"
 _FAQ = "https://roman-docs.stsci.edu/roman-news-hub/roman-data-access-faq"
@@ -58,7 +59,9 @@ MILESTONES: tuple[dict[str, Any], ...] = (
     {"start": "2026-08-30", "end": None, "done": True, "source": _COMMISSIONING,
      "title": "Launch"},
     {"start": "2026-09-14", "end": None, "done": True, "source": _COMMISSIONING,
-     "title": "First sky images from the wide-field camera"},
+     "title": "First test frames of the sky, out of focus"},
+    {"start": "2026-12-07", "end": None, "done": True, "source": _FAQ,
+     "title": "First images released to the public"},
     {"start": "2026-12-08", "end": None, "done": True, "source": _FAQ,
      "title": "Commissioning data public at MAST"},
     {"start": "2027-01-01", "end": None, "done": False, "source": _FAQ,

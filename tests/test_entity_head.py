@@ -148,7 +148,7 @@ def test_an_undisputed_planet_gets_its_facts_and_no_disagreement_phrase():
     assert "disagree" not in d
     assert d.startswith("Disposition by source: the NASA Archive: confirmed.")
     assert "Orbital period 37.4 days." in d
-    assert "Discovered by Transiting Exoplanet Survey Satellite (TESS)." in d
+    assert "Discovery credited to Transiting Exoplanet Survey Satellite (TESS)." in d
 
 
 # ---- values that are not measurements -------------------------------------------------------
@@ -217,7 +217,7 @@ def test_a_planet_known_by_its_mass_is_described_by_its_mass():
     d = description_for(facts)
     assert "Mass of 5.5 Earth masses." in d
     assert "2.35" not in d and "Orbital period" not in d
-    assert "Discovered by OGLE in 2005 (microlensing)." in d
+    assert "Discovered in 2005 by microlensing, credited to OGLE." in d
     assert "Distance 6600 parsecs (21,500 light-years)." in d
 
 
@@ -248,10 +248,13 @@ def test_a_host_temperature_that_is_a_limit_says_so():
     ("facts", "text"),
     [
         ({"disc_facility": "OGLE", "disc_year": 2005, "discovery_method": "Microlensing"},
-         "Discovered by OGLE in 2005 (microlensing)."),
-        ({"disc_facility": "Kepler"}, "Discovered by Kepler."),
+         "Discovered in 2005 by microlensing, credited to OGLE."),
+        ({"disc_facility": "Multiple Observatories", "disc_year": 2017,
+          "discovery_method": "Transit"},
+         "Discovered in 2017 by transit, credited to several observatories."),
+        ({"disc_facility": "Kepler"}, "Discovery credited to Kepler."),
         ({"disc_year": 1995, "discovery_method": "Radial Velocity"},
-         "Discovered in 1995 (radial velocity)."),
+         "Discovered in 1995 by radial velocity."),
         ({}, None),
     ],
 )

@@ -113,7 +113,7 @@ def test_its_head_and_its_place_in_the_sitemap(night):
     head = compose(facts, ORIGIN)
     assert "Mass of 3.2 Earth masses." in head["description"]
     text = " ".join(b.get("text", "") for b in dossier_body(facts)["blocks"])
-    assert f"Discovered by {FACILITY} in 2027 (microlensing)." in text
+    assert f"Discovered in 2027 by microlensing, credited to {FACILITY}." in text
     assert "Distance 7000 parsecs (22,800 light-years)." in text
     assert "an estimated radius of 1.6 Earth radii" in text
     listed = {r["name"]: r["reason"] for r in queries.sitemap_targets(night)}

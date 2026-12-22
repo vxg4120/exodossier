@@ -183,13 +183,23 @@ def _size(facts: dict[str, Any]) -> str | None:
     return None
 
 
+# The Archive's words for a discovery that no single place made.
+_SHARED_DISCOVERY = {"Multiple Observatories": "several observatories",
+                     "Multiple Facilities": "several facilities"}
+
+
 def discovered(facts: dict[str, Any]) -> str | None:
-    """"Discovered by OGLE in 2005 (microlensing)." from whichever of the three are on record."""
-    by, year, how = (facts.get(k) for k in ("disc_facility", "disc_year", "discovery_method"))
-    if not (by or year or how):
+    """"Discovered in 2005 by microlensing, credited to OGLE." from whichever of the three are on
+    record. Not "by OGLE": the Archive credits the place whose observations found the planet, which
+    for HD 209458 b is an observatory and for TRAPPIST-1 e "Multiple Observatories"."""
+    place, year, how = (facts.get(k) for k in ("disc_facility", "disc_year", "discovery_method"))
+    if not (place or year or how):
         return None
-    return (f"Discovered{f' by {by}' if by else ''}{f' in {year}' if year else ''}"
-            f"{f' ({how.lower()})' if how else ''}.")
+    credit = f"credited to {_SHARED_DISCOVERY.get(place, place)}" if place else ""
+    if not (year or how):
+        return f"Discovery {credit}."
+    return (f"Discovered{f' in {year}' if year else ''}{f' by {how.lower()}' if how else ''}"
+            f"{f', {credit}' if credit else ''}.")
 
 
 LY_PER_PC = 3.26156

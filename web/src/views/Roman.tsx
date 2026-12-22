@@ -222,9 +222,10 @@ function HowPlanetsArrive({ s }: { s: RomanSummary }) {
           Roman&rsquo;s own planet survey is a search for microlensing in crowded star fields near
           the center of the galaxy. When one star passes in front of another, its gravity briefly
           brightens the light behind it, and a planet adds a blip of its own. That finds cold
-          planets far from their stars, which other methods rarely can. It weighs a planet but does
-          not measure its size, so a planet found this way usually has a mass, an orbit size, a host
-          mass and a distance here, and a radius only as an estimate.
+          planets far from their stars, which other methods rarely can. It weighs a planet against
+          its star and shows how far apart the two looked on the sky, but not how large the planet
+          is, so a planet found this way usually has a mass, a separation, a host mass and a
+          distance here, and a radius only as an estimate.
         </p>
         <p>
           This catalog holds {plural(microlensing, "planet", "planets")} found by microlensing so
@@ -387,7 +388,8 @@ function SmallPrint({ s }: { s: RomanSummary }) {
         <Note lead="The coronagraph is left out.">
           Roman also carries an instrument that blocks a star&rsquo;s light to photograph the planets
           around it. Its files are not counted here, though some of its first observations were of{" "}
-          <Link to={targetHref("11 UMi b")}>11 UMi</Link>, a star with a planet in this catalog.
+          <Link to={targetHref("11 UMi b")}>11 UMi</Link>, a star with a planet in this catalog. That
+          planet orbits far too close to its star to be photographed this way.
         </Note>
         {s.spacecraft_url ? (
           <Note lead="The spacecraft itself">

@@ -65,8 +65,8 @@ ATTRIBUTES: dict[str, dict[str, Any]] = {
     "planet_radius_re": {"level": "candidate", "unit": "R_earth", "kind": "numeric",
                          "threshold": 0.10},
     # Mass, orbit size, stellar mass and distance are shown and not flagged: a planet found by
-    # microlensing has several published solutions a factor of two apart by construction, and the
-    # composite's own pick is one of them.
+    # microlensing often has several published solutions that fit the same light curve, their values
+    # can lie a factor of two or more apart, and the composite's own pick is one of them.
     "planet_mass_me": {"level": "candidate", "unit": "M_earth", "kind": "numeric",
                        "threshold": None},
     "semi_major_axis_au": {"level": "candidate", "unit": "au", "kind": "numeric",

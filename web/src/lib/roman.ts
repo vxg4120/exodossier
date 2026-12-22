@@ -38,15 +38,26 @@ export function share(part: number, whole: number): string {
   return p > 0 && p < 1 ? `${p.toFixed(1)}%` : `${Math.round(p)}%`;
 }
 
-/** "Discovered by OGLE in 2005 (microlensing)", from whichever of the three are on record; null
-    when none is. The served head says the same (api/entity_head.discovered). */
+/** The Archive's words for a discovery that no single place made. */
+const SHARED_DISCOVERY: Record<string, string> = {
+  "Multiple Observatories": "several observatories",
+  "Multiple Facilities": "several facilities",
+};
+
+/** "Discovered in 2005 by microlensing, credited to OGLE", from whichever of the three are on
+    record; null when none is. Not "by OGLE": the Archive credits the place whose observations found
+    the planet. The served head says the same (api/entity_head.discovered). */
 export function discoveredLine(d: Discovery | null | undefined): string | null {
   if (!d || !(d.facility || d.year || d.method)) return null;
+  const credit = d.facility
+    ? `credited to ${SHARED_DISCOVERY[d.facility] ?? d.facility}`
+    : null;
+  if (!(d.year || d.method)) return `Discovery ${credit}`;
   return (
     "Discovered" +
-    (d.facility ? ` by ${d.facility}` : "") +
     (d.year ? ` in ${d.year}` : "") +
-    (d.method ? ` (${d.method.toLowerCase()})` : "")
+    (d.method ? ` by ${d.method.toLowerCase()}` : "") +
+    (credit ? `, ${credit}` : "")
   );
 }
 

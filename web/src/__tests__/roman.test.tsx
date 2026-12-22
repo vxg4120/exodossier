@@ -141,7 +141,13 @@ describe("Roman wording", () => {
 
   it("says how a planet was found from whatever is on record", () => {
     expect(discoveredLine({ facility: "OGLE", year: 2005, method: "Microlensing" })).toBe(
-      "Discovered by OGLE in 2005 (microlensing)",
+      "Discovered in 2005 by microlensing, credited to OGLE",
+    );
+    expect(
+      discoveredLine({ facility: "Multiple Observatories", year: 2017, method: "Transit" }),
+    ).toBe("Discovered in 2017 by transit, credited to several observatories");
+    expect(discoveredLine({ facility: "Kepler", year: null, method: null })).toBe(
+      "Discovery credited to Kepler",
     );
     expect(discoveredLine({ facility: null, year: 2005, method: null })).toBe("Discovered in 2005");
     expect(discoveredLine({ facility: null, year: null, method: null })).toBeNull();
@@ -238,7 +244,7 @@ describe("a planet's page", () => {
 
   it("names the discovery, the distance and what kind of number each figure is", () => {
     const html = card(details["12323"]); // 55 Cnc b: radius estimated from the mass
-    expect(html).toContain("Discovered by Lick Observatory in 1996 (radial velocity)");
+    expect(html).toContain("Discovered in 1996 by radial velocity, credited to Lick Observatory");
     expect(html).toContain("41 light-years");
     expect(html).toContain('13.9<span class="qual"> estimate</span>');
     const limited = card(details["7746"]); // TOI-1836 c: only an upper limit on the mass
