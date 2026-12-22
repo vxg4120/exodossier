@@ -1,10 +1,10 @@
 """MCP server tests — spawn ``mcp/server.py`` over stdio and exercise every tool.
 
 Confirms the server starts, advertises its eight read-only tools, and that each returns clean,
-correctly-shaped JSON — including the same known-data spot checks the HTTP API is held to
-(TRAPPIST-1 Teff conflict; the dramatic disposition corpus) and the argument validation the
-server does itself. Read-only; requires a reachable ``exo`` database and the ``mcp`` SDK
-(skipped otherwise).
+correctly-shaped JSON — including the same known-data spot checks the HTTP API is held to (a
+host whose temperature the catalogs dispute; the dramatic disposition corpus) and the argument
+validation the server does itself. Read-only; requires a reachable ``exo`` database and the ``mcp``
+SDK (skipped otherwise).
 """
 
 import json
@@ -90,13 +90,18 @@ def test_resolve_target_tool_who_says_what():
 
 
 @pytest.mark.graph
-def test_target_conflicts_tool_trappist_teff():
-    data = anyio.run(_call, "target_conflicts", {"id": "TRAPPIST-1 b"})
+def test_target_conflicts_tool_teff():
+    """TRAPPIST-1 was the example here, for the 5,780 K that the TESS lists give an unmeasured
+    star. That is no longer a conflict, so the example is whichever host has the widest one."""
+    first = anyio.run(_call, "list_conflicts", {"type": "teff", "limit": 1})["rows"][0]
+    data = anyio.run(_call, "target_conflicts", {"id": str(first["candidate_id"])})
     assert data["has_conflict"] is True
     assert "teff_k" in data["conflict_attributes"]
     teff = next(c for c in data["conflicts"] if c["attribute"] == "teff_k")
-    values = {float(a["value"]) for a in teff["assertions"]}
-    assert max(values) >= 5780 and min(values) <= 2600
+    values = {float(a["value"]) for a in teff["assertions"] if a["set_aside"] is None}
+    assert (min(values), max(values)) == (first["min"], first["max"])
+    trappist = anyio.run(_call, "target_conflicts", {"id": "TRAPPIST-1 b"})
+    assert "teff_k" not in trappist["conflict_attributes"]
 
 
 def test_target_conflicts_tool_not_found():

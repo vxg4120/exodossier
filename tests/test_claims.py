@@ -203,11 +203,11 @@ def test_the_list_the_dossier_and_the_report_agree_on_what_is_a_disagreement(emp
     land(empty_catalog, "ps", {**guess, "pl_rade": "10", "pl_refname": DOE},
          {**real, "pl_rade": "10", "pl_refname": ROE})
     _build(empty_catalog)
-    with empty_catalog.cursor() as cur:
-        by_planet = report._per_source_aggregates(cur, "planet_radius_re", "candidate_id")
-    assert sorted(len(sources) for sources in by_planet.values()) == [1, 2]
-
     empty_catalog.row_factory = dict_row
+    with empty_catalog.cursor() as cur:
+        reported = report._numeric_conflicts(cur, "planet_radius_re")
+    assert [(r["name"], r["detail"]) for r in reported] == [
+        ("Test-2 b", "ps: 10; pscomppars: 13.2")]
     listed = queries.list_conflicts(empty_catalog, "radius", 10, 0)
     assert [r["target"] for r in listed["rows"]] == ["Test-2 b"] and listed["total"] == 1
     assert queries.resolve_target(empty_catalog, "Test-1 b")["conflict_attributes"] == []

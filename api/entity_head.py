@@ -50,6 +50,7 @@ _FAMILY_ORDER = ("NASA", "ExoFOP", "KOI")
 _DISPOSITION = {
     "CONFIRMED": "confirmed",
     "KNOWN_PLANET": "known planet",
+    "CONTROVERSIAL": "controversial",
     "CANDIDATE": "candidate",
     "AMBIGUOUS": "ambiguous",
     "FALSE_POSITIVE": "false positive",
@@ -118,9 +119,10 @@ def _by_source(claims: list[dict], attribute: str) -> dict[str, list[dict]]:
 
 
 def _dispositions(claims: list[dict]) -> str | None:
-    """"ExoFOP says false positive, the NASA Archive confirmed." (canonical values, by source)."""
+    """"ExoFOP says false positive, the NASA Archive confirmed." (the canonical values that count,
+    by source)."""
     parts = []
-    for label, items in _by_source(claims, "disposition").items():
+    for label, items in _by_source(_counting(claims), "disposition").items():
         canon = sorted({i["canonical_disposition"] for i in items if i["canonical_disposition"]})
         if canon:
             parts.append(f"{label}: {' / '.join(_DISPOSITION.get(c, c.lower()) for c in canon)}")
@@ -151,15 +153,25 @@ def said(attribute: str, value: float, qualifier: str | None) -> str:
             f"{_BOUND.get(qualifier, '')}{fmt(value)} {unit}")
 
 
+def _counting(claims: list[dict]) -> list[dict]:
+    """The claims that no rule of identity/disagree.py sets aside."""
+    return [c for c in claims if c.get("set_aside") is None]
+
+
 def _measured(claims: list[dict]) -> list[dict]:
-    """The claims somebody measured: no limits, minimum masses or values filled in from others."""
-    return [c for c in claims if c["qualifier"] is None]
+    """The claims somebody measured: no limits, minimum masses or values filled in from others, no
+    default temperature and no table that NASA has replaced."""
+    return [c for c in _counting(claims) if c["qualifier"] is None]
 
 
 def _size(facts: dict[str, Any]) -> str | None:
-    """How big the planet is, by the best evidence there is: every source's measured radius;
-    without one its mass; without either, the radius on file, said to be an estimate or a limit."""
-    text = _numeric(_measured(facts["claims"]), "planet_radius_re", "Earth radii", "Radius")
+    """How big the planet is, by the best evidence there is: every source's measured radius (one
+    that is set aside only when there is no other, as on the page: many a false positive is a star,
+    larger than the Sun); without one its mass; without either, the radius on file, said to be an
+    estimate or a limit."""
+    plain = [c for c in facts["claims"]
+             if c["attribute"] == "planet_radius_re" and c["qualifier"] is None]
+    text = _numeric(_counting(plain) or plain, "planet_radius_re", "Earth radii", "Radius")
     if text:
         return text
     for attribute in ("planet_mass_me", "planet_radius_re"):
@@ -363,6 +375,10 @@ _CROSSWALK = (
 )
 
 PLANETS_LINK = {"href": "/planets", "text": "Famous exoplanets: what each archive says"}
+NOT_IN_PLANET_TABLES = (
+    "Only the Kepler KOI table calls this a confirmed planet. NASA's planet tables, where it "
+    "lists the planets it accepts today, do not include it."
+)
 
 
 def _plural(n: int, word: str) -> str:
@@ -518,6 +534,8 @@ def dossier_body(facts: dict[str, Any]) -> dict[str, Any]:
     summary = summary_for(facts)
     if summary:
         blocks.append({"type": "p", "text": summary})
+    if facts.get("not_in_planet_tables"):
+        blocks.append({"type": "p", "text": NOT_IN_PLANET_TABLES})
     found = " ".join(s for s in (discovered(facts), distance(facts)) if s)
     if found:
         blocks.append({"type": "p", "text": found})

@@ -9,7 +9,7 @@
     "ra_deg": 346.626392,
     "dec_deg": -5.043462,
     "disposition": "CONFIRMED",
-    "has_conflict": true,
+    "has_conflict": false,
     "n_candidates": 2,
     "category": "famous"
    },
@@ -21,7 +21,7 @@
     "ra_deg": 133.146837,
     "dec_deg": 28.329815,
     "disposition": "CONFIRMED",
-    "has_conflict": true,
+    "has_conflict": false,
     "n_candidates": 3,
     "category": "famous"
    },
@@ -33,69 +33,9 @@
     "ra_deg": 311.291137,
     "dec_deg": -31.34245,
     "disposition": "CONFIRMED",
-    "has_conflict": true,
+    "has_conflict": false,
     "n_candidates": 3,
     "category": "famous"
-   },
-   {
-    "candidate_id": 1655,
-    "candidate": "Kepler-1999 b",
-    "host": "Kepler-1999",
-    "tic_id": "48131702",
-    "ra_deg": 282.370567,
-    "dec_deg": 48.259234,
-    "disposition": "CONFIRMED",
-    "has_conflict": true,
-    "n_candidates": 2,
-    "category": "conflict"
-   },
-   {
-    "candidate_id": 2008,
-    "candidate": "HD 106315 b",
-    "host": "HD 106315",
-    "tic_id": "56815340",
-    "ra_deg": 183.472474,
-    "dec_deg": -0.393436,
-    "disposition": "CONFIRMED",
-    "has_conflict": true,
-    "n_candidates": 2,
-    "category": "conflict"
-   },
-   {
-    "candidate_id": 4239,
-    "candidate": "Kepler-1946 b",
-    "host": "Kepler-1946",
-    "tic_id": "123451321",
-    "ra_deg": 282.335539,
-    "dec_deg": 42.845342,
-    "disposition": "CONFIRMED",
-    "has_conflict": true,
-    "n_candidates": 1,
-    "category": "conflict"
-   },
-   {
-    "candidate_id": 4665,
-    "candidate": "Kepler-1649 b",
-    "host": "Kepler-1649",
-    "tic_id": "137558813",
-    "ra_deg": 292.502968,
-    "dec_deg": 41.829993,
-    "disposition": "CONFIRMED",
-    "has_conflict": true,
-    "n_candidates": 1,
-    "category": "conflict"
-   },
-   {
-    "candidate_id": 5711,
-    "candidate": "Kepler-404 b",
-    "host": "Kepler-404",
-    "tic_id": "158268972",
-    "ra_deg": 286.39858,
-    "dec_deg": 45.343524,
-    "disposition": "CONFIRMED",
-    "has_conflict": true,
-    "n_candidates": 2,
-    "category": "conflict"
    },
    {
     "candidate_id": 5847,
@@ -110,20 +50,8 @@
     "category": "conflict"
    },
    {
-    "candidate_id": 6006,
-    "candidate": "Kepler-1512 b",
-    "host": "Kepler-1512",
-    "tic_id": "158989438",
-    "ra_deg": 289.274498,
-    "dec_deg": 44.470406,
-    "disposition": "CONFIRMED",
-    "has_conflict": true,
-    "n_candidates": 1,
-    "category": "conflict"
-   },
-   {
-    "candidate_id": 7745,
-    "candidate": "TOI-1836 b",
+    "candidate_id": 7746,
+    "candidate": "TOI-1836 c",
     "host": "TOI-1836",
     "tic_id": "207468071",
     "ra_deg": 245.907924,
@@ -132,59 +60,11 @@
     "has_conflict": true,
     "n_candidates": 2,
     "category": "conflict"
-   },
-   {
-    "candidate_id": 10387,
-    "candidate": "Kepler-29 b",
-    "host": "Kepler-29",
-    "tic_id": "273875635",
-    "ra_deg": 298.348382,
-    "dec_deg": 47.491302,
-    "disposition": "CONFIRMED",
-    "has_conflict": true,
-    "n_candidates": 2,
-    "category": "conflict"
-   },
-   {
-    "candidate_id": 13654,
-    "candidate": "Kepler-230 b",
-    "host": "Kepler-230",
-    "tic_id": "377782363",
-    "ra_deg": 285.718568,
-    "dec_deg": 48.505804,
-    "disposition": "CONFIRMED",
-    "has_conflict": true,
-    "n_candidates": 1,
-    "category": "conflict"
-   },
-   {
-    "candidate_id": 14086,
-    "candidate": "Kepler-444 b",
-    "host": "Kepler-444",
-    "tic_id": "394172596",
-    "ra_deg": 289.752832,
-    "dec_deg": 41.631884,
-    "disposition": "CONFIRMED",
-    "has_conflict": true,
-    "n_candidates": 3,
-    "category": "conflict"
-   },
-   {
-    "candidate_id": 14240,
-    "candidate": "K2-52 b",
-    "host": "K2-52",
-    "tic_id": "399155300",
-    "ra_deg": 246.611416,
-    "dec_deg": -24.969946,
-    "disposition": "CONFIRMED",
-    "has_conflict": true,
-    "n_candidates": 1,
-    "category": "conflict"
    }
   ],
   "n_famous": 3,
-  "n_conflict": 12,
-  "note": "has_conflict marks a host with a candidate whose sources map to two or more distinct canonical dispositions, which are the disposition conflicts that /conflicts lists. Coordinates are ICRS from the exo star table."
+  "n_conflict": 2,
+  "note": "has_conflict marks a host with a candidate that the catalogs judge differently (one says planet, another says candidate), which are the disposition conflicts that /conflicts lists. Coordinates are ICRS from the exo star table."
  },
  "congestion": {
   "catalog_objects": 69878,

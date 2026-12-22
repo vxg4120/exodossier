@@ -12,10 +12,10 @@ import { EmptyState, ErrorState, Loading } from "../components/States";
 const SEARCH_CAP = 50;
 
 const EXAMPLES = [
-  { q: "TRAPPIST-1", label: "TRAPPIST-1 · Teff conflict (5780 K vs ~2560 K)" },
+  { q: "K2-52", label: "K2-52 · Teff conflict (3260 K vs 7147 K)" },
   { q: "Kepler-1517 b", label: "Kepler-1517 b · FALSE POSITIVE vs CONFIRMED" },
   { q: "TOI-1836", label: "TOI-1836 · disposition fight" },
-  { q: "Kepler-1999 b", label: "Kepler-1999 b · 100% radius spread" },
+  { q: "Kepler-444 e", label: "Kepler-444 e · radius conflict (0.5 vs 86.5 Earth radii)" },
   { q: "55 Cnc", label: "55 Cnc · a bright multi-planet host" },
 ];
 

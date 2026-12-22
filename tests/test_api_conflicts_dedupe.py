@@ -141,7 +141,7 @@ def test_teff_twin_hosts_are_one_row_and_one_count(graph):
         first = _candidate(cur, tic_star, "Kepler-444 b")
         _candidate(cur, kic_star, "Kepler-444 b")
         for star, other in ((tic_star, "exofop_toi"), (kic_star, "koi")):
-            _claim(cur, run, "star_id", star, "teff_k", "5780", other)  # solar default
+            _claim(cur, run, "star_id", star, "teff_k", "5650", other)
             _claim(cur, run, "star_id", star, "teff_k", "5040", "ps", "Campante 2015")
 
     page = queries.list_conflicts(graph, "teff", limit=10)
@@ -163,7 +163,7 @@ def _twin_system(cur, run: int) -> tuple[int, int, int, int]:
         _claim(cur, run, "candidate_id", cand, "disposition", "Published Confirmed", "ps")
     _claim(cur, run, "candidate_id", b, "disposition", "FALSE POSITIVE", "koi")
     for star, other in ((tic_star, "exofop_toi"), (kic_star, "koi")):
-        _claim(cur, run, "star_id", star, "teff_k", "5780", other)
+        _claim(cur, run, "star_id", star, "teff_k", "5650", other)
         _claim(cur, run, "star_id", star, "teff_k", "5040", "ps", "Campante 2015")
     return tic_star, kic_star, a, b
 
@@ -469,7 +469,8 @@ def test_ambiguous_candidate_less_alias_identifier_does_not_resolve_foreign_targ
     ("1", "not-a-number", False),
     ("1", "NaN", False),
     ("1", "Infinity", False),
-    ("1e100", "2e100", True),
+    ("1e1", "2e1", True),
+    ("1e100", "2e100", False),  # Each is larger than the Sun, which no planet is.
 ])
 def test_numeric_grammar_and_strict_threshold_agree_across_surfaces(graph, lo, hi, expected):
     with graph.cursor() as cur:

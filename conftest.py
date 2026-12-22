@@ -27,7 +27,7 @@ def _database_reachable():
 def _graph_populated(_database_reachable):
     """Whether the identity graph holds any candidate, probed once and let go.
 
-    The spot-check tests assert on what the real graph contains (TRAPPIST-1's Teff conflict, the
+    The spot-check tests assert on what the real graph contains (TRAPPIST-1's seven planets, the
     dramatic disposition corpus). On a migrated but empty database, which is what CI has, they
     could only fail, so they skip there and run wherever a built graph is reachable."""
     if not _database_reachable:
