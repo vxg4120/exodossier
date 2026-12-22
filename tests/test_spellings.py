@@ -44,6 +44,8 @@ def test_the_text_as_typed_is_tried_first(typed):
     ("47 Ursae Majoris b", "47 UMa b"),
     ("Bo\u00f6tis 1", "Bootis 1"),
     ("\u00c6gir", "AEgir"),
+    ("Kua\u02bbkua", "Kua'kua"),
+    ("Kua`kua", "Kua'kua"),
     ("Gliese 581 c", "GJ 581 c"),
     ("Gl 581 c", "GJ 581 c"),
     ("GJ 86 b", "Gl 86 b"),

@@ -48,9 +48,10 @@ def proper_words(table: str) -> list[str]:
 
 def names_in(answer: dict, words: set[str]) -> dict[str, dict[str, list[str]]]:
     """``{"planets": {"51 Peg b": ["Dimidium"]}, "stars": {...}}`` out of one answer of the alias
-    service, which writes its accents for a web page (X&oacute;lotl). ``words`` is what ``letters``
-    makes of the table's words: it keeps out "alf Cen". A star without planets is no host, like
-    Vega, and Fomalhaut is no other name for Fomalhaut."""
+    service, which writes its accents for a web page (X&oacute;lotl), and one apostrophe as an
+    accent that nobody can type (Koyopa'). ``words`` is what ``letters`` makes of the table's
+    words: it keeps out "alf Cen". A star without planets is no host, like Vega, and Fomalhaut is
+    no other name for Fomalhaut."""
     objects = (answer.get("system") or {}).get("objects") or {}
     out: dict[str, dict[str, list[str]]] = {"planets": {}, "stars": {}}
     if not (objects.get("planet_set") or {}).get("planets"):
@@ -59,7 +60,8 @@ def names_in(answer: dict, words: set[str]) -> dict[str, dict[str, list[str]]]:
                                    "stars": ("stellar_set", "stars")}.items():
         for thing in ((objects.get(group) or {}).get(members) or {}).values():
             catalog_name = thing["alias_set"]["default_name"]
-            aliases = {html.unescape(a) for a in thing["alias_set"]["aliases"]}
+            aliases = {html.unescape(a).replace("\u0315", "'")
+                       for a in thing["alias_set"]["aliases"]}
             own = sorted(a for a in aliases if letters(a) in words and not re.search(r"\d", a)
                          and letters(a) != letters(catalog_name))
             if own:

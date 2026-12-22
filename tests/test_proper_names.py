@@ -5,6 +5,7 @@ as one more identifier. That they are found and shown is tests/test_finding_plan
 tests/test_entity_head.py."""
 
 import json
+import unicodedata
 from collections import Counter
 
 import pytest
@@ -40,6 +41,9 @@ def test_an_answer_gives_each_name_to_its_planet_or_star_with_its_accents():
         "planets": {"HD 224693 b": ["Xólotl"]}, "stars": {"HD 224693": ["Axólotl"]}}
     assert collect.names_in({"manifest": {"lookup_status": "System not found"}}, words) == {
         "planets": {}, "stars": {}}
+    # the service writes the apostrophe of Koyopa' as an accent, which nobody can type
+    koyopa = json.loads(json.dumps(AXOLOTL).replace("X&oacute;lotl", "Koyopa&#789;"))
+    assert collect.names_in(koyopa, {"KOYOPA"})["planets"] == {"HD 224693 b": ["Koyopa'"]}
 
 
 def test_the_file_holds_names_and_gives_none_away_twice():
@@ -50,6 +54,8 @@ def test_the_file_holds_names_and_gives_none_away_twice():
     assert len(names) > 300
     assert not [n for n, times in Counter(map(collect.letters, names)).items() if times > 1]
     assert not [n for n in names if any(c.isdigit() for c in n) or "&" in n or n != n.strip()]
+    # a letter and its accent are one character wherever there is one, as people type it
+    assert not [n for n in names if unicodedata.normalize("NFC", n) != n or "\u0315" in n]
 
 
 @pytest.mark.db

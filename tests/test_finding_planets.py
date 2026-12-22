@@ -165,6 +165,31 @@ def test_a_name_of_its_own_finds_a_planet(graph, typed, planets):
     assert _opens(graph, typed) == (None if typed == "polterg" else planets[0])
 
 
+def test_a_text_and_a_letter_are_a_planet_and_no_other_name(graph):
+    """What names a system is tried with the letter of every planet it can have. KOI and a t are
+    Koit, the star of XO-4 b: it led the list for KOI, and /target/KOI was its page."""
+    _plant(graph)
+    _planet(graph, _star(graph, "XO-4", proper_name="Koit"), "XO-4 b", also="Koit b",
+            proper_name="H\u00e4marik")
+    assert _finds(graph, "KOI")[0] == "KOI-351 b"
+    for unfinished in ("KOI", "koi-", "H\u00e4mari"):
+        assert _opens(graph, unfinished) is None, unfinished
+    for named in ("Koit", "koit", "Koit b", "KoitB", "H\u00e4marik"):
+        assert _finds(graph, named) == ["XO-4 b"], named
+        assert _opens(graph, named) == "XO-4 b", named
+
+
+def test_a_name_is_shown_with_the_accents_it_has(graph):
+    """NASA's tables write Gokturk, so that is stored beside the name and was the one shown."""
+    _plant(graph)
+    name = "G\u00f6kt\u00fcrk"
+    _planet(graph, _star(graph, "WASP-52"), "WASP-52 b", also="Gokturk", proper_name=name)
+    # the last one is how some papers and files write it: each letter, and its accent after it
+    for typed in (name, name.lower(), "Go\u0308ktu\u0308rk"):
+        assert [r["found_as"] for r in queries.search_targets(graph, typed)] == [name], typed
+    assert _finds(graph, "gokturk") == ["WASP-52 b"]
+
+
 def test_a_row_says_which_name_was_found_when_it_shows_another(graph):
     """Whoever typed Poltergeist read "PSR B1257+12 c" and could not know that this is it."""
     _plant(graph)

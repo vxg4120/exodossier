@@ -262,6 +262,11 @@ def _name_label(id_type: str, value: str) -> str:
              THEN upper({id_type}) || ' ' || {value} ELSE {value} END"""
 
 
+# A text that names a system is tried with the letter of each planet it can have, and in a name
+# that letter stands by itself: "Kepler-90 h". Without this, KOI and a t were the star Koit.
+_HAS_LETTER = "n.name LIKE '%% _'"
+
+
 def like_escape(text: str) -> str:
     """Escape LIKE metacharacters so "%" or "_" in a search means those characters, not
     "everything"; the queries use the default backslash escape."""
@@ -461,13 +466,16 @@ def search_targets(db: psycopg.Connection, q: str, limit: int = 50) -> list[dict
     number = next((r for r in meanings if r.id_type), None)
     params = {
         "texts": sorted({r.text.lower() for r in meanings if r.text}),
-        "keys": sorted({k for r in meanings if not r.id_type for k in r.keys}),
+        "keys": sorted({r.keys[0] for r in meanings if not r.id_type and len(r.keys) == 1}),
+        "planets": sorted({k for r in meanings if not r.id_type and len(r.keys) > 1
+                           for k in r.keys}),
         "id_type": number.id_type if number else None,
         "numbers": list(number.keys) if number else [],
         "text": text.lower(),
         "limit": 2 * limit,  # a planet that the graph holds twice takes two rows
     }
-    read_as = """(n.search_key = ANY(%(keys)s)
+    read_as = f"""(n.search_key = ANY(%(keys)s)
+                  OR n.search_key = ANY(%(planets)s) AND {_HAS_LETTER}
                   OR n.id_type = %(id_type)s AND n.search_key = ANY(%(numbers)s))"""
     sql = f"""
     WITH named AS MATERIALIZED (
@@ -477,28 +485,29 @@ def search_targets(db: psycopg.Connection, q: str, limit: int = 50) -> list[dict
                          + (star_id IS NOT NULL)::int
                     ELSE CASE strpos(lower(name), %(text)s)
                          WHEN 1 THEN {_BEGINS} WHEN 0 THEN {_CONTAINS_KEY} ELSE {_CONTAINS} END
-               END AS rank
+               END AS rank,
+               id_type = 'proper_name' AS own  -- Göktürk, and not the Gokturk beside it
         FROM ({_NAMES}) n
         WHERE n.search_key LIKE %(like)s OR {read_as}
     ),
     host_matches AS (
-        SELECT DISTINCT ON (star_id) star_id, rank, label
-        FROM named WHERE star_id IS NOT NULL ORDER BY star_id, rank, label
+        SELECT DISTINCT ON (star_id) star_id, rank, own, label
+        FROM named WHERE star_id IS NOT NULL ORDER BY star_id, rank, own DESC, label
     ),
     {_identity_cte('search')},
     matches AS (
-        SELECT candidate_id AS cid, rank, label FROM named WHERE candidate_id IS NOT NULL
+        SELECT candidate_id AS cid, rank, own, label FROM named WHERE candidate_id IS NOT NULL
         UNION ALL
         -- Host matches expand through the same guard as exact lookup, including aliases
         -- without candidates; an ambiguous null-TIC alias cannot borrow foreign candidates.
-        SELECT c.candidate_id AS cid, m.rank, m.label
+        SELECT c.candidate_id AS cid, m.rank, m.own, m.label
         FROM host_matches m
         JOIN host_identity r ON r.star_id = m.star_id
         JOIN host_identity t ON t.host_id = r.host_id
         JOIN candidate c ON c.star_id = t.star_id
     ),
     best AS (
-        SELECT DISTINCT ON (cid) cid, rank, label FROM matches ORDER BY cid, rank, label
+        SELECT DISTINCT ON (cid) cid, rank, label FROM matches ORDER BY cid, rank, own DESC, label
     )
     SELECT b.cid, b.rank, b.label
     FROM best b JOIN candidate c ON c.candidate_id = b.cid
@@ -565,9 +574,11 @@ def _candidate_read_as(cur: psycopg.Cursor, reading: Reading) -> int | None:
         WHERE n.search_key = ANY(%(keys)s)
           AND (%(text)s::text IS NULL OR lower(n.name) = lower(%(text)s))
           AND (%(id_type)s::text IS NULL OR n.id_type = %(id_type)s)
+          AND (NOT %(planets)s OR {_HAS_LETTER})
         ORDER BY n.search_key, candidate_id
         """,
-        {"keys": list(reading.keys), "text": reading.text, "id_type": reading.id_type},
+        {"keys": list(reading.keys), "text": reading.text, "id_type": reading.id_type,
+         "planets": len(reading.keys) > 1 and not reading.id_type},
     )
     rows = cur.fetchall()
     if not rows or rows[0]["candidate_id"] is not None:  # NULLs sort last
@@ -980,14 +991,15 @@ def _found_ctes(attr_level: str, only: str) -> str:
     """CTE ``found``: the rows of a ``conflicted`` set that go by what was typed, each with a name
     or designation that says so (``found_as``).
 
-    A name matches anywhere in it (``%(within)s``), a catalog's number only from its beginning,
+    A name matches anywhere in it (``%(within)s``), its own as well as a catalog's, and a number
+    only from its beginning,
     with or without the catalog's word (``%(from_start)s``): someone who types 442 means TOI 442.01
     and not every star with a 442 somewhere in its TIC number. What a host goes by finds all its
     planets, and in a list of hosts a planet finds its host. Twins pool (``_identity_cte``)."""
     key = _squashed("ei.id_value")
     # the KOI table pads its numbers: K00007.01 is KOI-7.01 everywhere else
     goes_by = f"""
-        CASE WHEN ei.id_type = 'name' THEN {key} LIKE ANY(%(within)s)
+        CASE WHEN ei.id_type IN ('name', 'proper_name') THEN {key} LIKE ANY(%(within)s)
              ELSE {key} LIKE %(from_start)s OR ei.id_type || {key} LIKE %(from_start)s
                OR (ei.id_type = 'koi' AND 'koi' || ltrim(ei.id_value, 'K0') LIKE %(from_start)s)
         END"""
