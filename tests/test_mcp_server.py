@@ -134,9 +134,24 @@ def test_list_conflicts_tool_disposition_dramatic():
     assert "FALSE_POSITIVE" in words and words & {"CONFIRMED", "KNOWN_PLANET"}
 
 
+@pytest.mark.graph
+def test_list_conflicts_tool_finds_one_planet():
+    args = {"type": "disposition", "q": "kepler 1517", "dramatic": True}
+    data = anyio.run(_call, "list_conflicts", args)
+    assert [r["target"] for r in data["rows"]] == ["Kepler-1517 b"]
+    assert data["total"] == 1 < data["unfiltered_total"]
+
+
 def test_list_conflicts_tool_bad_type():
     data = anyio.run(_call, "list_conflicts", {"type": "banana"})
     assert data.get("error") == "bad_type"
+
+
+def test_list_conflicts_tool_refuses_a_filter_the_list_does_not_have():
+    """An answer without the filter would pass for one with it."""
+    data = anyio.run(_call, "list_conflicts", {"type": "radius", "dramatic": True})
+    assert data.get("error") == "bad_argument"
+    assert data["message"].startswith("dramatic=")
 
 
 @pytest.mark.parametrize(

@@ -10,7 +10,7 @@ Tools (all read-only):
   * search_targets(query)              -> resolve TIC/TOI/CTOI/KOI/name/host to candidate targets
   * resolve_target(id)                 -> identity + full crosswalk + who-says-what + conflict flags
   * target_conflicts(id)               -> just the conflicting attributes for one target
-  * list_conflicts(type, limit)        -> a page of the disposition|radius|teff conflict corpus
+  * list_conflicts(type, limit, q)     -> a page of the disposition|radius|period|teff conflicts
   * roman_coverage()                   -> what the Roman Space Telescope has imaged of the catalog
   * roman_targets(kind, limit)         -> the catalogued stars it has imaged, most exposures first
   * roman_exposures(id, limit)         -> the public Roman files one target's host star falls in
@@ -64,7 +64,7 @@ def _ro_db() -> Iterator[psycopg.Connection]:
 def catalog_stats() -> dict[str, Any]:
     """Graph totals (stars, candidates, crosswalk identifiers, source assertions) and the
     cross-source conflict counts (disposition, the dramatic FALSE_POSITIVE vs CONFIRMED or
-    KNOWN_PLANET kind, radius, Teff),
+    KNOWN_PLANET kind, radius, period, Teff),
     plus the ingestion ledger."""
     with _ro_db() as db:
         return queries.catalog_stats(db)
@@ -134,12 +134,20 @@ def target_conflicts(id: str) -> dict[str, Any]:
 
 
 @mcp.tool()
-def list_conflicts(type: str = "disposition", limit: int = 25, offset: int = 0) -> dict[str, Any]:
-    """A page of the browsable conflict corpus. ``type`` is one of disposition | radius | teff.
-    A disposition conflict is a candidate the catalogs judge differently: CONFIRMED or KNOWN_PLANET
-    (one verdict, two names), CONTROVERSIAL (NASA lists it, and marks that papers have questioned
-    it), CANDIDATE, AMBIGUOUS or FALSE_POSITIVE. Each row deep-links to a target via its
-    candidate_id. Returns ``{type, rows, total, limit, offset}``."""
+def list_conflicts(
+    type: str = "disposition", limit: int = 25, offset: int = 0, q: str = "", dramatic: bool = False
+) -> dict[str, Any]:
+    """A page of the browsable conflict corpus. ``type`` is one of disposition | radius | period |
+    teff. A disposition conflict is a candidate the catalogs judge differently: CONFIRMED or
+    KNOWN_PLANET (one verdict, two names), CONTROVERSIAL (NASA lists it, and marks that papers have
+    questioned it), CANDIDATE, AMBIGUOUS or FALSE_POSITIVE. Each row deep-links to a target via its
+    candidate_id. Returns ``{type, rows, total, limit, offset}``.
+    ``q`` keeps the planets and hosts that go by it: any part of a name, or the beginning of a TOI,
+    CTOI, KOI, TIC, KIC, HD, HIP or Gaia number. ``dramatic`` keeps the disposition rows where a
+    false positive in one catalog is a confirmed or known planet in another. ``total`` counts the
+    rows these keep and ``unfiltered_total`` the whole list. In a period row, ``times`` is how many
+    of the shortest period the longest is, when every source gives a whole number of the shortest:
+    TESS lists such a multiple when it saw too few transits to tell."""
     if type not in queries.CONFLICT_TYPES:
         return {
             "error": "bad_type",
@@ -149,8 +157,10 @@ def list_conflicts(type: str = "disposition", limit: int = 25, offset: int = 0) 
     refused = _bad_page(limit, offset)
     if refused:
         return refused
+    if dramatic and type != "disposition":
+        return _bad_argument("dramatic", dramatic, "false: only the disposition list has the kind")
     with _ro_db() as db:
-        return queries.list_conflicts(db, type, limit, offset)
+        return queries.list_conflicts(db, type, limit, offset, q, dramatic)
 
 
 @mcp.tool()

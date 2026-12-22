@@ -18,7 +18,8 @@ guard below, so its counts differ):
   * numeric (period/radius/teff/rstar/…) — a cross-source disagreement: >= 2 distinct values AND
     >= 2 distinct sources, with relative spread (max-min)/max over the attribute's threshold.
     Only plain values vote. A limit, a minimum mass or a value the Archive calculated from another
-    quantity (``source_assertion.qualifier``) is shown and labelled, never counted.
+    quantity (``source_assertion.qualifier``) is shown and labelled, never counted, and neither is
+    a period of zero, which is how a list writes that it knows none.
   * claims that say nothing another source could contradict (a superseded table, a default
     temperature, NASA's label for one set of values) are shown and never counted either:
     identity/disagree.py lists them and holds the one copy of that rule, which every count, list,
@@ -109,6 +110,19 @@ CONFLICT_TYPES: dict[str, dict[str, Any]] = {
             "first. At the top are fits that went wrong in automatic catalogs. In about half of "
             "the list the gap is the star's: a transit measures the planet against its star, and "
             "the sources give the star different sizes."
+        ),
+    },
+    "period": {
+        "attribute": "period_days",
+        "level": "candidate",
+        "unit": "days",
+        "threshold": 0.01,
+        "label": "Orbital period (> 1% across sources)",
+        "description": (
+            "The same planet, its period more than 1% apart between sources, the widest gap first. "
+            "A wrong period points a telescope at the wrong night. A row says when the longest "
+            "period is a whole number of the shortest (8 times): TESS lists such a multiple when "
+            "it saw too few transits to tell. Zero and negative periods do not count."
         ),
     },
     "teff": {
@@ -246,6 +260,12 @@ def ascii_int(token: str) -> int | None:
     return int(token) if re.fullmatch(r"[0-9]{1,18}", token) else None
 
 
+# A list writes an unknown period as 0, and no orbit takes less than no time: neither is a value
+# that another source could contradict. Compared as text, because the planner may run a cast before
+# the test beside this one that keeps words out of it.
+_NO_ZERO_PERIOD = "(%(attr)s <> 'period_days' OR sa.value ~ '^[0-9.]*[1-9]')"
+
+
 def _numeric_conflict_cte(attr_level: str) -> str:
     """CTE ``conflicted(eid, mn, mx, spread, n_sources)`` for a numeric attribute.
 
@@ -267,7 +287,7 @@ def _numeric_conflict_cte(attr_level: str) -> str:
         SELECT {ident['eid']} AS eid, (sa.value)::numeric AS v, sa.source
         FROM attribute_claims sa
         {ident['join']}
-        WHERE sa.value ~ %(numre)s
+        WHERE sa.value ~ %(numre)s AND {_NO_ZERO_PERIOD}
     ),
     agg AS (
         SELECT eid, min(v) AS mn, max(v) AS mx,
@@ -338,6 +358,7 @@ def catalog_stats(db: psycopg.Connection) -> dict[str, Any]:
             "disposition": dispo["n"],
             "disposition_dramatic": dispo["dramatic"],
             "radius": count_numeric_conflicts(db, "radius"),
+            "period": count_numeric_conflicts(db, "period"),
             "teff": count_numeric_conflicts(db, "teff"),
         }
 
@@ -858,7 +879,7 @@ def _attribute_conflict(attr: str, meta: dict, items: list[dict]) -> bool:
         if it["qualifier"] is not None:  # a limit or a calculated value has no vote
             continue
         v = _num(it["value"])
-        if v is not None:
+        if v is not None and (v > 0 or attr != "period_days"):  # see _NO_ZERO_PERIOD
             by_source.setdefault(it["source"], set()).add(v)
     values = {v for vs in by_source.values() for v in vs}
     if len(by_source) < 2 or len(values) < 2:
@@ -873,40 +894,150 @@ def _attribute_conflict(attr: str, meta: dict, items: list[dict]) -> bool:
 # conflict corpus (browsable, paginated)
 # ---------------------------------------------------------------------------------------------
 def list_conflicts(
-    db: psycopg.Connection, ctype: str, limit: int = 50, offset: int = 0
+    db: psycopg.Connection, ctype: str, limit: int | None = 50, offset: int = 0,
+    q: str = "", dramatic: bool = False,
 ) -> dict[str, Any]:
-    """A page of the ``ctype`` conflict corpus (disposition | radius | teff), each row deep-linking
-    to a target. Returns ``{"type", "rows", "total", "limit", "offset"}``."""
+    """A page of the ``ctype`` conflict corpus (disposition | radius | period | teff), each row
+    deep-linking to a target. ``limit=None`` is the whole list, which the CSV is made from.
+
+    ``q`` keeps the planets and hosts that go by what was typed (``_found_ctes``); ``dramatic``
+    keeps the disposition rows where a FALSE POSITIVE meets a CONFIRMED or KNOWN PLANET.
+
+    Returns ``{"type", "rows", "total", "unfiltered_total", "as_of", "limit", "offset"}``:
+    ``total`` counts the rows the filters keep, and ``as_of`` is the day the graph was built."""
     if ctype not in CONFLICT_TYPES:
         raise ValueError(f"unknown conflict type: {ctype!r}")
     if ctype == "disposition":
-        rows, total = _list_disposition(db, limit, offset)
+        rows, counts = _list_disposition(db, limit, offset, q, dramatic)
+    elif dramatic:
+        raise ValueError("only the disposition list has a dramatic kind")
     else:
-        rows, total = _list_numeric(db, ctype, limit, offset)
-    return {"type": ctype, "rows": rows, "total": total, "limit": limit, "offset": offset}
+        rows, counts = _list_numeric(db, ctype, limit, offset, q)
+    return {"type": ctype, "rows": rows, **counts, "limit": limit, "offset": offset}
 
 
-def _list_disposition(db: psycopg.Connection, limit: int, offset: int) -> tuple[list[dict], int]:
+def _squash(name: str) -> str:
+    """A name as the filter compares it, without case, blanks and hyphens: the catalogs write
+    "TOI-1836 c" and "TOI 1836.01", and people type either, or neither. The hyphens include those
+    that a web page or a paper prints in place of the plain one, for names that are pasted."""
+    return re.sub(r"[\s\0\u2010-\u2015\u2212-]+", "", name.lower())
+
+
+def _squashed(column: str) -> str:
+    """SQL: ``_squash`` of a column."""
+    return f"translate(lower({column}), ' -', '')"
+
+
+def _found_ctes(attr_level: str, only: str) -> str:
+    """CTE ``found``: the rows of a ``conflicted`` set that go by what was typed, each with a name
+    or designation that says so (``found_as``).
+
+    A name matches anywhere in it (``%(within)s``), a catalog's number only from its beginning,
+    with or without the catalog's word (``%(from_start)s``): someone who types 442 means TOI 442.01
+    and not every star with a 442 somewhere in its TIC number. What a host goes by finds all its
+    planets, and in a list of hosts a planet finds its host. Twins pool (``_identity_cte``)."""
+    key = _squashed("ei.id_value")
+    # the KOI table pads its numbers: K00007.01 is KOI-7.01 everywhere else
+    goes_by = f"""
+        CASE WHEN ei.id_type = 'name' THEN {key} LIKE %(within)s
+             ELSE {key} LIKE %(from_start)s OR ei.id_type || {key} LIKE %(from_start)s
+               OR (ei.id_type = 'koi' AND 'koi' || ltrim(ei.id_value, 'K0') LIKE %(from_start)s)
+        END"""
+    label = """
+        CASE WHEN ei.id_type IN ('toi', 'ctoi', 'koi', 'tic', 'kic')
+             THEN upper(ei.id_type) || ' ' || ei.id_value ELSE ei.id_value END"""
+    same_planet = "AND (n.eid IS NULL OR n.eid = x.eid)" if attr_level == "candidate_id" else ""
+    return f""",
+    named AS (
+        SELECT ci.host_id, ci.eid, c.canonical_name AS label
+        FROM candidate c JOIN candidate_identity ci ON ci.candidate_id = c.candidate_id
+        WHERE {_squashed('c.canonical_name')} LIKE %(within)s
+        UNION ALL
+        SELECT ci.host_id, ci.eid, {label}
+        FROM entity_identifier ei JOIN candidate_identity ci ON ci.candidate_id = ei.candidate_id
+        WHERE {goes_by}
+        UNION ALL
+        SELECT hi.host_id, NULL, s.canonical_name
+        FROM star s JOIN host_identity hi ON hi.star_id = s.star_id
+        WHERE {_squashed('s.canonical_name')} LIKE %(within)s
+        UNION ALL
+        SELECT hi.host_id, NULL, {label}
+        FROM entity_identifier ei JOIN host_identity hi ON hi.star_id = ei.star_id
+        WHERE {goes_by}
+    ),
+    found AS (
+        -- The rows are picked in the join that finds them. Joined back to the set by its key, they
+        -- took two seconds for "kepler": the planner cannot know how many rows conflict, expects
+        -- one, and went through all the names again for each.
+        SELECT DISTINCT ON (x.eid) x.*, n.label AS found_as
+        FROM conflicted x
+        JOIN candidate_identity ci ON ci.candidate_id = x.eid
+        JOIN named n ON n.host_id = ci.host_id {same_planet}
+        WHERE {only}
+        ORDER BY x.eid, n.label
+    )"""
+
+
+def _conflict_page(
+    db: psycopg.Connection, cte: str, attr_level: str, columns: str, order: str,
+    params: dict[str, Any], q: str, only: str = "true",
+) -> tuple[list[dict], dict[str, Any]]:
+    """One page of the ``conflicted`` set that ``cte`` ends with, and what is said of the whole
+    list (``total``, ``unfiltered_total``, ``as_of``).
+
+    A single statement, because the set is the expensive part of it. A page past the end has no
+    rows and still says how long the list is."""
+    typed = _squash(q)
+    pattern = like_escape(typed)
+    found = _found_ctes(attr_level, only) if typed else f""",
+    found AS (SELECT x.*, NULL::text AS found_as FROM conflicted x WHERE {only})"""
     with db.cursor() as cur:
-        cur.execute(_DISPO_CTE + "SELECT count(*) AS n FROM conflicted")
-        total = cur.fetchone()["n"]
         cur.execute(
-            _DISPO_CTE
-            + """
-            SELECT c.candidate_id, c.canonical_name AS target, c.disposition,
-                   s.canonical_name AS host, s.tic_id,
-                   x.dispositions, x.dramatic
-            FROM conflicted x
-            JOIN candidate c ON c.candidate_id = x.eid
-            JOIN star s ON s.star_id = c.star_id
-            ORDER BY x.dramatic DESC, c.canonical_name, c.candidate_id
-            LIMIT %(limit)s OFFSET %(offset)s
+            f"""
+            {cte}{found},
+            page AS (
+                SELECT c.candidate_id, c.canonical_name AS target, c.disposition,
+                       s.canonical_name AS host, s.tic_id, x.found_as, {columns},
+                       row_number() OVER (
+                           ORDER BY {order}, c.canonical_name, c.candidate_id) AS place
+                FROM found x
+                JOIN candidate c ON c.candidate_id = x.eid
+                JOIN star s ON s.star_id = c.star_id
+                ORDER BY place LIMIT %(limit)s OFFSET %(offset)s
+            )
+            SELECT whole.*, page.*
+            FROM (SELECT (SELECT count(*) FROM found) AS total,
+                         (SELECT count(*) FROM conflicted) AS unfiltered_total,
+                         (SELECT (created_at AT TIME ZONE 'UTC')::date FROM candidate
+                          ORDER BY candidate_id LIMIT 1) AS as_of) whole
+            LEFT JOIN page ON true
+            ORDER BY page.place
             """,
-            {"limit": limit, "offset": offset},
+            {**params, "within": f"%{pattern}%", "from_start": f"{pattern}%"},
         )
-        page = cur.fetchall()
-        ids = [r["candidate_id"] for r in page]
-        who = _dispo_by_source(db, ids)
+        rows = cur.fetchall()
+    whole = rows[0]
+    page = [r for r in rows if r["candidate_id"] is not None]
+    for r in page:
+        # worth saying only where the names in the row do not show it
+        if any(typed in _squash(r[shown]) for shown in ("target", "host")):
+            r["found_as"] = None
+    return page, {
+        "total": whole["total"],
+        "unfiltered_total": whole["unfiltered_total"],
+        "as_of": whole["as_of"].isoformat() if whole["as_of"] else None,
+    }
+
+
+def _list_disposition(
+    db: psycopg.Connection, limit: int | None, offset: int, q: str, dramatic: bool
+) -> tuple[list[dict], dict[str, Any]]:
+    page, counts = _conflict_page(
+        db, _DISPO_CTE, "candidate_id", "x.dispositions, x.dramatic", "x.dramatic DESC",
+        {"limit": limit, "offset": offset}, q, only="x.dramatic" if dramatic else "true",
+    )
+    ids = [r["candidate_id"] for r in page]
+    who = _dispo_by_source(db, ids)
 
     return [
         {
@@ -918,10 +1049,11 @@ def _list_disposition(db: psycopg.Connection, limit: int, offset: int) -> tuple[
             "resolved": r["disposition"],
             "dispositions": r["dispositions"],
             "dramatic": r["dramatic"],
+            "found_as": r["found_as"],
             "by_source": who.get(r["candidate_id"], []),
         }
         for r in page
-    ], total
+    ], counts
 
 
 def _dispo_by_source(db: psycopg.Connection, candidate_ids: list[int]) -> dict[int, list[dict]]:
@@ -959,32 +1091,35 @@ def _dispo_by_source(db: psycopg.Connection, candidate_ids: list[int]) -> dict[i
     return out
 
 
+# How many of the shortest period the longest is, for a planet whose every period is a whole number
+# of the shortest, to 1% of it. TESS lists the time between two transits it saw far apart, and that
+# can be 58 orbits (HD 106315 c).
+_MULTIPLE_CTE = """, multiple AS MATERIALIZED (
+        SELECT x.eid, round(x.mx / x.mn) AS times
+        FROM conflicted x JOIN vals v ON v.eid = x.eid
+        GROUP BY x.eid, x.mn, x.mx
+        HAVING round(x.mx / x.mn) >= 2
+           AND bool_and(abs(v.v / x.mn - round(v.v / x.mn)) <= 0.01)
+    )"""
+
+
 def _list_numeric(
-    db: psycopg.Connection, ctype: str, limit: int, offset: int
-) -> tuple[list[dict], int]:
+    db: psycopg.Connection, ctype: str, limit: int | None, offset: int, q: str
+) -> tuple[list[dict], dict[str, Any]]:
     spec = CONFLICT_TYPES[ctype]
     attr = spec["attribute"]
     level = "candidate_id" if spec["level"] == "candidate" else "star_id"
     params = {"attr": attr, "numre": NUM_RE, "threshold": spec["threshold"],
               "limit": limit, "offset": offset}
     cte = _numeric_conflict_cte(level)
+    # the canonical columns are named after the attribute
+    columns = (f"x.mn, x.mx, x.spread, x.n_sources, "
+               f"{'c' if level == 'candidate_id' else 's'}.{attr} AS resolved_value")
+    if ctype == "period":
+        cte += _MULTIPLE_CTE
+        columns += ", (SELECT m.times FROM multiple m WHERE m.eid = x.eid) AS times"
 
-    with db.cursor() as cur:
-        cur.execute(cte + "SELECT count(*) AS n FROM conflicted", params)
-        total = cur.fetchone()["n"]
-
-        join = """
-            SELECT c.candidate_id, c.canonical_name AS target, c.disposition,
-                   s.canonical_name AS host, s.tic_id,
-                   x.mn, x.mx, x.spread, x.n_sources
-            FROM conflicted x
-            JOIN candidate c ON c.candidate_id = x.eid
-            JOIN star s ON s.star_id = c.star_id
-            ORDER BY x.spread DESC, c.canonical_name, c.candidate_id
-            LIMIT %(limit)s OFFSET %(offset)s
-            """
-        cur.execute(cte + join, params)
-        page = cur.fetchall()
+    page, counts = _conflict_page(db, cte, level, columns, "x.spread DESC", params, q)
 
     # per-source ranges for just this page, keyed by the row's candidate_id
     by_source = _numeric_by_source(db, attr, page, spec["level"])
@@ -998,15 +1133,18 @@ def _list_numeric(
             "attribute": attr,
             "unit": spec.get("unit"),
             "resolved": r["disposition"],
+            "resolved_value": _f(r["resolved_value"]),
             "min": _f(r["mn"]),
             "max": _f(r["mx"]),
             "spread_pct": round(float(r["spread"]) * 100, 1),
+            "times": int(r["times"]) if r.get("times") is not None else None,
             "n_sources": r["n_sources"],
+            "found_as": r["found_as"],
             "by_source": by_source.get(r["candidate_id"], []),
         }
         for r in page
     ]
-    return rows, total
+    return rows, counts
 
 
 def _numeric_by_source(
@@ -1033,6 +1171,7 @@ def _numeric_by_source(
                 FROM twins t
                 JOIN source_assertion sa
                   ON sa.candidate_id = t.candidate_id AND sa.attribute = %(attr)s
+                 AND {_NO_ZERO_PERIOD}
                 WHERE sa.value ~ %(numre)s AND sa.qualifier IS NULL
                   AND ({number_set_aside()}) IS NULL
                 GROUP BY t.eid, sa.source ORDER BY t.eid, sa.source

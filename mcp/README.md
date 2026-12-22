@@ -16,7 +16,7 @@ with the provenance of each value, and it **does not adjudicate or confirm**.
 | `search_targets` | `query`, `limit=25` | Resolve TIC/TOI/CTOI/KOI/name/host → candidate targets |
 | `resolve_target` | `id` | Identity + full crosswalk + who-says-what table + conflict flags |
 | `target_conflicts` | `id` | Just the attributes that disagree across sources, with per-source claims |
-| `list_conflicts` | `type=disposition\|radius\|teff`, `limit=25`, `offset=0` | A page of the conflict corpus |
+| `list_conflicts` | `type=disposition\|radius\|period\|teff`, `limit=25`, `offset=0`, `q`, `dramatic` | A page of the conflict corpus; `q` narrows it to a planet, a host or a catalog number, `dramatic` to the false positives that another catalog confirms |
 | `roman_coverage` | – | What the Roman Space Telescope has imaged of the catalog, and the mission's dates |
 | `roman_targets` | `kind=planets\|microlensing\|candidates\|all`, `limit=25`, `offset=0` | The catalogued stars it has imaged, most exposures first |
 | `roman_exposures` | `id`, `limit=25`, `offset=0` | The public Roman files a target's host star falls in |

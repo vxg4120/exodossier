@@ -34,7 +34,7 @@ def test_stats_conflict_counts_are_the_list_totals():
     """The headline counts and the corpus they link to are the same query, so they agree — on
     whatever graph the nightly rebuild produced (the numbers drift as the catalogs refresh)."""
     counts = _conflict_counts()
-    for ctype in ("disposition", "radius", "teff"):
+    for ctype in ("disposition", "radius", "period", "teff"):
         total = client.get("/api/conflicts", params={"type": ctype, "limit": 1}).json()["total"]
         assert counts[ctype] == total > 0, ctype
     assert 0 < counts["disposition_dramatic"] <= counts["disposition"]
@@ -131,4 +131,4 @@ def test_conflict_types_endpoint():
     r = client.get("/api/conflicts/types")
     assert r.status_code == 200
     types = {t["type"] for t in r.json()["types"]}
-    assert types == {"disposition", "radius", "teff"}
+    assert types == {"disposition", "radius", "period", "teff"}
