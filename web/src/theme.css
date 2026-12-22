@@ -2680,6 +2680,10 @@ button {
   background: var(--void);
   outline: 1px solid var(--rule);
 }
+/* its hairline is an outline too, so the keyboard's ring is stated again over it */
+.sky__plot:focus-visible {
+  outline: 1.5px solid var(--signal);
+}
 .sky__plot canvas {
   display: block;
 }

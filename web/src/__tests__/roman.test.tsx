@@ -5,7 +5,7 @@ import roman from "../api/fixtures/roman.json";
 import sky from "../api/fixtures/roman_sky.json";
 import targets from "../api/fixtures/targets.json";
 import type { RomanField, RomanSummary, TargetDetail } from "../api/types";
-import { nearestStar, place, scaleDegrees } from "../components/RomanSky";
+import { nearestStar, place, scaleDegrees, stepStar } from "../components/RomanSky";
 import {
   coverageSentence,
   dateSpan,
@@ -69,6 +69,21 @@ describe("the map", () => {
     ];
     expect(nearestStar(pair, 100, 400, 200, 200)).toBe(1);
     expect(nearestStar([pair[1], pair[0]], 100, 400, 200, 200)).toBe(0);
+  });
+
+  it("steps to the nearest star in the direction of an arrow key, and stays where none is left", () => {
+    const stars: RomanField["stars"] = [
+      ["middle", 1, 1, 0],
+      ["just west, far north", -5, 40, 0],
+      ["west", -20, 0, 0],
+      ["south", 3, -30, 0],
+    ];
+    expect(stepStar(stars, null, "ArrowUp")).toBe(0); // the first press finds the middle
+    expect(stepStar(stars, 0, "ArrowRight")).toBe(2); // west is to the right
+    expect(stepStar(stars, 0, "ArrowUp")).toBe(1);
+    expect(stepStar(stars, 0, "ArrowDown")).toBe(3);
+    expect(stepStar(stars, 0, "ArrowLeft")).toBe(0);
+    expect(stepStar([], null, "ArrowUp")).toBeNull();
   });
 
   it("draws a scale bar that fits the panel", () => {

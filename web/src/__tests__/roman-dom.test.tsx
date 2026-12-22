@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import roman from "../api/fixtures/roman.json";
 import targets from "../api/fixtures/targets.json";
 import * as client from "../api/client";
-import type { RomanSummary, RomanTarget, TargetDetail } from "../api/types";
+import type { RomanField, RomanSummary, RomanTarget, TargetDetail } from "../api/types";
+import { RomanSky } from "../components/RomanSky";
 import { TargetCard } from "../views/Target";
 import { RomanPage } from "../views/Roman";
 
@@ -15,11 +16,18 @@ import { RomanPage } from "../views/Roman";
 
 let host: HTMLDivElement;
 let root: Root;
+let at = "";
+
+function Where() {
+  at = useLocation().pathname;
+  return null;
+}
 
 const show = (node: React.ReactNode) =>
   act(async () =>
     root.render(
       <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Where />
         {node}
       </MemoryRouter>,
     ),
@@ -37,6 +45,79 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   vi.restoreAllMocks();
+});
+
+/** A panel 100 arcminutes to each side, drawn 480 px wide: one arcminute is 2.4 px, and the
+    middle star is at 240, 240. East is to the left. */
+const field: RomanField = {
+  key: "test",
+  title: "Test field",
+  ra: 0,
+  dec: 0,
+  half: 100,
+  imaged: 1,
+  outlines: [],
+  stars: [
+    ["Middle", 0, 0, 3],
+    ["East of it", 50, 5, 0],
+    ["North of it", 0, 50, 0],
+  ],
+};
+
+describe("the map by keyboard and by pointer", () => {
+  const plot = () => host.querySelector<HTMLElement>(".sky__plot")!;
+  const readout = () => host.querySelector(".sky__readout")!;
+  const key = (name: string) =>
+    act(async () =>
+      plot().dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })),
+    );
+  const point = (type: string, x: number, y: number, pointerType = "mouse", button = 0) =>
+    act(async () => {
+      host.querySelector("canvas")!.dispatchEvent(
+        new PointerEvent(type, { clientX: x, clientY: y, pointerType, button, bubbles: true }),
+      );
+    });
+
+  beforeEach(() => show(<RomanSky field={field} />));
+
+  it("is a tab stop whose arrow keys walk from star to star and whose Enter opens one", async () => {
+    expect(plot().tabIndex).toBe(0);
+    await key("ArrowRight");
+    expect(readout().textContent).toContain("Middle");
+    await key("ArrowLeft");
+    expect(readout().textContent).toContain("East of it");
+    await key("Enter");
+    expect(at).toBe("/target/East%20of%20it");
+  });
+
+  it("names the star for a screen reader as it changes", () => {
+    expect(readout().getAttribute("role")).toBe("status");
+  });
+
+  it("opens the star a mouse clicked, and not the one a drag happened to end on", async () => {
+    await point("pointerdown", 10, 10);
+    await point("pointerup", 240, 240);
+    await point("click", 240, 240);
+    expect(at).toBe("/");
+    await point("pointerdown", 241, 240);
+    await point("pointerup", 241, 240);
+    await point("click", 241, 240);
+    expect(at).toBe("/target/Middle");
+  });
+
+  it("does not open a page for the button that opens the browser's menu", async () => {
+    await point("pointerdown", 240, 240, "mouse", 2);
+    await point("pointerup", 240, 240, "mouse", 2);
+    expect(at).toBe("/");
+  });
+
+  it("only names the star a finger tapped, and offers its page below", async () => {
+    await point("pointerdown", 240, 240, "touch");
+    await point("pointerup", 240, 240, "touch");
+    await point("click", 240, 240, "touch");
+    expect(at).toBe("/");
+    expect(readout().querySelector("a")!.getAttribute("href")).toBe("/target/Middle");
+  });
 });
 
 describe("a planet's list of Roman files", () => {
