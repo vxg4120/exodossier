@@ -1142,7 +1142,9 @@ button {
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  /* the line that says who found the planet can fill its column to the end, and 16px on it read on
+     into the first figure's label */
+  gap: 16px 32px;
   padding: 16px;
   border: 1px solid var(--rule-2);
   background: linear-gradient(180deg, var(--surface-2), var(--surface));
@@ -1205,6 +1207,9 @@ button {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
+.kv__v .qual {
+  white-space: nowrap; /* "light-" ended a line on a phone, and "years" stood alone on the next */
+}
 
 /* crosswalk grouped by source */
 .crosswalk-src {
@@ -1236,7 +1241,7 @@ button {
 }
 .idpair__val {
   color: var(--ink);
-  word-break: break-all;
+  overflow-wrap: anywhere; /* at a blank first: a Gaia number was cut in two behind its catalog */
 }
 .idpair__owner {
   color: var(--ink-faint);
@@ -1489,6 +1494,22 @@ button {
   gap: 7px;
   font-size: var(--fs-xs);
   color: var(--ink-dim);
+}
+
+/* under the claims table: its source codes in words */
+.source-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin: 0;
+  padding: 12px 14px 0;
+  border-top: 1px solid var(--rule);
+  list-style: none;
+  font-size: var(--fs-xs);
+  color: var(--ink-dim);
+}
+.source-key .badge {
+  margin-right: 4px;
 }
 
 /* assert-line lists (siblings) */

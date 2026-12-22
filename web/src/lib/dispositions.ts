@@ -44,6 +44,10 @@ const SOURCE_NAMES: Record<string, string> = {
   exofop_toi: "ExoFOP TOI list",
   exofop_ctoi: "ExoFOP CTOI list",
   koi: "Kepler KOI table",
+  // the families: who gave an identifier, and whose claims a famous planet has
+  nea: "NASA Exoplanet Archive",
+  nasa: "NASA Exoplanet Archive",
+  exofop: "ExoFOP",
 };
 
 export function sourceName(source: string): string {
