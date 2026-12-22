@@ -81,8 +81,9 @@ copy disagrees.
   `api/spellings.py`, and the same ones open `/target/…` and answer the MCP tools).
 - **Target (`/target/:id`)** — one candidate and its host: the identifier crosswalk with links to
   the archives' own pages, what every source asserts about each attribute (the who-says-what table:
-  each value with its paper, the claims drawn on one axis, all of it as a CSV file), and where they
-  disagree. Any spelling opens it, and the page then takes the planet's own address.
+  each value with its paper, the claims drawn on one axis, all of it as a CSV file), where they
+  disagree, and how each number moved from paper to paper. Any spelling opens it, and the page then
+  takes the planet's own address.
 - **Conflicts (`/conflicts`)** — the browsable corpus: disposition, planet-radius, orbital-period and
   host Teff disagreements, every row linking to the target. A field finds a planet or a host in a
   list, and the rows it leaves can be downloaded as CSV.

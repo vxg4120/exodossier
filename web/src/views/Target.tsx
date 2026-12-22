@@ -14,6 +14,7 @@ import { famousEntry } from "../lib/famous";
 import { planetPath } from "../lib/planetLink";
 import { discoveredLine, lightYears } from "../lib/roman";
 import { isDrawn, StripKey } from "../components/ClaimStrip";
+import { PaperYears } from "../components/PaperYears";
 import { Panel } from "../components/Panel";
 import { DispositionBadge } from "../components/DispositionBadge";
 import { Qualified } from "../components/Qualified";
@@ -216,6 +217,8 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
           ) : null}
         </p>
       </Panel>
+
+      <PaperYears attributes={detail.attributes} method={detail.discovery?.method} />
 
       {detail.roman ? (
         // not by the candidate's number: it changes with every nightly rebuild, and a page left open

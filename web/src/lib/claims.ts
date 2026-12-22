@@ -3,7 +3,8 @@
    the badge at the top of a planet's page all take it from here. */
 import type { Assertion, AttributeGroup, SetAside } from "../api/types";
 import { dispositionMeta, dispositionRank } from "./dispositions";
-import { fmtNum } from "./format";
+import { fmtExact, fmtNum } from "./format";
+import { kindWord } from "./qualifiers";
 
 /* ---- claims that do not count ------------------------------------------------------------ */
 
@@ -60,6 +61,18 @@ export function claimNumber(claim: Assertion): number | null {
     of the claim already says. */
 export function cited(claim: Assertion): string | null {
   return claim.source_ref && claim.source_ref !== "Calculated Value" ? claim.source_ref : null;
+}
+
+/** A claim on one line, for a tooltip: "1.875 R⊕, Bourrier et al. 2018 (estimate)". */
+export function claimLine(claim: Assertion, unit: string | null): string {
+  const notes = [
+    claim.qualifier ? kindWord(claim.qualifier) : null,
+    claim.set_aside ? setAsideReason(claim.set_aside).words : null,
+  ].filter(Boolean);
+  return (
+    `${fmtExact(claim.value)}${unit ? ` ${unit}` : ""}, ${cited(claim) ?? claim.source}` +
+    (notes.length > 0 ? ` (${notes.join(", ")})` : "")
+  );
 }
 
 const year = (ref: string) => Number(/(\d{4})\D*$/.exec(ref)?.[1] ?? Infinity);

@@ -228,7 +228,7 @@ describe("a planet's page as a whole", () => {
   });
 
   it("shows the key only above a table that has a drawing", () => {
-    expect(page(planet("TRAPPIST-1 b")).querySelectorAll(".strip-key")).toHaveLength(3);
+    expect(page(planet("TRAPPIST-1 b")).querySelectorAll(".claims-bar .strip-key")).toHaveLength(3);
     expect(page(planet("TOI 2183.01")).querySelectorAll(".strip, .strip-key")).toHaveLength(0);
   });
 

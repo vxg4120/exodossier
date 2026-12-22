@@ -1500,6 +1500,39 @@ button {
   color: var(--ink-dim);
 }
 
+/* a planet's numbers by the year of the paper (components/PaperYears): small pictures of one
+   series each, so the dots take the accent and not a source's color */
+.paper-years__lede {
+  margin: 0 0 10px;
+}
+.paper-years__key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-bottom: 14px;
+}
+.paper-years,
+.paper-years__key {
+  --dot: var(--signal);
+}
+.paper-years {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 18px 28px;
+}
+.paper-years__one {
+  margin: 0;
+  min-width: 0;
+}
+.paper-years__one figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin-bottom: 4px;
+}
+
 /* under the claims table: its source codes in words */
 .source-key {
   display: flex;
