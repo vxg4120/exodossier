@@ -30,7 +30,6 @@ from api.queries import (
     _resolve_candidate_id,
     orbital_origin,
 )
-from identity.disagree import PLANET_VERDICTS
 
 log = logging.getLogger("api.roman")
 
@@ -42,8 +41,9 @@ LAUNCHED = "2026-08-30"
 SPACECRAFT_PATH = "/resolver/13181526"
 
 # The mission's own dates, from the pages named beside them, read on MILESTONES_AS_OF. A planned
-# date that has passed stays "planned" until somebody checks that it happened and edits this list.
-# The frames of September 14 were taken before the camera could be focused or guided.
+# date stays planned until somebody checks that it happened and edits this list; once its day has
+# passed, milestones() says so. The frames of September 14 were taken before the camera could be
+# focused or guided.
 MILESTONES_AS_OF = "2026-12-22"
 _COMMISSIONING = "https://roman-docs.stsci.edu/roman-news-hub/roman-commissioning-datasets"
 _FAQ = "https://roman-docs.stsci.edu/roman-news-hub/roman-data-access-faq"
@@ -84,15 +84,32 @@ FIELDS: tuple[dict[str, Any], ...] = (
      "digits": 1, "outlines": True},
 )
 
+# A confirmed planet here is one on NASA's list, like the number on the Overview: the composite
+# table has a row for each. The TESS and Kepler lists call a few dozen more confirmed.
+_ON_NASAS_LIST = (
+    "EXISTS (SELECT 1 FROM source_assertion sa "
+    "WHERE sa.candidate_id = c.candidate_id AND sa.source = 'pscomppars')"
+)
+
 # the list's filters -> what at least one of the star's candidates must be
 KINDS: dict[str, str] = {
-    "planets": f"c.disposition IN {PLANET_VERDICTS}",
+    "planets": _ON_NASAS_LIST,
     "microlensing": "c.discovery_method = 'Microlensing'",
     "candidates": "c.disposition IN ('CANDIDATE', 'AMBIGUOUS')",
     "all": "true",
 }
 
 _PUBLIC = "e.calibrated AND e.access = 'PUBLIC'"
+
+
+def milestones(today: dt.date | None = None) -> list[dict[str, Any]]:
+    """MILESTONES, each with ``overdue``: its day has passed, and nobody has checked yet that it
+    went as planned."""
+    today = today or dt.datetime.now(dt.UTC).date()
+    return [
+        {**m, "overdue": not m["done"] and dt.date.fromisoformat(m["end"] or m["start"]) < today}
+        for m in MILESTONES
+    ]
 
 
 # ---- the summary ---------------------------------------------------------------------------------
@@ -126,7 +143,7 @@ def summary(db: psycopg.Connection) -> dict[str, Any]:
                 GROUP BY h.host_id
             ), planets AS (
                 SELECT ci.eid, h.host_id,
-                       bool_or(c.disposition IN {PLANET_VERDICTS}) AS confirmed,
+                       bool_or({_ON_NASAS_LIST}) AS confirmed,
                        bool_or(c.discovery_method = 'Microlensing') AS microlensing
                 FROM candidate_identity ci
                 JOIN candidate c USING (candidate_id)
@@ -171,7 +188,7 @@ def summary(db: psycopg.Connection) -> dict[str, Any]:
             SELECT min(c.canonical_name) AS name, min(c.discovery_method) AS method,
                    min(c.disc_year) AS year
             FROM candidate c JOIN candidate_identity ci USING (candidate_id)
-            WHERE c.disc_facility ILIKE '%roman space telescope%'
+            WHERE c.disc_facility ~* '\\m(roman|ngrst)\\M'
             GROUP BY ci.eid
             ORDER BY year DESC NULLS LAST, name
             """
@@ -192,7 +209,7 @@ def summary(db: psycopg.Connection) -> dict[str, Any]:
             for p in programs
         ],
         "discoveries": discoveries,
-        "milestones": [dict(m) for m in MILESTONES],
+        "milestones": milestones(),
         "milestones_as_of": MILESTONES_AS_OF,
         "spacecraft_url": f"{orbital_origin()}{SPACECRAFT_PATH}",
     }
@@ -437,7 +454,9 @@ def _date(iso: str) -> str:
 
 def _when(m: dict[str, Any]) -> str:
     when = _date(m["start"]) if m["end"] is None else f"{_date(m['start'])} to {_date(m['end'])}"
-    return when if m["done"] else f"{when} (planned)"
+    if m["done"]:
+        return when
+    return f"{when} (planned{', not yet checked here' if m['overdue'] else ''})"
 
 
 def page_body(data: dict[str, Any], heading: str) -> dict[str, Any]:

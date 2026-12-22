@@ -200,7 +200,9 @@ function Dates({ milestones, asOf }: { milestones: RomanMilestone[]; asOf: strin
               <a href={m.source} target="_blank" rel="noreferrer noopener">
                 {m.title}
               </a>
-              {m.done ? null : <span className="qual"> planned</span>}
+              {m.done ? null : (
+                <span className="qual"> planned{m.overdue ? ", not yet checked here" : ""}</span>
+              )}
             </span>
           </li>
         ))}
@@ -375,7 +377,9 @@ function SmallPrint({ s }: { s: RomanSummary }) {
         <Note lead="Imaged means inside the frame.">
           A star counts when its catalog position lies within the outline of a detector during a
           public, calibrated exposure by Roman&rsquo;s wide-field camera. It may still be saturated,
-          blended with a neighbor or lost in a detector&rsquo;s edge.
+          blended with a neighbor or lost in a detector&rsquo;s edge. The position is the
+          catalog&rsquo;s own, not moved forward for the star&rsquo;s motion since, so a fast star
+          at the very edge of a frame can be counted wrongly.
         </Note>
         <Note lead="The early images are tests.">
           They were taken while the telescope was being checked out, and their quality varies. The

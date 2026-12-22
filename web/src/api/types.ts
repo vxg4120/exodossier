@@ -420,6 +420,8 @@ export interface RomanMilestone {
   /** The last day of a season; null for a single date. */
   end: string | null;
   done: boolean;
+  /** Planned for a day that has passed, and not yet checked here. */
+  overdue: boolean;
   source: string;
   title: string;
 }

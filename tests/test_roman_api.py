@@ -90,6 +90,20 @@ def test_a_planet_roman_discovers_is_recognised_the_night_the_archive_lists_it(n
 
 
 @pytest.mark.db
+@pytest.mark.parametrize(("facility", "found"), [
+    ("Roman", True), ("Nancy Grace Roman Space Telescope (Roman)", True), ("NGRST", True),
+    ("OGLE", False), ("Romanian Observatory", False), ("Multiple Observatories", False),
+])
+def test_a_discovery_is_recognised_however_the_archive_writes_the_name(night, facility, found):
+    """The Archive has credited nothing to Roman yet, so the spelling it will use is not known."""
+    night.execute("UPDATE candidate SET disc_facility = NULL")
+    night.execute("UPDATE candidate SET disc_facility = %s WHERE canonical_name = 'TEST-R1 b'",
+                  (facility,))
+    names = [d["name"] for d in roman.summary(night)["discoveries"]]
+    assert names == (["TEST-R1 b"] if found else [])
+
+
+@pytest.mark.db
 def test_its_page_has_what_a_microlensing_planet_is_known_by(night):
     t = queries.resolve_target(night, "TEST-2027-BLG-1L b")
     assert t["discovery"] == {"method": "Microlensing", "year": 2027, "facility": FACILITY}
@@ -139,6 +153,18 @@ def test_the_summary_counts_stars_planets_and_exposures(night):
     assert [(p["program"], p["stars"], p["exposures"]) for p in s["programs"]] == [
         (1043, 1, 2), (1087, 1, 1)]
     assert s["checked_at"] == "2026-12-20T00:00:00+00:00"
+
+
+@pytest.mark.db
+def test_a_confirmed_planet_is_one_on_nasas_list(night):
+    """The page's number means the same as the Overview's. The TESS list calls a few dozen objects
+    confirmed that NASA's list does not have."""
+    before = roman.summary(night)["coverage"]
+    night.execute(
+        "INSERT INTO candidate (star_id, canonical_name, disposition) "
+        "SELECT star_id, 'TOI 9001.02', 'CONFIRMED' FROM star "
+        "WHERE canonical_name = 'Kepler-9001'")
+    assert roman.summary(night)["coverage"] == before
 
 
 @pytest.mark.db
@@ -311,7 +337,7 @@ SUMMARY = {
                   "last_at": "2026-12-20T05:00:00+00:00"},
     "coverage": {"stars": 17512, "stars_imaged": 7756, "hosts_imaged": 1931, "planets": 6588,
                  "planets_imaged": 2727, "microlensing": 296, "microlensing_imaged": 58},
-    "programs": [], "discoveries": [], "milestones": [dict(m) for m in roman.MILESTONES],
+    "programs": [], "discoveries": [], "milestones": roman.milestones(dt.date(2026, 12, 22)),
     "milestones_as_of": roman.MILESTONES_AS_OF,
 }
 
@@ -365,6 +391,20 @@ def test_a_planned_date_is_never_written_as_done():
         assert m["source"].startswith("https://roman-docs.stsci.edu/")
     starts = [m["start"] for m in roman.MILESTONES]
     assert starts == sorted(starts)
+
+
+def test_a_planned_day_that_has_passed_says_that_nobody_checked():
+    def overdue(*day):
+        return [m["title"] for m in roman.milestones(dt.date(*day)) if m["overdue"]]
+
+    assert overdue(2027, 1, 1) == []
+    assert overdue(2027, 1, 2) == ["Science operations begin"]
+    # a season is under way until its last day
+    assert "First planet-hunting season in the galactic bulge" not in overdue(2027, 4, 24)
+    assert "First planet-hunting season in the galactic bulge" in overdue(2027, 4, 25)
+    late = {**roman.MILESTONES[4], "overdue": True}
+    assert roman._when(late) == "January 1, 2027 (planned, not yet checked here)"
+    assert roman._when({**late, "overdue": False}) == "January 1, 2027 (planned)"
 
 
 # ---- over HTTP -------------------------------------------------------------------------------

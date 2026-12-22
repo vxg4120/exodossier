@@ -323,8 +323,8 @@ identity-graph work sitting unglamorously in everyone's way.
 
 ## Upcoming (know the names and rough dates)
 
-- **Roman** — **launched 2026-08-30** to L2, public images since 2026-12-08, science operations
-  planned from 2027-01-01; a microlensing survey predicted to find **about 1,400** exoplanets
+- **Roman** — **launched 2026-08-30** to L2, first images shown 2026-12-07, data public at MAST since
+  2026-12-08, science operations planned from 2027-01-01; a microlensing survey predicted to find **about 1,400** exoplanets
   (https://arxiv.org/abs/1808.02490), plus 60,000 to 200,000 by transit
   (https://arxiv.org/abs/2305.16204) — a flood arriving imminently. What ExoDossier does with it:
   [`docs/specs/roman.md`](specs/roman.md).

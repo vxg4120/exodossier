@@ -120,7 +120,7 @@ describe("Roman wording", () => {
   });
 
   it("dates a milestone by its day or its season", () => {
-    const m = { done: false, source: "", title: "" };
+    const m = { done: false, overdue: false, source: "", title: "" };
     expect(text(milestoneWhen({ ...m, start: "2027-01-01", end: null }))).toBe("January 1, 2027");
     expect(text(milestoneWhen({ ...m, start: "2027-02-12", end: "2027-04-24" }))).toBe(
       "February 12 to April 24, 2027",
@@ -172,7 +172,7 @@ describe("the page", () => {
   it("opens with the overlap and counts no planet found by Roman while there is none", () => {
     const html = page(summary);
     expect(html).toContain(overlapSentence(summary));
-    expect(html).toContain("7,756");
+    expect(html).toContain(summary.coverage.stars_imaged.toLocaleString("en-US"));
     expect(html).toContain("none in the NASA Exoplanet Archive yet");
     expect(html).not.toContain("Planets Roman has found");
   });
@@ -209,6 +209,13 @@ describe("the page", () => {
     const html = page(summary);
     expect(html.match(/ planned</g)).toHaveLength(summary.milestones.filter((m) => !m.done).length);
     for (const m of summary.milestones) expect(html).toContain(`href="${m.source}"`);
+    expect(html).not.toContain("not yet checked here");
+  });
+
+  it("says of a planned day that has passed that nobody has checked it", () => {
+    const [first, ...rest] = summary.milestones.filter((m) => !m.done);
+    const html = page({ ...summary, milestones: [{ ...first!, overdue: true }, ...rest] });
+    expect(html.match(/ planned, not yet checked here</g)).toHaveLength(1);
   });
 
   it("says so when no list of images has arrived yet, and still explains the rest", () => {

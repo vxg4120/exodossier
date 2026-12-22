@@ -49,8 +49,13 @@ published already.
   renumbered every night. `star_roman` is derived and is refilled at the end of the rebuild.
 - **Coronagraph data are left out.** The counts are of stars inside wide-field images; the
   coronagraph's files would need a match by target, not by outline. They do show a star of this
-  catalog already: 877 public files taken since 2026-10-18 are of 11 UMi, which has a confirmed
-  planet.
+  catalog already: on 2026-12-22, 877 public files, the first of 2026-10-18, were of 11 UMi. Its
+  planet is not what they show: it orbits about ten times too close to the star for the instrument.
+- **Positions are not moved forward.** A star is looked for where its catalog puts it, whatever that
+  catalog's epoch. Most have moved by an arcsecond or two at most since; a detector is 450 arcsec
+  wide, so only a fast star at the very edge of a frame can come out wrong.
+- **A confirmed planet is one on NASA's list**, like the number on the Overview. The TESS and Kepler
+  lists call 64 more confirmed or known (2026-12-22); they are in the catalog, not in this count.
 - **The map shades sky only near catalogued stars.** Outlines are read only there, so the shading
   under the bulge stars is not all the sky Roman has seen. It is drawn from one outline for every 4
   arcmin of sky, which keeps 99% of the area at a third of the size.
