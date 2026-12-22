@@ -150,7 +150,10 @@ def test_set_origin_moves_every_copy_and_nothing_else(tmp_path, capsys):
     assert set_origin.main([old], root=tmp_path) == 0
     table = json.loads((tmp_path / "web/public/seo-routes.json").read_text(encoding="utf-8"))
     assert table["site"]["origin"] == old
-    assert table["site"]["former_origins"] == [new]
+    # the origins the site had already left stay recorded, ahead of the one just retired
+    before = json.loads((ROOT / "web/public/seo-routes.json").read_text(encoding="utf-8"))
+    kept = [o for o in before["site"].get("former_origins", []) if o not in (old, new)]
+    assert table["site"]["former_origins"] == [*kept, new]
 
 
 def test_set_origin_refuses_a_bad_origin(tmp_path, capsys):
