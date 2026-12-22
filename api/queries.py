@@ -1100,7 +1100,7 @@ def head_facts_for(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[st
             SELECT grp.asked, rep.candidate_id AS eid, rep.canonical_name AS name,
                    rep.disposition, rep.period_days, rep.planet_radius_re, rep.planet_mass_me,
                    rep.semi_major_axis_au, rep.discovery_method, rep.disc_year,
-                   rep.disc_facility, rep.qualifiers,
+                   rep.disc_facility, rep.qualifiers || s.qualifiers AS qualifiers,
                    s.canonical_name AS host, s.tic_id, s.teff_k, s.distance_pc,
                    (SELECT coalesce(json_agg(json_build_object(
                                'attribute', attribute, 'source', source, 'value', value,
@@ -1408,7 +1408,8 @@ def attribution() -> dict[str, Any]:
             {
                 # the mission's own wording, from
                 # https://roman-docs.stsci.edu/roman-acknowledgements-and-citation-guidelines
-                # (read 2026-12-22); it asks for the program ids too, which each exposure carries
+                # (read 2026-12-22). Its last sentence is to name the programs and their ids: they
+                # grow with every night, so it points at the page that lists them.
                 "name": "Nancy Grace Roman Space Telescope",
                 "operator": "NASA, with the Space Telescope Science Institute (STScI) and "
                             "Caltech/IPAC",
@@ -1422,7 +1423,9 @@ def attribution() -> dict[str, Any]:
                     "Directorate. The data were obtained from the Mikulski Archive for Space "
                     "Telescopes at the Space Telescope Science Institute, which is operated by the "
                     "Association of Universities for Research in Astronomy, Inc., under NASA "
-                    "contract NAS5-26555 for Roman."
+                    "contract NAS5-26555 for Roman. These observations are associated with the "
+                    "programs listed, with their program IDs, on this site's Roman Space "
+                    "Telescope page."
                 ),
             },
             {

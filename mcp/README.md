@@ -29,7 +29,8 @@ return `{"error": "not_found", ...}` for an unresolvable id rather than raising.
 
 A claim with a `qualifier` is not a plain measurement: `calculated` (the Archive estimated a radius
 from the mass, or a mass from the radius), `msini` (a minimum mass), `upper_limit` or
-`lower_limit`. Such a claim is reported and never counted as a disagreement.
+`lower_limit`. Such a claim is reported and never counted as a disagreement. `candidate.qualifiers`
+and `star.qualifiers` say the same of the resolved values.
 
 ## Install & run
 

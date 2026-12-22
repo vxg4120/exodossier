@@ -255,6 +255,29 @@ def test_the_landing_sizes_only_the_planets_somebody_measured(empty_catalog):
         "New-4 b": (None, None)}
 
 
+@pytest.mark.db
+def test_a_year_that_is_only_a_limit_holds_no_record_on_the_landing_page(empty_catalog):
+    """GJ 508.2 b has been followed for part of one orbit: the Archive's 5,300 days is the least
+    its year can be, and the "longest year" tile took such a floor for the length of the year."""
+    old = {"pl_name": "Old-1 b", "hostname": "Old-1"}
+    first = land(empty_catalog, "pscomppars", old)
+    second = land(
+        empty_catalog, "pscomppars", old,
+        {"pl_name": "New-1 b", "hostname": "New-1", "pl_orbper": "3.5", "pl_orbperlim": "0"},
+        {"pl_name": "New-2 b", "hostname": "New-2", "pl_orbper": "400", "pl_orbperlim": "0"},
+        {"pl_name": "New-3 b", "hostname": "New-3", "pl_orbper": "5300", "pl_orbperlim": "-1"},
+        {"pl_name": "New-4 b", "hostname": "New-4", "pl_orbper": "0.2", "pl_orbperlim": "1"})
+    with empty_catalog.cursor(row_factory=dict_row) as cur:
+        out = stories._confirmed(cur, [{"run": first, "date": "2026-12-01"},
+                                       {"run": second, "date": "2026-12-22"}])
+    records = out["records"]
+    assert (records["shortest_period"]["pl_name"], records["longest_period"]["pl_name"]) == (
+        "New-1 b", "New-2 b")
+    assert {r["pl_name"]: (r["period_days"], r["period_qualifier"]) for r in out["newest"]} == {
+        "New-1 b": (3.5, None), "New-2 b": (400.0, None), "New-3 b": (5300.0, "lower_limit"),
+        "New-4 b": (0.2, "upper_limit")}
+
+
 def test_the_koi_table_and_the_candidate_lists_carry_no_flags():
     """They publish measurements only, so their queries ask for none."""
     for source in ("exofop_toi", "nea_toi", "exofop_ctoi", "koi"):

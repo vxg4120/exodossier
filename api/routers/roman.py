@@ -10,6 +10,7 @@ from typing import Annotated
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 
 from api import roman
 from api.deps import get_db
@@ -36,7 +37,9 @@ def get_roman():
 
 @router.get("/roman/sky")
 def get_roman_sky():
-    return _cached(roman.cached_sky)
+    # Tens of thousands of numbers and names, all fit for JSON as they are. FastAPI would first
+    # look at each of them, on the event loop, with every other request waiting.
+    return JSONResponse(_cached(roman.cached_sky))
 
 
 @router.get("/roman/targets")

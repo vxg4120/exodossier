@@ -4,7 +4,7 @@ import { getTargetRoman } from "../api/client";
 import type { RomanCoverage, RomanExposure } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { DASH, fmtDateTime, fmtInt, fmtNum } from "../lib/format";
-import { coverageSentence, mastFileHref } from "../lib/roman";
+import { coverageSentence, mastFileHref, programName } from "../lib/roman";
 import { DataTable, Pager, pastTheEnd, type Column } from "./DataTable";
 import { Panel } from "./Panel";
 import { Async, EmptyState } from "./States";
@@ -34,7 +34,7 @@ export function RomanPanel({
         <p className="hint">
           {coverage.filters.length === 1 ? "Filter" : "Filters"} {coverage.filters.join(", ")} ·{" "}
           {coverage.programs.length === 1 ? "observing program" : "observing programs"}{" "}
-          {coverage.programs.map((p) => p.title ?? `program ${p.program}`).join("; ")}
+          {coverage.programs.map((p) => programName(p.program, p.title)).join("; ")}
         </p>
         <button
           type="button"
@@ -106,5 +106,5 @@ const FILE_COLUMNS: Column<RomanExposure>[] = [
     num: true,
     render: (r) => (r.exposure_s === null ? DASH : fmtNum(r.exposure_s)),
   },
-  { key: "program", header: "Program", render: (r) => r.title ?? r.program },
+  { key: "program", header: "Program", render: (r) => programName(r.program, r.title) },
 ];

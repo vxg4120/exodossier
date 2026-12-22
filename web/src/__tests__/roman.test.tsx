@@ -5,7 +5,7 @@ import roman from "../api/fixtures/roman.json";
 import sky from "../api/fixtures/roman_sky.json";
 import targets from "../api/fixtures/targets.json";
 import type { RomanField, RomanSummary, TargetDetail } from "../api/types";
-import { nearestStar, place, scaleDegrees } from "../components/RomanSky";
+import { nearestStar, place, scaleDegrees, stepStar } from "../components/RomanSky";
 import {
   coverageSentence,
   dateSpan,
@@ -15,6 +15,7 @@ import {
   mastFileHref,
   milestoneWhen,
   overlapSentence,
+  programName,
   share,
 } from "../lib/roman";
 import { RomanPage } from "../views/Roman";
@@ -70,6 +71,21 @@ describe("the map", () => {
     expect(nearestStar([pair[1], pair[0]], 100, 400, 200, 200)).toBe(0);
   });
 
+  it("steps to the nearest star in the direction of an arrow key, and stays where none is left", () => {
+    const stars: RomanField["stars"] = [
+      ["middle", 1, 1, 0],
+      ["just west, far north", -5, 40, 0],
+      ["west", -20, 0, 0],
+      ["south", 3, -30, 0],
+    ];
+    expect(stepStar(stars, null, "ArrowUp")).toBe(0); // the first press finds the middle
+    expect(stepStar(stars, 0, "ArrowRight")).toBe(2); // west is to the right
+    expect(stepStar(stars, 0, "ArrowUp")).toBe(1);
+    expect(stepStar(stars, 0, "ArrowDown")).toBe(3);
+    expect(stepStar(stars, 0, "ArrowLeft")).toBe(0);
+    expect(stepStar([], null, "ArrowUp")).toBeNull();
+  });
+
   it("draws a scale bar that fits the panel", () => {
     for (const f of fields) {
       const deg = scaleDegrees(f.half);
@@ -118,6 +134,11 @@ describe("Roman wording", () => {
     expect(share(0, 0)).toBe("0%");
   });
 
+  it("names a program with the ID the mission asks to be cited by", () => {
+    expect(programName(1007, "WFI Bandpass Uniformity")).toBe("WFI Bandpass Uniformity, ID 1007");
+    expect(programName(1007, null)).toBe("ID 1007");
+  });
+
   it("says how a planet was found from whatever is on record", () => {
     expect(discoveredLine({ facility: "OGLE", year: 2005, method: "Microlensing" })).toBe(
       "Discovered by OGLE in 2005 (microlensing)",
@@ -157,6 +178,25 @@ describe("the page", () => {
     expect(html).toContain('href="/target/ROMAN-2027-BLG-0001L%20b"');
     expect(html).toContain("Microlensing, 2027");
     expect(html).not.toContain("none in the NASA Exoplanet Archive yet");
+  });
+
+  it("lists Roman's planets even while there is no list of its images", () => {
+    const first = { name: "ROMAN-2027-BLG-0001L b", method: "Microlensing", year: 2027 };
+    const html = page({
+      ...summary,
+      exposures: { total: 0, first_at: null, last_at: null },
+      programs: [],
+      discoveries: [first],
+    });
+    expect(html).toContain("No Roman images on file yet");
+    expect(html).toContain('href="/target/ROMAN-2027-BLG-0001L%20b"');
+  });
+
+  it("links the spacecraft to the sister site the server names, or leaves it out", () => {
+    expect(page({ ...summary, spacecraft_url: "https://orbit.example/resolver/1" })).toContain(
+      'href="https://orbit.example/resolver/1"',
+    );
+    expect(page({ ...summary, spacecraft_url: undefined })).not.toContain("The spacecraft itself");
   });
 
   it("marks only the dates still ahead as planned, and links each to its source", () => {

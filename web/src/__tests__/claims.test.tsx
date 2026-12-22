@@ -92,6 +92,17 @@ describe("WhoSaysWhat", () => {
   });
 });
 
+describe("two limits of one kind", () => {
+  it("carry the sign at both ends, so the second does not read as a value", () => {
+    const html = renderToStaticMarkup(
+      <WhoSaysWhat
+        attributes={[group({ assertions: [claim("ps", "36", "upper_limit"), claim("ps", "9.1", "upper_limit")] })]}
+      />,
+    );
+    expect(html).toContain('<span class="claim__val is-apart">&lt; 9.1 – &lt; 36</span>');
+  });
+});
+
 describe("qualified numbers", () => {
   it("puts the sign of a limit before the number and leaves a plain value alone", () => {
     expect(fmtQualified(8, "upper_limit")).toBe("< 8");

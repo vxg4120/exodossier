@@ -207,6 +207,13 @@ def test_an_orbital_period_that_is_a_limit_says_so():
     assert "Orbital period more than 8000 days." in description_for(facts)
 
 
+def test_a_host_temperature_that_is_a_limit_says_so():
+    """PSR J1719-1438 is a pulsar: the Archive's 4500 K is a ceiling, not its temperature."""
+    facts = _facts(conflict_attributes=[], claims=[], teff_k=4500.0,
+                   qualifiers={"teff_k": "upper_limit"})
+    assert "Host Teff less than 4500 K." in description_for(facts)
+
+
 @pytest.mark.parametrize(
     ("facts", "text"),
     [
@@ -577,8 +584,11 @@ def _plant(cur) -> dict[str, int]:
     ):
         _assert(cur, run, "candidate_id", d, attr, value, source)
     _assert(cur, run, "star_id", toi700, "teff_k", "3480", "pscomppars")
-    cur.execute("UPDATE candidate SET disc_facility = 'Transiting Exoplanet Survey Satellite "
-                "(TESS)' WHERE candidate_id = %s", (d,))
+    cur.execute("UPDATE candidate SET disc_facility = %s, qualifiers = %s WHERE candidate_id = %s",
+                ("Transiting Exoplanet Survey Satellite (TESS)",
+                 json.dumps({"planet_mass_me": "msini"}), d))
+    cur.execute("UPDATE star SET qualifiers = %s WHERE star_id = %s",
+                (json.dumps({"teff_k": "upper_limit"}), toi700))
     # an undisputed confirmed planet, a thin candidate, a confirmed planet known only by its TOI
     e = _candidate(cur, toi700, "TOI-700 e", "CONFIRMED")
     thin = _candidate(cur, toi700, "TOI 700.05", "CANDIDATE")
@@ -614,6 +624,8 @@ def test_target_head_facts_from_any_identifier(graph):
             if c["attribute"] == "disposition"} == {("exofop_toi", "CANDIDATE"),
                                                      ("ps", "CONFIRMED")}
     assert {"id_type": "toi", "id_value": "700.01", "owner": "candidate"} in facts["identifiers"]
+    # what the planet's values and its host's are, when they are not measurements, in one place
+    assert facts["qualifiers"] == {"planet_mass_me": "msini", "teff_k": "upper_limit"}
     head = compose(facts, ORIGIN)
     assert head["title"] == "TOI-700 d: what NASA and ExoFOP each say · ExoDossier"
     assert head["description"].startswith("Sources disagree on disposition and radius.")

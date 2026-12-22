@@ -162,7 +162,9 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
       </Panel>
 
       {detail.roman ? (
-        <RomanPanel ident={String(candidate.candidate_id)} star={star.name} coverage={detail.roman} />
+        // by name: the candidate's number changes with every nightly rebuild, and a page left open
+        // over one would list the files of another star
+        <RomanPanel ident={candidate.name} star={star.name} coverage={detail.roman} />
       ) : null}
 
       <Panel

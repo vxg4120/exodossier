@@ -101,8 +101,10 @@ def resolve_target(id: str) -> dict[str, Any]:
     graph has one. A claim's ``qualifier`` says when it is not a plain measurement: ``calculated``
     (the Archive estimated a radius from the mass, or a mass from the radius), ``msini`` (a minimum
     mass), ``upper_limit`` or ``lower_limit``; such a claim never counts as a disagreement.
-    ``roman`` is what the Roman Space Telescope has imaged of the host, or null. ``id`` is a
-    candidate_id or any identifier (TOI/CTOI/KOI/name/TIC/host)."""
+    ``candidate.qualifiers`` and ``star.qualifiers`` say the same of the resolved values, by
+    attribute: a value listed there is not a measurement. ``roman`` is what the Roman Space
+    Telescope has imaged of the host, or null. ``id`` is a candidate_id or any identifier
+    (TOI/CTOI/KOI/name/TIC/host)."""
     with _ro_db() as db:
         target = queries.resolve_target(db, id)
     if target is None:
@@ -143,8 +145,9 @@ def list_conflicts(type: str = "disposition", limit: int = 25, offset: int = 0) 
 def roman_coverage() -> dict[str, Any]:
     """What the Nancy Grace Roman Space Telescope has imaged of this catalog so far: the public
     calibrated exposures at MAST, how many catalogued stars, planet hosts and microlensing planets
-    fall inside at least one, the observing programs behind them, the mission's planned dates, and
-    any planet the NASA Exoplanet Archive credits to Roman (``discoveries``)."""
+    fall inside at least one, every observing program behind them with its id, the mission's
+    planned dates, and any planet the NASA Exoplanet Archive credits to Roman
+    (``discoveries``)."""
     with _ro_db() as db:
         return roman.summary(db)
 

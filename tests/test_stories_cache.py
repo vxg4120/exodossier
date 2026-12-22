@@ -203,16 +203,19 @@ def test_an_empty_newest_toi_snapshot_raises():
 def test_the_lifespan_warms_the_stories_cache(monkeypatch):
     from fastapi.testclient import TestClient
 
-    from api import main
-    from api.routers import conflicts, stats
+    from api import main, roman
+    from api.routers import conflicts, sitemap, stats
 
     warmed = []
-    for cache in (stats.stats_cache, conflicts.first_disposition_page, stories.stories_cache):
+    for cache in (stats.stats_cache, conflicts.first_disposition_page, stories.stories_cache,
+                  sitemap.sitemap_cache, roman.summary_cache, roman.sky_cache):
         monkeypatch.setattr(cache, "warm", lambda keep_warm=False, c=cache: warmed.append(
             (c.name, keep_warm)))
     with TestClient(main.app):
         pass
     assert ("stories", True) in warmed
+    # without these the first visitor to /roman after a rebuild got the numbers of the visit before
+    assert {("roman", True), ("roman.sky", True)} <= set(warmed)
 
 
 # ---------------------------------------------------------------------------------------------
