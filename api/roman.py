@@ -131,27 +131,34 @@ def summary(db: psycopg.Connection) -> dict[str, Any]:
         )
         coverage = cur.fetchone()
 
-        # the programs behind those exposures, by how many catalogued stars each has covered
+        # every program behind those exposures, because the mission asks for all of them to be
+        # named, by how many catalogued stars each has covered
         cur.execute(
             f"""
-            SELECT p.program, max(p.title) AS title, count(*) AS stars, e.exposures,
-                   e.first_at, e.last_at
+            WITH {_identity_cte()}
+            SELECT p.program, max(p.title) AS title, count(DISTINCT h.host_id) AS stars,
+                   e.exposures, e.first_at, e.last_at
             FROM star_roman r
+            JOIN host_identity h USING (star_id)
             CROSS JOIN LATERAL jsonb_to_recordset(r.programs) AS p(program int, title text)
             JOIN (SELECT program, count(*) AS exposures, min(started_at) AS first_at,
                          max(started_at) AS last_at
                   FROM roman_exposure e WHERE {_PUBLIC} GROUP BY program) e USING (program)
             GROUP BY p.program, e.exposures, e.first_at, e.last_at
-            ORDER BY stars DESC, p.program LIMIT 5
+            ORDER BY stars DESC, p.program
             """
         )
         programs = cur.fetchall()
 
         cur.execute(
-            """
-            SELECT canonical_name AS name, discovery_method AS method, disc_year AS year
-            FROM candidate WHERE disc_facility ILIKE '%roman space telescope%'
-            ORDER BY disc_year DESC NULLS LAST, canonical_name
+            f"""
+            WITH {_identity_cte()}
+            SELECT min(c.canonical_name) AS name, min(c.discovery_method) AS method,
+                   min(c.disc_year) AS year
+            FROM candidate c JOIN candidate_identity ci USING (candidate_id)
+            WHERE c.disc_facility ILIKE '%roman space telescope%'
+            GROUP BY ci.eid
+            ORDER BY year DESC NULLS LAST, name
             """
         )
         discoveries = cur.fetchall()
@@ -197,18 +204,22 @@ def _box(field: dict[str, Any]) -> tuple[float, float, float, float]:
 
 def sky(db: psycopg.Connection) -> dict[str, Any]:
     """Each field's catalogued stars at their place in the sky: ``[name, x, y, n]`` with x and y
-    in arcminutes east and north of the field's centre and n public Roman exposures (0 for none).
-    The bulge panel also carries detector outlines, one pointing per place Roman looked."""
+    in arcminutes east and north of the field's centre and n public Roman exposures (0 for none),
+    one dot per host. The bulge panel also carries the outlines of the detectors that looked
+    there."""
     fields = []
     with db.cursor() as cur:
         for field in FIELDS:
             box = _box(field)
             cur.execute(
-                """
+                f"""
+                WITH {_identity_cte()}
                 SELECT s.canonical_name AS name, s.ra_deg::float8 AS ra, s.dec_deg::float8 AS dec,
                        coalesce(r.n_exposures, 0) AS n
-                FROM star s LEFT JOIN star_roman r USING (star_id)
-                WHERE s.ra_deg BETWEEN %s AND %s AND s.dec_deg BETWEEN %s AND %s
+                FROM host_identity h JOIN star s USING (star_id)
+                LEFT JOIN star_roman r USING (star_id)
+                WHERE h.host_id = h.star_id
+                  AND s.ra_deg BETWEEN %s AND %s AND s.dec_deg BETWEEN %s AND %s
                 ORDER BY s.star_id
                 """,
                 box,
@@ -232,25 +243,36 @@ def _rounded(values, digits: int) -> list[float]:
     return [round(v, digits) if digits else round(v) for v in values]
 
 
+# A detector is about 7.5 arcmin wide. One outline for each square of this many arcminutes that a
+# detector's centre has been in is a third of them all, and still draws 99% of the area they cover.
+OUTLINE_STEP = 4
+
+
 def _outlines(cur: psycopg.Cursor, field: dict, box: tuple) -> list[list[float]]:
-    """Detector corners (x1, y1 ... x4, y4 in the panel's arcminutes) of one pointing for each
-    fifth of a degree of sky Roman has looked at in the field: the small steps between exposures
-    would draw the same detectors dozens of times over."""
+    """Detector corners (x1, y1 ... x4, y4 in the panel's arcminutes), thinned to one for each
+    OUTLINE_STEP of sky: the small steps between exposures would draw the same detectors dozens
+    of times over. They are the outlines that decide which stars count as imaged
+    (identity/roman.py), which are read only near a catalogued star."""
+    per_degree = 60 / OUTLINE_STEP
     cur.execute(
         f"""
-        SELECT f.corners FROM (
-            SELECT DISTINCT ON (round(p.ra_deg::numeric * 5), round(p.dec_deg::numeric * 5))
-                   p.pointing_id
-            FROM roman_pointing p
+        SELECT corners FROM (
+            SELECT DISTINCT ON (at.east, at.north) f.pointing_id, f.detector, f.corners
+            FROM roman_pointing p JOIN roman_footprint f USING (pointing_id)
+            CROSS JOIN LATERAL (
+                SELECT round((f.corners[1] + f.corners[3] + f.corners[5] + f.corners[7]) / 4 * %s)
+                           AS east,
+                       round((f.corners[2] + f.corners[4] + f.corners[6] + f.corners[8]) / 4 * %s)
+                           AS north
+            ) at
             WHERE p.ra_deg BETWEEN %s AND %s AND p.dec_deg BETWEEN %s AND %s
-              AND p.outlined_from IS NOT NULL
               AND EXISTS (SELECT 1 FROM roman_exposure e
                           WHERE e.pointing_id = p.pointing_id AND {_PUBLIC})
-            ORDER BY round(p.ra_deg::numeric * 5), round(p.dec_deg::numeric * 5), p.pointing_id
-        ) one JOIN roman_footprint f USING (pointing_id)
-        ORDER BY f.pointing_id, f.detector
+            ORDER BY at.east, at.north, f.pointing_id, f.detector
+        ) one
+        ORDER BY pointing_id, detector
         """,
-        box,
+        (per_degree * math.cos(math.radians(field["dec"])), per_degree, *box),
     )
     out = []
     for r in cur.fetchall():

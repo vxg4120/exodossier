@@ -1,9 +1,10 @@
 """The attribution names every source the site serves data from, and the web fixture says the same.
 
 No database: ``attribution()`` is static. The light-curve check serves TESS light curves from
-MAST, and the Follow-up tool serves satellite positions and owners that Orbital Economy
-Intelligence builds from CelesTrak, Space-Track and GCAT, so each of them is credited. Mock mode
-renders ``web/src/api/fixtures/attribution.json``, which has to match what the API serves.
+MAST, the Roman page reads the mission's list of exposures, and the Follow-up tool serves satellite
+positions and owners that Orbital Economy Intelligence builds from CelesTrak, Space-Track and GCAT,
+so each of them is credited. Mock mode renders ``web/src/api/fixtures/attribution.json``, which has
+to match what the API serves.
 """
 
 import json
@@ -27,6 +28,16 @@ def test_mast_is_credited_with_its_own_tess_acknowledgement():
         "archive at the Space Telescope Science Institute (STScI)."
     )
     assert mast["citation"].endswith("under NASA contract NAS5-26555.")
+
+
+def test_roman_is_credited_as_the_mission_asks():
+    """The mission's text ends with the programs the data came from. Their number grows, so the
+    credit points at the page that names every one of them (api/roman.summary)."""
+    credit = _source("Nancy Grace Roman Space Telescope")["citation"]
+    assert "observations made with the NASA Nancy Grace Roman Space Telescope." in credit
+    assert "under NASA contract NAS5-26555 for Roman." in credit
+    assert "These observations are associated with the programs listed, with their program IDs" in (
+        credit)
 
 
 def test_the_satellite_sources_behind_follow_up_are_credited():

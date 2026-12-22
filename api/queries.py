@@ -1408,7 +1408,8 @@ def attribution() -> dict[str, Any]:
             {
                 # the mission's own wording, from
                 # https://roman-docs.stsci.edu/roman-acknowledgements-and-citation-guidelines
-                # (read 2026-12-22); it asks for the program ids too, which each exposure carries
+                # (read 2026-12-22). Its last sentence is to name the programs and their ids: they
+                # grow with every night, so it points at the page that lists them.
                 "name": "Nancy Grace Roman Space Telescope",
                 "operator": "NASA, with the Space Telescope Science Institute (STScI) and "
                             "Caltech/IPAC",
@@ -1422,7 +1423,9 @@ def attribution() -> dict[str, Any]:
                     "Directorate. The data were obtained from the Mikulski Archive for Space "
                     "Telescopes at the Space Telescope Science Institute, which is operated by the "
                     "Association of Universities for Research in Astronomy, Inc., under NASA "
-                    "contract NAS5-26555 for Roman."
+                    "contract NAS5-26555 for Roman. These observations are associated with the "
+                    "programs listed, with their program IDs, on this site's Roman Space "
+                    "Telescope page."
                 ),
             },
             {
