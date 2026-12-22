@@ -104,6 +104,20 @@ def test_the_figure_shows_only_what_is_known(over, figure):
     assert card_for(_facts(**over)).figure == figure
 
 
+def test_a_false_positive_is_not_called_a_planet():
+    """K01611.01 is the eclipse of Kepler-16's two stars. Its card said that it orbits Kepler-16
+    and that no disagreement is recorded "for this planet"."""
+    card = card_for(_facts(disposition="FALSE_POSITIVE", host="Kepler-16", disc_year=None,
+                           conflict_attributes=[]))
+    assert (card.status, card.line) == ("False positive", "star Kepler-16")
+    assert "planet" not in alt(card) and "orbits" not in alt(card)
+
+
+def test_an_entry_that_nobody_has_judged_says_so():
+    card = card_for(_facts(disposition=None, host="TIC 32421578", disc_year=None))
+    assert (card.status, card.line) == ("No verdict yet", "star TIC 32421578")
+
+
 def test_a_long_period_is_given_in_years():
     assert card_for(_facts(period_days=4331.0)).facts[2] == Fact("Year", "11.9", "years")
     assert card_for(_facts(period_days=999.4)).facts[2] == Fact("Year", "999", "days")
@@ -123,7 +137,7 @@ def test_a_note_names_as_much_as_fits_on_its_line(layout):
             boxes = layout(card_for(_facts(conflict_attributes=list(some))))
             assert not [b[4] for b in boxes if b[4].endswith("…")]
     calm = card_for(_facts(conflict_attributes=[]))
-    assert (calm.note, calm.disagrees) == ("No disagreement is recorded for this planet", False)
+    assert (calm.note, calm.disagrees) == ("No disagreement between the sources is recorded", False)
 
 
 def test_a_planet_of_one_source_is_not_said_to_be_without_disagreement(layout):

@@ -144,7 +144,7 @@ def _note(facts: dict[str, Any]) -> str:
     if not words:
         only = only_source(facts)
         return (f"One source only: {only}" if only
-                else "No disagreement is recorded for this planet")
+                else "No disagreement between the sources is recorded")
     # as many of them as fit on the line
     for n in range(len(words), 0, -1):
         rest = [f"{len(words) - n} more"] if n < len(words) else []
@@ -155,11 +155,13 @@ def _note(facts: dict[str, Any]) -> str:
 
 
 def card_for(facts: dict[str, Any]) -> Card:
-    status, color = _STATUS.get(facts["disposition"], ("On record", DIM))
+    status, color = _STATUS.get(facts["disposition"], ("No verdict yet", DIM))
     host = facts.get("host")
     found = facts.get("disc_year")
+    # nothing orbits the star of a false positive, and a bare number needs the word "star"
+    orbits = host and facts["disposition"] != "FALSE_POSITIVE" and not host.startswith("TIC ")
     line = " · ".join(filter(None, (
-        f"orbits {host}" if host and not host.startswith("TIC ") else host and f"star {host}",
+        host and f"{'orbits' if orbits else 'star'} {host}",
         f"discovered {found}" if found else None,
     )))
     quantities = (

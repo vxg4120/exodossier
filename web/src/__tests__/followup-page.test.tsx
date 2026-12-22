@@ -122,6 +122,22 @@ describe("the start field", () => {
   });
 });
 
+describe("the list of targets", () => {
+  it("names a verdict as the rest of the site does, not by the graph's code", async () => {
+    const [first, ...rest] = fixture.targets.targets;
+    vi.stubGlobal("fetch", async (url: string) => {
+      const answer = await fetchStub(url);
+      if (!url.includes("/targets")) return answer;
+      const targets = [{ ...first, disposition: "KNOWN_PLANET" }, ...rest];
+      return { ...answer, json: async () => ({ ...fixture.targets, targets }) };
+    });
+    await open();
+    const options = [...host.querySelectorAll("#ts-target option")].map((o) => o.textContent);
+    expect(options[0]).toMatch(/ {2}·  known planet$/);
+    expect(options.join()).not.toContain("_");
+  });
+});
+
 describe("a planet handed over from its dossier", () => {
   it("that has set by 22:00 comes with the hours it is up, one press away", async () => {
     await open(HD_189733);

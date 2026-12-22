@@ -22,7 +22,8 @@ const DISPOSITIONS: Record<string, DispositionMeta> = {
 };
 
 export function dispositionMeta(disposition: string | null | undefined): DispositionMeta {
-  if (!disposition) return { className: "disp-unknown", label: "—" };
+  // in the Overview's words: a dash in a badge says that something is missing, not what
+  if (!disposition) return { className: "disp-unknown", label: "No verdict yet" };
   return (
     DISPOSITIONS[disposition.toUpperCase()] ?? { className: "disp-unknown", label: disposition }
   );

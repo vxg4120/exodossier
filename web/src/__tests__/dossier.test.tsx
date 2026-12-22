@@ -70,6 +70,15 @@ describe("what the verdict leaves out", () => {
   });
 });
 
+it("counts the others in the system by their verdicts, and the ones without", () => {
+  const pair = planet("Kepler-404 b");
+  const sibling = { ...pair.sibling_candidates[0], candidate_id: 1, name: "TOI 1.01", disposition: null };
+  const meta = page({ ...pair, sibling_candidates: [...pair.sibling_candidates, sibling] });
+  expect([...meta.querySelectorAll(".panel__meta")].at(-1)!.textContent).toBe(
+    "1 confirmed · 1 false positive · 1 without a verdict",
+  );
+});
+
 describe("the same signal on another star", () => {
   it("is linked, with the star's number and the verdict there", () => {
     const line = [...page(planet("TOI 2183.01")).querySelectorAll("p.footnote")][0];

@@ -11,6 +11,7 @@ import {
   type TwoSkyTarget,
 } from "../api/twoskies";
 import { useApi } from "../hooks/useApi";
+import { dispositionMeta } from "../lib/dispositions";
 import { compact, fmtDateTime, fmtInt } from "../lib/format";
 import { planetPath } from "../lib/planetLink";
 import {
@@ -330,7 +331,7 @@ export function FollowUp() {
   );
 
   const optLabel = (t: TwoSkyTarget) =>
-    `${t.host}${t.has_conflict ? "  ⚠ disputed" : ""}  ·  ${t.disposition.toLowerCase()}`;
+    `${t.host}${t.has_conflict ? "  ⚠ disputed" : ""}  ·  ${dispositionMeta(t.disposition).label.toLowerCase()}`;
 
   return (
     <div className="view fadein">

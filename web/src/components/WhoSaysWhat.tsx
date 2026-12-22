@@ -258,6 +258,9 @@ function AttributeRow({ group, method }: { group: AttributeGroup; method?: strin
               value={group.resolved}
               qualifier={group.resolved_qualifier}
             />
+          ) : group.kind === "disposition" && group.resolved ? (
+            // in the words of the claims beside it: "False positive", not FALSE_POSITIVE
+            dispositionMeta(group.resolved).label
           ) : (
             fmtValue(group.resolved)
           )}
