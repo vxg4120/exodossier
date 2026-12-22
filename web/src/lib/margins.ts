@@ -57,14 +57,16 @@ function told({ value, margin, by }: Tension["low"]): string {
   return `${fmtNum(value)}${shown ? ` ${shown}`.replaceAll(" ", "\u00a0") : ""} (${sourceName(by)})`;
 }
 
-/** Whether the margins explain a disagreement, and by which two values; null when nobody gave any. */
+/** Whether the margins explain a disagreement, and by which two values; null when nobody gave any. A
+    value without a margin is not among the two and can lie further out, so a small σ says something
+    of these two and nothing of the whole gap. */
 export function tensionNote(tension?: Tension | null): string | null {
   if (!tension) return null;
   const { sigma, low, high } = tension;
   const apart = `${told(low)} and ${told(high)} are ${sigma > 100 ? "more than 100" : fmtSigma(sigma)}σ apart`;
   return sigma >= SURE
     ? `The margins do not explain the gap: ${apart}`
-    : `The margins can explain the gap. Of the values that disagree, they explain these two least: ${apart}`;
+    : `Of the values that disagree and have margins, these two fit together least: ${apart}, which their margins can explain`;
 }
 
 /* ---- the lines in the charts ------------------------------------------------------------- */

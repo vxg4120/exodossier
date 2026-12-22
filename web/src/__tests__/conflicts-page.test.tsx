@@ -161,7 +161,7 @@ describe("the filters of a conflict list", () => {
   it("say so when nothing in the list is that sure", async () => {
     answer = () => ({ rows: [], total: 0, unfiltered_total: 197 });
     await open("/conflicts?tab=period&sigma=3");
-    expect(host.querySelector(".state")!.textContent).toBe("Nothing in this listNo two values in it are 3σ apart.");
+    expect(host.querySelector(".state")!.textContent).toBe("Nothing in this listNo two values in it have margins that leave them 3σ apart.");
   });
 
   it("say by which name a row was found when it is not one of those it shows", async () => {
@@ -229,8 +229,8 @@ describe("the list of periods", () => {
     expect(cells.map((c) => c.style.color)).toEqual(["var(--conflict)", "", ""]);
     expect(cells.map((c) => c.title)).toEqual([
       "The margins do not explain the gap: 2,391\u00a0±\u00a0100 (Gregory & Fischer 2010) and 7,586\u00a0±\u00a0730 (Wittenmyer et al. 2007) are 7.3σ apart",
-      expect.stringMatching(/^The margins can explain the gap\. /),
-      "No two of these values have margins",
+      expect.stringMatching(/^Of the values that disagree and have margins, these two .* are 1\.8σ apart, which their margins can explain$/),
+      "No two of the values that are too far apart have margins",
     ]);
   });
 });

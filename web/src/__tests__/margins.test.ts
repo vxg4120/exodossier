@@ -67,7 +67,9 @@ describe("what the margins say of a gap", () => {
   });
 
   it("is that they explain it, or that they do not", () => {
-    expect(tensionNote(tension(2.9))).toMatch(/^The margins can explain the gap\. Of the values that disagree, .* are 2\.9σ apart$/);
+    expect(tensionNote(tension(2.9))).toMatch(
+      /^Of the values that disagree and have margins, these two fit together least: .* are 2\.9σ apart, which their margins can explain$/,
+    );
     expect(tensionNote(tension(SURE))).toMatch(/^The margins do not explain the gap: .* are 3\.0σ apart$/);
     expect(tensionNote(null)).toBeNull();
     expect(tensionNote(undefined)).toBeNull();

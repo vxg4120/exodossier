@@ -166,12 +166,12 @@ def list_conflicts(
     rows of the other lists whose ``tension`` is at least that. ``tension`` is the two values, by
     different references, that fit together least, each with the published margin that faces the
     other, and how many ``sigma`` they are apart: from 3 on, the margins do not explain the
-    disagreement; null when no two values have margins. ``total`` counts the
-    rows these keep and ``unfiltered_total`` the whole list. In a period row, ``times`` is how many
-    of the shortest period the longest is, when every source gives a whole number of the shortest:
-    TESS lists such a multiple when it saw too few transits to tell. ``resolved_value`` is what the
-    dossier shows first; where ``resolved_qualifier`` calls it a limit, it can lie outside ``min``
-    to ``max``, which is the range of what the sources measured."""
+    disagreement; null when no two of the values that are too far apart have margins. ``total``
+    counts the rows these keep and ``unfiltered_total`` the whole list. In a period row, ``times``
+    is how many of the shortest period the longest is, when every source gives a whole number of the
+    shortest: TESS lists such a multiple when it saw too few transits to tell. ``resolved_value``
+    is what the dossier shows first; where ``resolved_qualifier`` calls it a limit, it can lie
+    outside ``min`` to ``max``, which is the range of what the sources measured."""
     if type not in queries.CONFLICT_TYPES:
         return {
             "error": "bad_type",

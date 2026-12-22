@@ -468,7 +468,7 @@ made in groups and reviewed again. The findings are named by their numbers in th
       `min_sigma` on `/api/conflicts`, its CSV and the MCP tool, and a switch above the three lists.
 - [x] With NASA's tables of 2026-12-22, and without ExoFOP's: 445 of 2,996 radius gaps are 3 sigma or
       more, 159 of 371 period gaps and 120 of 768 temperature gaps. 268, 21 and 47 have no two values
-      with margins.
+      with margins that are too far apart.
 - [ ] The margins arrive with the first nightly after the deploy, which asks NASA for its tables again
       because the last pull lacks the new columns. Until then the column says a dash and the switch
       leaves an empty list.

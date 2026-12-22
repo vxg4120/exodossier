@@ -118,8 +118,9 @@ export function About() {
             value, and in the charts as a line through its dot. Where values disagree, σ counts how
             many margins two of them are apart: the gap, divided by the two margins that face each
             other, added as squares. From 3σ on, the margins do not explain the gap. A page names the
-            pair with the most σ, out of the values by different papers that are further apart than
-            the threshold above, and each list can be narrowed to the gaps of 3σ or more.
+            pair with the most σ, out of the values by different papers that have margins and are
+            further apart than the threshold above, and each list can be narrowed to the gaps of 3σ
+            or more.
           </p>
           <p>
             This says where to look, and nothing about who is right. It takes the margins as the

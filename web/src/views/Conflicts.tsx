@@ -210,7 +210,7 @@ function NoRows({ q, dramatic, minSigma }: Required<ConflictFilters>) {
           dramatic
             ? "No catalog confirms what another calls a false positive."
             : minSigma
-              ? `No two values in it are ${minSigma}σ apart.`
+              ? `No two values in it have margins that leave them ${minSigma}σ apart.`
               : "The sources agree on every value they share."
         }
       />
@@ -227,7 +227,7 @@ function NoRows({ q, dramatic, minSigma }: Required<ConflictFilters>) {
           {dramatic
             ? "It has only false positives that another catalog confirms. "
             : minSigma
-              ? "It has only values that are too far apart for their margins. "
+              ? "It has only values whose margins do not explain the gap. "
               : "Planets that the sources agree on are not in it. "}
           <Link to={`/search?q=${encodeURIComponent(q)}`}>Search the whole catalog</Link> to see what
           each source says.
@@ -361,7 +361,7 @@ function numericCols(unit: string): Column<ConflictRow>[] {
             {fmtSigma(r.tension.sigma)}
           </span>
         ) : (
-          <span className="dash" title="No two of these values have margins">
+          <span className="dash" title="No two of the values that are too far apart have margins">
             —
           </span>
         ),
