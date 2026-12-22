@@ -22,3 +22,9 @@ export function revealActive(strip: HTMLElement, fade: number): void {
   const at = active.getBoundingClientRect();
   strip.scrollLeft += Math.min(0, at.left - left) + Math.max(0, at.right + fade - right);
 }
+
+/** The view that is open, in the strip of views. */
+export function revealView(): void {
+  const rail = document.querySelector<HTMLElement>(".rail");
+  if (rail) revealActive(rail, 40);
+}
