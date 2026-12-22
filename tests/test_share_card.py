@@ -80,8 +80,8 @@ def test_a_card_carries_the_planets_own_numbers():
     assert card.figure == Figure("size", 1.073, False)
     assert alt(card) == (
         "TOI-700 d: confirmed planet, orbits TOI-700, discovered 2020. Radius 1.07 Earth radii, "
-        "mass 1.57 Earth masses, year 37.4 days, distance 101 light-years. The sources disagree "
-        "on radius.")
+        "mass 1.57 Earth masses, a year of 37.4 days, distance 101 light-years. The sources "
+        "disagree on radius.")
 
 
 def test_a_value_nobody_measured_is_not_shown_as_a_measurement():

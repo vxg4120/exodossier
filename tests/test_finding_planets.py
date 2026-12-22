@@ -131,6 +131,19 @@ def test_what_the_text_names_comes_before_what_only_begins_with_it(graph):
     assert _finds(graph, "209458") == ["HD 209458 b"]
 
 
+def test_a_stars_planets_come_before_what_else_was_seen_at_it(graph):
+    """By name alone, the first result for Kepler-16 was the eclipse of its two stars: a false
+    positive with a KOI number, listed before the planet everybody knows."""
+    star = _star(graph, "Kepler-16")
+    _planet(graph, star, "KOI K01611.01", "FALSE_POSITIVE", koi="K01611.01")
+    _planet(graph, star, "KOI K01611.03", None)
+    _planet(graph, star, "KOI K01611.02", "CANDIDATE")
+    _planet(graph, star, "Kepler-16 b")
+    assert _finds(graph, "Kepler-16") == [
+        "Kepler-16 b", "KOI K01611.01", "KOI K01611.02", "KOI K01611.03"]
+    assert _finds(graph, "KOI-1611.01")[0] == "KOI K01611.01"  # what the text names still leads
+
+
 def test_a_catalog_number_never_opens_the_row_of_that_number(graph):
     """/target/TIC 4351 is a star, and 4351 may be the number of any row tonight."""
     _plant(graph)
