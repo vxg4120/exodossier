@@ -104,6 +104,7 @@ export function Conflicts() {
             </span>
             <input
               type="search"
+              enterKeyHint="search"
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               placeholder="Filter by planet or host"

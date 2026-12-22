@@ -2,6 +2,7 @@ import { Component, StrictMode, type ErrorInfo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
+import { leaveSearchOnEnter } from "./lib/keyboard";
 import { loadNewVersion, reloading } from "./lib/newVersion";
 // Fraunces (OFL) is vendored via @fontsource and bundled, as on orbital: no CDN font request
 import "@fontsource-variable/fraunces/full.css";
@@ -46,6 +47,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
 
 // Vite's word for "a page's script could not be loaded"
 window.addEventListener("vite:preloadError", () => loadNewVersion());
+window.addEventListener("keyup", leaveSearchOnEnter);
 
 const container = document.getElementById("root");
 if (!container) throw new Error("root element missing");
