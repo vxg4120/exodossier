@@ -110,7 +110,8 @@ def resolve_target(id: str | int) -> dict[str, Any]:
     table), which attributes disagree across sources, and the resolved/canonical value where the
     graph has one. A claim that says nothing another source could contradict is ``set_aside`` and
     never counts as a disagreement: ``solution_label`` (the Archive's label for one set of values
-    of a planet it lists as confirmed), ``superseded_table`` (copied from a KOI table NASA has
+    of a planet it lists as confirmed), ``community_report`` (the "candidate" of ExoFOP's community
+    list, once any list says more), ``superseded_table`` (copied from a KOI table NASA has
     replaced), ``tess_default`` (the 5,780 K the TOI lists give a star nobody measured) or
     ``larger_than_sun`` (a radius no planet has). ``not_in_planet_tables`` is true when only
     the Kepler KOI table calls it a planet. ``same_signal`` lists the candidates of other stars

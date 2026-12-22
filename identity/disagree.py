@@ -9,6 +9,10 @@ reason, which the API gives a claim as ``set_aside``:
                     some of those sets were published for a "candidate". The label describes the
                     set, not the planet: when ps also has a confirmed row for the planet, that
                     row is NASA's verdict and the label is no second opinion.
+  community_report  ExoFOP's community list (CTOI) holds signals as its members reported them, and
+                    a report says "candidate". Once any list says more about the signal, that is
+                    the answer to the report and not a dispute with it: 201 planets that every
+                    other list confirms were in dispute over nothing else.
   superseded_table  a ps row copied from a KOI table that NASA has since replaced (Q1-Q8, Q1-Q12,
                     Q1-Q16 and Q1-Q17 DR24). DR24 gave Kepler-1999 b 4,283 Earth radii; the table
                     that replaced it says 3.29. The composite's values count wherever NASA took
@@ -71,15 +75,18 @@ def number_set_aside(claim: str = "sa") -> str:
 
 
 def label_set_aside(source: str, canon: str, planet: str | None = None) -> str:
-    """SQL: 'solution_label' for a disposition claim (its ``source`` and canonical ``canon``)
-    that only labels one set of values, or NULL. A window function, so it goes in a select list;
-    ``planet`` is what the claims of one planet share, for a query that reads several."""
+    """SQL: why a disposition claim (its ``source`` and canonical ``canon``) does not count, or
+    NULL. A window function, so it goes in a select list; ``planet`` is what the claims of one
+    planet share, for a query that reads several."""
     over = f"PARTITION BY {planet}" if planet else ""
     return f"""CASE
         WHEN {source} = 'ps' AND {canon} = 'CANDIDATE'
              AND bool_or({source} = 'ps' AND {canon} IN ('CONFIRMED', 'CONTROVERSIAL'))
                  OVER ({over})
             THEN 'solution_label'
+        WHEN {source} = 'exofop_ctoi' AND {canon} = 'CANDIDATE'
+             AND bool_or({canon} <> 'CANDIDATE') OVER ({over})
+            THEN 'community_report'
     END"""
 
 

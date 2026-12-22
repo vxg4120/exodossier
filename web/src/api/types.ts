@@ -76,7 +76,12 @@ export interface Assertion {
 /** Why a claim is shown and does not count (identity/disagree.py holds the rule): NASA's label for
     one set of values, a KOI table NASA has replaced, the Sun's temperature that the TESS lists give
     a star nobody measured, a planet radius larger than the Sun's. */
-export type SetAside = "solution_label" | "superseded_table" | "tess_default" | "larger_than_sun";
+export type SetAside =
+  | "solution_label"
+  | "community_report"
+  | "superseded_table"
+  | "tess_default"
+  | "larger_than_sun";
 
 export interface AttributeGroup {
   attribute: string;

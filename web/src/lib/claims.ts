@@ -31,6 +31,10 @@ const SET_ASIDE: Record<SetAside, Reason> = {
     words: "labels these values, not the planet",
     why: "NASA labels every set of values it publishes; its verdict on the planet is another row",
   },
+  community_report: {
+    words: "as reported, not a verdict",
+    why: "The community list holds signals as its members reported them, and another list has since said more",
+  },
 };
 
 /** Why a claim is set aside, in words; for a reason this page does not know yet, only that it is. */
