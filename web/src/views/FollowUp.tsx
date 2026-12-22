@@ -6,24 +6,38 @@ import {
   getTargets,
   SITES,
   type PassesResponse,
+  type SatPass,
+  type SiteOption,
   type TwoSkyTarget,
 } from "../api/twoskies";
 import { useApi } from "../hooks/useApi";
-import { compact, fmtInt } from "../lib/format";
+import { compact, fmtDateTime, fmtInt } from "../lib/format";
+import {
+  altitude,
+  culmination,
+  DARK_SUN_ALT_DEG,
+  MIN_ALT_DEG,
+  nextDarkWindow,
+  nextEvening,
+  solarTime,
+  sunAltitude,
+  type SkyPoint,
+} from "../lib/sky";
 import { Panel } from "../components/Panel";
 import { StatTile } from "../components/StatTile";
 import { CongestionHeatmap } from "../components/CongestionHeatmap";
 import { DataTable, type Column } from "../components/DataTable";
 import { Async, EmptyState, ErrorState, Loading } from "../components/States";
 
-/** datetime-local default: 22:00 local tonight — a plausible "run it tonight" slot. */
-function defaultWhen(): string {
-  const d = new Date();
-  d.setHours(22, 0, 0, 0);
-  const p = (x: number) => String(x).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(
-    d.getMinutes(),
-  )}`;
+/** The start field holds UTC, like every time on this page: read as the browser's own time zone, it
+    asked for the middle of the day at half of the observatories. */
+export const toField = (ms: number) => new Date(ms).toISOString().slice(0, 16);
+export const fromField = (value: string) => (value ? Date.parse(`${value}Z`) : NaN);
+
+/** The observatory a target starts on: the first preset it climbs well clear of the horizon at.
+    Kitt Peak comes first, and a southern planet never rises there. */
+export function defaultSite(target: SkyPoint): SiteOption {
+  return SITES.find((s) => culmination(target, s) >= 30) ?? SITES[0];
 }
 
 /** ISO "…Z" -> "HH:MM:SS" UTC. */
@@ -32,6 +46,7 @@ function hms(iso: string): string {
   const p = (x: number) => String(x).padStart(2, "0");
   return `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
 }
+const hm = (iso: string) => hms(iso).slice(0, 5);
 
 export interface PassState {
   loading: boolean;
@@ -50,7 +65,122 @@ export function afterSettingsChange(p: PassState): PassState {
     : p;
 }
 
-const PASS_COLUMNS: Column<PassesResponse["passes"][number]>[] = [
+const deg = (x: number) => `${Math.round(x)}°`;
+const height = (x: number) => (x < 0 ? `${deg(-x)} below the horizon` : `${deg(x)} up`);
+const utc = (ms: number) => fmtDateTime(new Date(ms).toISOString());
+
+/** How many of the satellites that crossed can leave a streak, and what becomes of the others. */
+function streakSentence(n: number, streaks: number, within: string, allDark: boolean): string {
+  const others = n - streaks;
+  const hidden = `in the Earth's shadow${allDark ? "" : " or while the sky is bright"}`;
+  if (n === 0) return `No satellite comes ${within} while it is up.`;
+  if (n === 1) {
+    return others
+      ? `The one satellite that comes ${within} cannot leave a streak: it crosses ${hidden}.`
+      : `The one satellite that comes ${within} can leave a streak.`;
+  }
+  if (others === 0) return `All ${fmtInt(n)} satellites that come ${within} can leave a streak.`;
+  if (streaks === 0) {
+    return `None of the ${fmtInt(n)} satellites that come ${within} can leave a streak: they cross ${hidden}.`;
+  }
+  const rest = others === 1 ? "The other one crosses" : `The other ${fmtInt(others)} cross`;
+  return `${fmtInt(streaks)} of the ${fmtInt(n)} satellites that come ${within} can leave a streak. ${rest} ${hidden}.`;
+}
+
+export interface SkyLine {
+  text: string;
+  /** Epoch ms of the next dark window with the target up, when this one is not that. */
+  next?: number;
+  /** An observatory the target does rise at, when it never does at this one. */
+  better?: SiteOption;
+}
+
+/** The line under the form. Before a forecast: how the sky stands at the chosen start, so that a
+    start in daylight or with the target down shows before it is run, with the next one that
+    would do. After it: what the forecast found, daylight first. `from` is where the search for
+    the next one begins. Exported for its unit test. */
+export function skyLine(
+  target: SkyPoint & { host: string },
+  site: SiteOption,
+  start: number,
+  minutes: number,
+  data: PassesResponse | null,
+  from = start,
+): SkyLine {
+  const { host } = target;
+  const next = () => nextDarkWindow(target, site, from, minutes) ?? undefined;
+  const later = (ms: number | undefined, subject = host) =>
+    ms === undefined ? "" : ` ${subject} is next up in the dark on ${utc(ms).replace(" ", " from ")} UTC.`;
+
+  if (culmination(target, site) <= MIN_ALT_DEG) {
+    const better = defaultSite(target);
+    return {
+      text: `${host} never climbs above ${MIN_ALT_DEG}° at ${site.place}. It does at ${better.place}.`,
+      better,
+    };
+  }
+
+  if (data?.target_visible) {
+    const { n_found: n, n_streaks: streaks, dark_parts: parts, sun_alt_deg: sun } = data;
+    const within = `within ${data.sep_deg}° of ${host}`;
+    if (streaks === undefined || sun === undefined) {
+      return { text: `${fmtInt(n)} satellites come ${within} while it is up.` };
+    }
+    if (!data.dark && !parts?.length) {
+      const day = sun.start > 0 && sun.end > 0;
+      const why = day
+        ? `It is daytime at ${site.place} for this whole window`
+        : `The sky at ${site.place} does not get dark in this window`;
+      const at = next();
+      return {
+        text: `${why}: the Sun is ${height(sun.start)} at the start and ${height(sun.end)} at the end. Nothing can leave a streak then.${later(at)}`,
+        next: at,
+      };
+    }
+    if (data.dark) return { text: streakSentence(n, streaks, within, true) };
+    const when = parts!.map((p) => `${hm(p.start_utc)} to ${hm(p.end_utc)}`).join(" and ");
+    const at = next();
+    return {
+      text: `The sky at ${site.place} is dark for only part of this window, ${when} UTC. ${streakSentence(n, streaks, within, false)}${later(at)}`,
+      next: at,
+    };
+  }
+
+  const high = altitude(target, site, start);
+  const sun = sunAltitude(site, start);
+  const up = high >= MIN_ALT_DEG;
+  const dark = sun < DARK_SUN_ALT_DEG;
+  if (up && dark) {
+    return { text: `At this start ${host} is ${deg(high)} up at ${site.place} and the sky is dark.` };
+  }
+  const at = next();
+  if (up) {
+    const light = sun > 0 ? `it is daytime at ${site.place}` : `the sky at ${site.place} is not dark`;
+    return { text: `At this start ${light}: the Sun is ${height(sun)}.${later(at)}`, next: at };
+  }
+  // floored, so that 19.6 degrees never reads as "20° up, below 20°"
+  const low =
+    high < 0
+      ? `below the horizon at ${site.place}`
+      : `only ${Math.floor(high)}° up at ${site.place}, and the forecast needs ${MIN_ALT_DEG}°`;
+  return { text: `At this start ${host} is ${low}.${later(at, "It")}`, next: at };
+}
+
+/** Whether a pass can leave a streak, in the table's words. */
+function streak(p: SatPass): string {
+  if (!p.dark) return "no, sky bright";
+  return p.sunlit ? "possible" : "no, in shadow";
+}
+
+const STREAK_COLUMN: Column<SatPass> = {
+  key: "streak",
+  header: "Streak",
+  render: (r) => (
+    <span className={r.sunlit && r.dark ? "ts-streak is-possible" : "ts-streak"}>{streak(r)}</span>
+  ),
+};
+
+const PASS_COLUMNS: Column<SatPass>[] = [
   { key: "norad", header: "NORAD", num: true, render: (r) => <span className="num">{r.norad}</span> },
   { key: "name", header: "Object", render: (r) => r.name },
   { key: "operator", header: "Operator", render: (r) => r.operator ?? <span className="dash">—</span> },
@@ -64,6 +194,8 @@ const PASS_COLUMNS: Column<PassesResponse["passes"][number]>[] = [
   { key: "alt_km", header: "Orbit", num: true, render: (r) => <span className="num">{fmtInt(Math.round(r.alt_km))} km</span> },
   { key: "time", header: "Time UTC", num: true, render: (r) => <span className="num">{hms(r.time_utc)}</span> },
 ];
+/** ... and what a streak needs, when the API says. */
+const LIT_COLUMNS = [...PASS_COLUMNS.slice(0, 2), STREAK_COLUMN, ...PASS_COLUMNS.slice(2)];
 
 export function FollowUp() {
   const [params] = useSearchParams();
@@ -93,8 +225,11 @@ export function FollowUp() {
   }, [params]);
 
   const [selected, setSelected] = useState<number>(0);
-  const [when, setWhen] = useState<string>(() => defaultWhen());
-  const [site, setSite] = useState<string>("kitt_peak");
+  // Null until the visitor chooses: the observatory then follows the target, and the start is
+  // 22:00 on that observatory's own solar clock.
+  const [pickedSite, setPickedSite] = useState<string | null>(null);
+  const [editedWhen, setEditedWhen] = useState<string | null>(null);
+  const [now] = useState(() => Date.now());
   const [windowMin, setWindowMin] = useState<number>(60);
   const [sepDeg, setSepDeg] = useState<number>(5);
   const [passes, setPasses] = useState<PassState>({
@@ -107,6 +242,8 @@ export function FollowUp() {
   // goes through the fetch-error state (and its Retry).
   const [formError, setFormError] = useState<string | null>(null);
   const whenRef = useRef<HTMLInputElement>(null);
+  const siteRef = useRef<HTMLSelectElement>(null);
+  const runRef = useRef<HTMLButtonElement>(null);
 
   const targetList = useMemo(
     () => (prefill ? [prefill, ...(targets.data?.targets ?? [])] : targets.data?.targets ?? []),
@@ -115,6 +252,10 @@ export function FollowUp() {
   const famous = useMemo(() => targetList.filter((t) => t.category === "famous"), [targetList]);
   const conflict = useMemo(() => targetList.filter((t) => t.category === "conflict"), [targetList]);
   const current: TwoSkyTarget | undefined = targetList[selected];
+  const site =
+    SITES.find((s) => s.key === pickedSite) ?? (current ? defaultSite(current) : SITES[0]);
+  const when = editedWhen ?? toField(nextEvening(site, now));
+  const start = fromField(when);
 
   // When a candidate is handed over, jump the selection to it (index 0) once targets have loaded.
   useEffect(() => {
@@ -131,21 +272,30 @@ export function FollowUp() {
   useEffect(() => {
     runId.current += 1;
     setPasses(afterSettingsChange);
-  }, [currentKey, when, site, windowMin, sepDeg]);
+  }, [currentKey, when, site.key, windowMin, sepDeg]);
+  // The button beside the next dark window sets the start and asks for its forecast in one press.
+  // This runs after the effect above has cleared the last one, with the new start in hand.
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    if (asked) launch();
+  }, [asked]);
 
   function run() {
     // a run in flight ignores the repeat press; the button stays enabled so it keeps focus
-    if (!current || passes.loading) return;
-    const start = new Date(when);
-    if (Number.isNaN(start.getTime())) {
+    if (!passes.loading) launch();
+  }
+
+  function launch() {
+    if (!current) return;
+    if (Number.isNaN(start)) {
       setFormError("Enter a start date and time first.");
       whenRef.current?.focus();
       return;
     }
-    const iso = start.toISOString();
+    const iso = new Date(start).toISOString();
     const mine = ++runId.current;
     setPasses({ loading: true, data: null, error: null, stale: false });
-    getPasses({ ra: current.ra_deg, dec: current.dec_deg, datetime: iso, site, window_min: windowMin, sep_deg: sepDeg })
+    getPasses({ ra: current.ra_deg, dec: current.dec_deg, datetime: iso, site: site.key, window_min: windowMin, sep_deg: sepDeg })
       .then((data) => {
         if (mine === runId.current) setPasses({ loading: false, data, error: null, stale: false });
       })
@@ -159,6 +309,17 @@ export function FollowUp() {
         });
       });
   }
+
+  // "Next" counts from now while the start is the form's own: a target that has set by 22:00 is
+  // up earlier the same evening. From a start the visitor chose, it counts from there.
+  const from = editedWhen === null ? Math.min(now, start) : start;
+  const line = useMemo(
+    () =>
+      current && !Number.isNaN(start)
+        ? skyLine(current, site, start, windowMin, passes.data, from)
+        : null,
+    [current, site, start, windowMin, passes.data, from],
+  );
 
   const optLabel = (t: TwoSkyTarget) =>
     `${t.host}${t.has_conflict ? "  ⚠ disputed" : ""}  ·  ${t.disposition.toLowerCase()}`;
@@ -302,12 +463,23 @@ export function FollowUp() {
               <strong>Positions are approximate.</strong> The element sets are refreshed from
               CelesTrak twice a day and from Space-Track once a day, and most were fitted within the
               last day or two. Each one is still propagated forward from its own epoch, so positions
-              drift by arcminutes to degrees. They are good for &ldquo;roughly which objects cross
-              this patch of sky,&rdquo; not for collision-grade work.
+              drift by arcminutes to degrees, and by more the further ahead the start is. They are
+              good for &ldquo;roughly which objects cross this patch of sky,&rdquo; not for
+              collision-grade work.
             </li>
             <li>
-              Only LEO payloads are propagated; frames are approximate (no precession/refraction). A
-              pass near the line of sight is a plausible contaminant, not a certainty.
+              <strong>Every crossing is followed to the second.</strong> Each LEO payload whose path
+              comes within the threshold while the target is up is listed once, at its closest
+              approach. Rocket stages and debris are left out. Frames are approximate: the
+              target&rsquo;s catalog position is used without precession, which puts the line of
+              sight up to 0.4° off, and refraction is ignored.
+            </li>
+            <li>
+              <strong>A streak needs a sunlit satellite and a dark sky.</strong> Both are checked at
+              each closest approach: whether the satellite is in the Earth&rsquo;s shadow, and
+              whether the Sun is more than 12° below the site&rsquo;s horizon. How bright a streak
+              would be is not estimated: a pass near the line of sight is a plausible contaminant,
+              not a certainty.
             </li>
           </ul>
         </div>
@@ -350,7 +522,7 @@ export function FollowUp() {
 
                 <div className="ts-field">
                   <label className="ts-field__label" htmlFor="ts-when">
-                    Start (local)
+                    Start (UTC)
                   </label>
                   <input
                     id="ts-when"
@@ -359,22 +531,28 @@ export function FollowUp() {
                     type="datetime-local"
                     value={when}
                     aria-invalid={formError ? true : undefined}
-                    aria-describedby={formError ? "ts-when-err" : undefined}
+                    aria-describedby="ts-when-note"
                     onChange={(e) => {
-                      setWhen(e.target.value);
+                      setEditedWhen(e.target.value);
                       setFormError(null);
                     }}
                   />
                   {formError ? (
                     <p
-                      id="ts-when-err"
+                      id="ts-when-note"
                       role="alert"
                       className="hint"
                       style={{ color: "var(--err)", margin: 0 }}
                     >
                       {formError}
                     </p>
-                  ) : null}
+                  ) : (
+                    <p id="ts-when-note" className="hint" style={{ margin: 0 }}>
+                      {Number.isNaN(start)
+                        ? "no start set"
+                        : `${fmtDateTime(solarTime(site, start).toISOString())} solar time`}
+                    </p>
+                  )}
                 </div>
 
                 <div className="ts-field">
@@ -383,9 +561,10 @@ export function FollowUp() {
                   </label>
                   <select
                     id="ts-site"
+                    ref={siteRef}
                     className="ts-select"
-                    value={site}
-                    onChange={(e) => setSite(e.target.value)}
+                    value={site.key}
+                    onChange={(e) => setPickedSite(e.target.value)}
                   >
                     {SITES.map((s) => (
                       <option key={s.key} value={s.key}>
@@ -429,7 +608,13 @@ export function FollowUp() {
                   </select>
                 </div>
 
-                <button className="btn btn--submit" onClick={run} disabled={!current} aria-busy={passes.loading || undefined}>
+                <button
+                  ref={runRef}
+                  className="btn btn--submit"
+                  onClick={run}
+                  disabled={!current}
+                  aria-busy={passes.loading || undefined}
+                >
                   {passes.loading ? "Propagating…" : "Run forecast"}
                 </button>
               </div>
@@ -455,6 +640,38 @@ export function FollowUp() {
                   ) : null}
                 </p>
               ) : null}
+
+              {/* one line that stays mounted, so a screen reader hears it change: the sky at the
+                  chosen start, then what the forecast found */}
+              <div className={line?.next || line?.better ? "ts-sky ts-sky--note" : "ts-sky"}>
+                <p className="ts-sky__line" role="status">
+                  {line?.text}
+                </p>
+                {line?.next ? (
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      setEditedWhen(toField(line.next!));
+                      setFormError(null);
+                      setAsked((n) => n + 1);
+                      // this button goes with the line it belongs to
+                      runRef.current?.focus();
+                    }}
+                  >
+                    Forecast from {hm(new Date(line.next).toISOString())} UTC
+                  </button>
+                ) : line?.better ? (
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      setPickedSite(line.better!.key);
+                      siteRef.current?.focus();
+                    }}
+                  >
+                    Switch to {line.better.place}
+                  </button>
+                ) : null}
+              </div>
 
               <div style={{ marginTop: 14 }}>
                 {passes.loading ? (
@@ -483,25 +700,49 @@ export function FollowUp() {
   );
 }
 
-function PassesResult({ data }: { data: PassesResponse }) {
+/** What a capped list holds: the API keeps what can leave a streak, then the closest others. */
+function cappedNote({ passes, n_found, n_streaks }: PassesResponse): string {
+  const shown = passes.length;
+  if (!n_streaks) return `Showing the ${shown} closest of ${fmtInt(n_found)} passes.`;
+  return n_streaks < shown
+    ? `Showing ${shown} of ${fmtInt(n_found)} passes: all ${fmtInt(n_streaks)} that can leave a streak, then the closest of the others.`
+    : `Showing the ${shown} closest of the ${fmtInt(n_streaks)} passes that can leave a streak.`;
+}
+
+/** The forecast's figures and its table. What they mean, and the daylight, stand in the line above
+    (skyLine). Exported for its unit test. */
+export function PassesResult({ data }: { data: PassesResponse }) {
   if (!data.target_visible) {
+    const { target_max_alt_deg: top, site } = data;
+    const low = top < 0 ? "stays below the horizon" : `gets no higher than ${top}°`;
     return (
       <EmptyState
         title="Target below the observability horizon"
-        message={`This target only reaches ${data.target_max_alt_deg}° at ${data.site.name} during the window — it is not observably up. Try a nighttime start or a hemisphere-matched site.`}
+        message={`This target ${low} at ${site.name} during the window. The forecast counts passes only while it is above ${data.min_alt_deg}°.`}
       />
     );
   }
+  const says = data.n_streaks !== undefined;
+  const possible = (p: SatPass) => (p.sunlit && p.dark ? 0 : 1);
+  const rows = says ? [...data.passes].sort((a, b) => possible(a) - possible(b)) : data.passes;
   return (
     <>
       <div className="ts-summary">
+        {says ? (
+          <div className="ts-summary__stat">
+            <span className="ts-summary__v is-signal num">{fmtInt(data.n_streaks)}</span>
+            <span className="ts-summary__k">can leave a streak</span>
+          </div>
+        ) : null}
         <div className="ts-summary__stat">
-          <span className="ts-summary__v is-signal num">{fmtInt(data.n_found)}</span>
+          <span className={says ? "ts-summary__v num" : "ts-summary__v is-signal num"}>
+            {fmtInt(data.n_found)}
+          </span>
           <span className="ts-summary__k">satellites within {data.sep_deg}°</span>
         </div>
         <div className="ts-summary__stat">
           <span className="ts-summary__v num">{data.target_max_alt_deg}°</span>
-          <span className="ts-summary__k">target culmination</span>
+          <span className="ts-summary__k">highest in this window</span>
         </div>
         <div className="ts-summary__stat">
           <span className="ts-summary__v num">{fmtInt(data.n_considered)}</span>
@@ -509,23 +750,13 @@ function PassesResult({ data }: { data: PassesResponse }) {
         </div>
         <div className="ts-summary__stat">
           <span className="ts-summary__v num">{data.window.window_min}m</span>
-          <span className="ts-summary__k">window · {data.window.step_sec}s step</span>
+          <span className="ts-summary__k">window</span>
         </div>
         <div className="ts-summary__stat">
           <span className="ts-summary__v num">{Math.round(data.elapsed_ms)}ms</span>
           <span className="ts-summary__k">compute</span>
         </div>
       </div>
-
-      {data.operator_tally.length ? (
-        <div className="ts-tally">
-          {data.operator_tally.slice(0, 8).map((o) => (
-            <span key={o.operator} className="ts-tally__chip">
-              {o.operator} <span className="num">{o.count}</span>
-            </span>
-          ))}
-        </div>
-      ) : null}
 
       {data.n_found === 0 ? (
         <EmptyState
@@ -534,12 +765,16 @@ function PassesResult({ data }: { data: PassesResponse }) {
         />
       ) : (
         <>
-          <DataTable columns={PASS_COLUMNS} rows={data.passes} rowKey={(r) => r.norad} />
-          {data.truncated ? (
-            <p className="hint">
-              Showing the {data.passes.length} closest of {fmtInt(data.n_found)} total passes.
-            </p>
-          ) : null}
+          <div className="ts-tally">
+            <span className="label">All {fmtInt(data.n_found)} by operator</span>
+            {data.operator_tally.slice(0, 8).map((o) => (
+              <span key={o.operator} className="ts-tally__chip">
+                {o.operator} <span className="num">{o.count}</span>
+              </span>
+            ))}
+          </div>
+          <DataTable columns={says ? LIT_COLUMNS : PASS_COLUMNS} rows={rows} rowKey={(r) => r.norad} />
+          {data.truncated ? <p className="hint">{cappedNote(data)}</p> : null}
         </>
       )}
     </>

@@ -2003,6 +2003,33 @@ button {
   color: var(--conflict);
 }
 
+/* how the sky stands at the chosen start, then what the forecast found */
+.ts-sky {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 12px;
+}
+.ts-sky__line {
+  margin: 0;
+  max-width: 84ch;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--ink-dim);
+}
+.ts-sky--note {
+  /* the start will not do as it is: a note with its way out, in the forecaster's own blue */
+  border: 1px solid var(--rule-2);
+  border-left: 2px solid var(--signal);
+  background: var(--surface-2);
+  padding: 10px 14px;
+}
+.ts-sky--note .ts-sky__line {
+  flex: 1 1 32ch;
+  color: var(--ink);
+}
+
 /* result summary strip */
 .ts-summary {
   display: flex;
@@ -2047,6 +2074,16 @@ button {
   padding: 3px 8px;
 }
 .ts-tally__chip .num {
+  color: var(--signal);
+}
+.ts-tally .label {
+  align-self: center;
+  margin-right: 4px;
+}
+.ts-streak {
+  color: var(--ink-faint);
+}
+.ts-streak.is-possible {
   color: var(--signal);
 }
 

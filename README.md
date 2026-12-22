@@ -82,7 +82,8 @@ copy disagrees.
 - **Light curves (`/lightcurves`)** — the pipeline's transit-recovery results, graded against the
   catalog period.
 - **Follow-up (`/followup`)** — for a candidate you want to confirm from the ground, which tracked
-  satellites cross its line of sight during your observing window (joins the hosts to the
+  satellites cross its line of sight during your observing window, which of them are in sunlight
+  and can leave a streak, and when the target is next up in a dark sky (joins the hosts to the
   satellite graph; illustrative, not operational).
 - **Roman telescope (`/roman`)** — which of the catalogued stars the Nancy Grace Roman Space Telescope
   has already imaged, from its public files at MAST, and the planets it discovers as the Archive
