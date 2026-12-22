@@ -231,8 +231,8 @@ closed port all passed; `pnpm build` clean.
 - [x] A claim says what kind of number it is (measured, calculated by the Archive, minimum mass,
       upper or lower limit). Only measurements count as disagreements or as "the smallest planet".
 - [x] The nightly reads MAST's public list of Roman exposures and the detector outlines near
-      catalogued stars, and marks the stars inside them. On the day it was built: 7,756 of 17,512
-      stars, 1,931 of them hosts of confirmed planets, in 15,096 exposures.
+      catalogued stars, and marks the stars inside them. On the day it was built: 7,753 of 17,512
+      stars, 1,929 of them hosts of confirmed planets, in 15,096 exposures.
 - [x] /roman, a panel on planet pages, four API routes and three agent tools.
 - [x] The image migrates the database before it serves, so a plain rebuild is the whole deploy.
 - [ ] After the first nightly with this version: the footprint backfill takes about 8 minutes once.
@@ -243,3 +243,22 @@ closed port all passed; `pnpm build` clean.
       identity/precedence.yml.
 - [ ] MILESTONES in api/roman.py is read by hand: after 2027-01-01 confirm that science operations
       began, and re-read the season dates each quarter.
+
+## Two reviews of it, 2026-12-22
+
+- [x] The data, the nightly and the deploy. An empty, broken or cut-off answer from MAST is an error
+      and erases nothing. A star is placed by the calibrated image's outline: MAST lists the raw file
+      under the same name, with an outline up to 9 arcsec away, and 5 stars were listed that are in
+      no calibrated image. A failed Roman step costs neither the graph nor the last coverage. The
+      ingest names the sources that failed and exits 1, and ends itself after an hour. A migration
+      that failed is tried again every five minutes.
+- [x] The pages. Links and file lists go by name, not by the number that every rebuild gives to
+      another planet; stars with twin records count once; all 23 programs are named; the map works
+      with a keyboard; the mission's dates were checked against their sources.
+- [x] Rehearsed as production will do it, from empty Roman tables: 15,448 exposures in 57 s, 2,313
+      outlines in 463 s (two errors of MAST's own on the way, each cured by the second attempt),
+      then the rebuild.
+- [ ] After the first deploy: `docker compose logs exo-api | grep '!!'` prints nothing.
+- [ ] Should a value outside a published limit count as a disagreement? TOI-2796 b shows 15.08 Earth
+      radii against "more than 17.26", TOI-3807 b 10.09 against "more than 18.49".
+- [ ] Should `/api/health` name a missing migration? It never looks at the database today.
