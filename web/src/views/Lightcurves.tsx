@@ -10,6 +10,7 @@ import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
 import { fmtDate, fmtInt, fmtNum } from "../lib/format";
 import { planetPath } from "../lib/planetLink";
+import { tfopwgMeta } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { Cell, DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
 import { StatTile } from "../components/StatTile";
@@ -23,12 +24,6 @@ const COHORT_TABS: { key: LightcurveCohort | null; label: string }[] = [
 ];
 
 const LIST = { limit: 40, filters: { cohort: COHORT_TABS.map((t) => t.key ?? "all") } };
-
-const COHORT_SHORT: Record<LightcurveCohort, string> = {
-  gold_planet: "Planet",
-  gold_fp: "False pos.",
-  discovery: "Discovery",
-};
 
 /** Verdict -> the badge's own verdict family (a square glyph), never the disposition scale or
     the conflict amber, which mean planet status and cross-source disagreement elsewhere: a match
@@ -92,10 +87,11 @@ export function Lightcurves() {
         <div>
           <h1 className="vhead__title">Light curves</h1>
           <p className="vhead__desc">
-            An independent check on the catalogs. For a fixed slice of TOIs, the pipeline downloads
-            the TESS light curves from MAST, searches them for a periodic transit (BLS across every
-            sector, TLS on the longest single stretch, and a single-dip search for the discovery
-            slice), then grades what it finds against the catalog period. It recovers or flags
+            An independent check on the catalogs. For a fixed slice of TOIs (TESS Objects of
+            Interest), the pipeline downloads the TESS light curves from MAST and searches them for
+            a periodic transit: by box least squares (BLS) across every sector and by transit least
+            squares (TLS) on the longest single stretch, and in the discovery slice for a single
+            dip too. Then it grades what it finds against the catalog period. It recovers or flags
             signals; it does not confirm or reject planets.
           </p>
         </div>
@@ -245,13 +241,15 @@ function SummaryStrip({ s }: { s: LightcurveSummary }) {
   );
 }
 
-/** The TFOPWG cell: the disposition the slice was graded against, and today's when TFOPWG has
-    changed it since, so a TOI confirmed after selection never reads as a candidate still.
-    Exported for its unit test. */
-export function tfopwgLabel(r: Pick<LightcurveRow, "tfopwg_disp" | "tfopwg_disp_now">): string | null {
-  const now = r.tfopwg_disp_now;
-  if (!r.tfopwg_disp) return now ?? null;
-  return now && now !== r.tfopwg_disp ? `${r.tfopwg_disp}, now ${now}` : r.tfopwg_disp;
+/** The TFOPWG disposition the slice was graded against, and today's when TFOPWG has changed it
+    since, so a TOI confirmed after selection never reads as a candidate still: in the Overview's
+    words, because the codes (KP, APC) say nothing to most visitors. Exported for its unit test. */
+export function tfopwgLabel(
+  r: Pick<LightcurveRow, "tfopwg_disp" | "tfopwg_disp_now">,
+): [key: string | null, change?: string] {
+  const [key, now] = [r.tfopwg_disp, r.tfopwg_disp_now].map((c) => (c ? tfopwgMeta(c).label : null));
+  if (!key) return [now];
+  return now && now !== key ? [key, `now ${now.toLowerCase()}`] : [key];
 }
 
 const COLUMNS: Column<LightcurveRow>[] = [
@@ -319,21 +317,26 @@ const COLUMNS: Column<LightcurveRow>[] = [
     header: "Method",
     render: (r) => <Cell>{r.best?.method.toUpperCase()}</Cell>,
   },
-  { key: "cohort", header: "Slice", render: (r) => COHORT_SHORT[r.cohort] ?? r.cohort },
   {
     key: "disp",
-    header: "TFOPWG",
-    render: (r) => (
-      <span
-        title={
-          r.tfopwg_disp_now && r.tfopwg_disp && r.tfopwg_disp_now !== r.tfopwg_disp
-            ? `ExoFOP's TOI list of July 15, 2026, which is the answer key this slice is graded against, gave ${r.tfopwg_disp}, and today's list gives ${r.tfopwg_disp_now}.`
-            : undefined
-        }
-      >
-        <Cell>{tfopwgLabel(r)}</Cell>
-      </span>
-    ),
+    // which slice a target is in follows from it: planets, false positives, candidates
+    header: "Disposition",
+    render: (r) => {
+      const [key, change] = tfopwgLabel(r);
+      return (
+        <span
+          title={
+            change
+              ? `ExoFOP's TOI list of July 15, 2026, which is the answer key this slice is graded against, gave ${r.tfopwg_disp}, and today's list gives ${r.tfopwg_disp_now}.`
+              : undefined
+          }
+        >
+          <Cell>{key}</Cell>
+          {change ? <br /> : null}
+          {change}
+        </span>
+      );
+    },
   },
 ];
 
