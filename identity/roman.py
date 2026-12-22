@@ -12,10 +12,16 @@ only a star that has crossed a detector edge since then could be on the wrong si
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import numpy as np
 
 # From the centre of detector WFI01 to the array's far corner is 0.66 deg.
 REACH_DEG = 0.7
+
+# Pointings held at a time. A year of the surveys is tens of thousands of them; all at once they
+# took half a gigabyte of the server's four, in the middle of the rebuild.
+AT_A_TIME = 200
 
 
 def _unit(ra_deg: np.ndarray, dec_deg: np.ndarray) -> np.ndarray:
@@ -48,7 +54,7 @@ def which(points: np.ndarray, quads: np.ndarray) -> np.ndarray:
 
 
 def imaged(
-    star_ids: np.ndarray, ra_deg: np.ndarray, dec_deg: np.ndarray, pointings: list[tuple]
+    star_ids: np.ndarray, ra_deg: np.ndarray, dec_deg: np.ndarray, pointings: Iterable[tuple]
 ) -> list[tuple[int, int, int]]:
     """(star_id, pointing_id, detector) for every star inside a detector of a pointing.
     ``pointings`` holds (pointing_id, ra, dec, detectors, corners): the detector numbers and, for
@@ -68,6 +74,30 @@ def imaged(
     return hits
 
 
+def set_aside(conn) -> None:
+    """Keep the coverage as it stands, by star name, before a rebuild empties star_roman along with
+    the stars and numbers them afresh."""
+    conn.execute(
+        "CREATE TEMP TABLE _roman_last ON COMMIT DROP AS "
+        "SELECT s.canonical_name, r.* FROM star_roman r JOIN star s USING (star_id)"
+    )
+
+
+def put_back(conn) -> int:
+    """For a night on which ``cover`` failed: the coverage set aside, for every star that still has
+    its name. Without it each page would say that Roman has imaged nothing."""
+    return conn.execute(
+        """
+        INSERT INTO star_roman (star_id, n_exposures, first_at, last_at, exposure_s, filters,
+                                programs, pointing_ids, detectors)
+        SELECT s.star_id, l.n_exposures, l.first_at, l.last_at, l.exposure_s, l.filters,
+               l.programs, l.pointing_ids, l.detectors
+        FROM _roman_last l JOIN star s USING (canonical_name)
+        ON CONFLICT DO NOTHING
+        """
+    ).rowcount
+
+
 def cover(conn) -> dict:
     """Refill star_roman. No commit: the caller owns the transaction."""
     with conn.cursor() as cur:
@@ -77,7 +107,13 @@ def cover(conn) -> dict:
             "WHERE ra_deg IS NOT NULL AND dec_deg IS NOT NULL ORDER BY star_id"
         )
         stars = cur.fetchall()
-        cur.execute(
+    if not stars:
+        return {"roman_pointings": 0, "roman_stars": 0}
+
+    star_ids, ra, dec = (np.array(column) for column in zip(*stars, strict=True))
+    with conn.cursor(name="roman_outlines") as outlines:
+        outlines.itersize = AT_A_TIME
+        outlines.execute(
             """
             SELECT p.pointing_id, p.ra_deg, p.dec_deg,
                    array_agg(f.detector ORDER BY f.detector),
@@ -89,12 +125,8 @@ def cover(conn) -> dict:
             GROUP BY p.pointing_id ORDER BY p.pointing_id
             """
         )
-        pointings = cur.fetchall()
-    if not stars or not pointings:
-        return {"roman_pointings": len(pointings), "roman_stars": 0}
-
-    star_ids, ra, dec = (np.array(column) for column in zip(*stars, strict=True))
-    hits = imaged(star_ids, ra, dec, pointings)
+        hits = imaged(star_ids, ra, dec, outlines)
+        pointings = outlines.rownumber
     with conn.cursor() as cur:
         cur.execute(
             "CREATE TEMP TABLE _roman_hit (star_id BIGINT, pointing_id BIGINT, detector SMALLINT) "
@@ -129,14 +161,17 @@ def cover(conn) -> dict:
                 SELECT star_id, array_agg(pointing_id ORDER BY pointing_id) AS pointing_ids,
                        array_agg(detector ORDER BY pointing_id) AS detectors
                 FROM _roman_hit GROUP BY star_id
+            ), totals AS (  -- on its own: grouped with the lists, every row had to carry them
+                SELECT star_id, count(*) AS n, min(started_at) AS first_at,
+                       max(started_at) AS last_at, sum(exposure_s) AS exposure_s,
+                       array_agg(DISTINCT filter ORDER BY filter) AS filters
+                FROM seen GROUP BY star_id
             )
-            SELECT s.star_id, count(*), min(s.started_at), max(s.started_at), sum(s.exposure_s),
-                   array_agg(DISTINCT s.filter ORDER BY s.filter), l.programs,
+            SELECT t.star_id, t.n, t.first_at, t.last_at, t.exposure_s, t.filters, l.programs,
                    p.pointing_ids, p.detectors
-            FROM seen s JOIN listed l USING (star_id) JOIN placed p USING (star_id)
-            GROUP BY s.star_id, l.programs, p.pointing_ids, p.detectors
+            FROM totals t JOIN listed l USING (star_id) JOIN placed p USING (star_id)
             """
         )
         covered = cur.rowcount
         cur.execute("DROP TABLE _roman_hit")
-    return {"roman_pointings": len(pointings), "roman_stars": covered}
+    return {"roman_pointings": pointings, "roman_stars": covered}

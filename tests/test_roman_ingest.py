@@ -1,7 +1,10 @@
 """The Roman loader (ingest/roman.py) against a stand-in for MAST's search service.
 
 The stand-in answers the requests the loader really makes (conditions, columns, pages, counts)
-from a list of files, so these tests cover what is asked for as well as what is kept.
+from a list of files, so these tests cover what is asked for as well as what is kept. It has the
+real one's manners too, as seen on 2026-12-22: it ignores a condition on a column it does not know,
+leaves such a column out of its rows, and gives the raw file's outline unless it is asked for the
+calibrated image's.
 """
 
 import datetime as dt
@@ -20,9 +23,16 @@ def _outline(ra, dec, half=0.06):
     return SQUARE.format(ra - half, dec - half, ra + half, dec + half)
 
 
+@pytest.fixture(autouse=True)
+def _a_camera_of_two_detectors(monkeypatch):
+    """The stand-in's exposures have WFI01 and WFI02; Roman's have eighteen."""
+    monkeypatch.setattr(roman, "DETECTORS", 2)
+
+
 def _files(exposure, visit, ra, dec, *, start=DAY, made="2026-12-08T10:00:00.0000000",
            level="1, 2", access="PUBLIC", program=1087, detectors=(1, 2)):
-    """MAST's rows for one exposure: one file set per detector, WFI02 0.2 deg east of WFI01."""
+    """MAST's rows for one exposure: one file set per detector, WFI02 0.2 deg east of WFI01. The
+    raw file's outline is drawn 0.002 deg (7 arcsec) from the calibrated image's."""
     return [
         {
             "fileSetName": f"{exposure}_wfi{n:02d}_f146", "detector": f"WFI{n:02d}",
@@ -31,6 +41,8 @@ def _files(exposure, visit, ra, dec, *, start=DAY, made="2026-12-08T10:00:00.000
             "optical_element": "F146", "exposure_start_time": start, "exposure_time": 54.7,
             "ra": ra, "dec": dec, "pa_aperture": 61.03, "access": access, "visit_id": visit,
             "filedate": made, "s_region": _outline(ra + 0.2 * (n - 1), dec),
+            "raw_region": _outline(ra + 0.2 * (n - 1), dec + 0.002),
+            "product_type": "l2" if "2" in level else "UNCAL",
         }
         for n in detectors
     ]
@@ -49,14 +61,21 @@ class _Answer:
 
 
 class FakeMast:
-    """MAST's search over ``files``; ``failures`` are answers to give before the real ones."""
+    """MAST's search over ``files``; ``failures`` are answers to give before the real ones. ``most``
+    is the longest page it gives whatever it is asked for, and one file of ``arriving`` is listed
+    after every answer."""
+
+    most = 25_000
 
     def __init__(self, files, failures=()):
-        self.files, self.failures, self.asked = files, list(failures), []
+        self.files, self.failures, self.asked = list(files), list(failures), []
+        self.arriving = []
 
     @staticmethod
     def _matches(row, condition):
         ((column, wanted),) = condition.items()
+        if column not in row:
+            return True
         if wanted.startswith(">"):
             return row[column] > wanted[1:]
         return str(row[column]) in wanted.split(",")
@@ -71,16 +90,26 @@ class FakeMast:
                 raise failure
             return failure
         found = [f for f in self.files if all(self._matches(f, c) for c in json["conditions"])]
+        if self.arriving:
+            self.files.append(self.arriving.pop(0))
         if json.get("count_only"):
             return _Answer({"totalResults": len(found)})
         assert json["sort_by"] == ["fileSetName"], "pages only add up when they are sorted"
         found.sort(key=lambda f: f["fileSetName"])
-        page = found[json["offset"]:json["offset"] + json["limit"]]
-        return _Answer({"results": [{c: f[c] for c in json["select_cols"]} for f in page]})
+        if {"product_type": "l2"} not in json["conditions"]:
+            found = [{**f, "s_region": f.get("raw_region")} for f in found]
+        page = found[json["offset"]:json["offset"] + min(json["limit"], self.most)]
+        return _Answer({
+            "results": [{c: f[c] for c in json["select_cols"] if c in f} for f in page],
+            "totalResults": -1 if json.get("skip_count") else len(found),
+        })
+
+
+_MastSearch = roman.MastSearch  # the real one, also while ``stand_in`` has replaced it
 
 
 def _mast(files, failures=()):
-    return roman.MastSearch(session=FakeMast(files, failures), pause_s=0)
+    return _MastSearch(session=FakeMast(files, failures), pause_s=0)
 
 
 @pytest.fixture
@@ -128,12 +157,24 @@ def test_exposures_share_a_pointing_by_place_angle_and_day():
     assert roman.pointing_key(290.0, 44.0, 61.03, noon + dt.timedelta(days=1)) != here
     assert roman.pointing_key(290.002, 44.0, 61.03, noon) != here
     assert roman.pointing_key(290.0, 44.0, 61.5, noon) != here
+    # not knowing the angle is no reason to think that it is the same
+    unknown = roman.pointing_key(290.0, 44.0, None, noon)
+    assert unknown != roman.pointing_key(290.0, 44.0, 0.0, noon)
+    assert unknown != roman.pointing_key(290.0, 44.0, None, noon + dt.timedelta(minutes=2))
 
 
 def test_a_name_of_another_shape_is_refused_not_guessed():
     row = _files("r0108701001001001001_0001", "v", 290, 44)[0]
     with pytest.raises(roman.RomanSearchError, match="unexpected Roman file name"):
         roman.parse_exposure({**row, "fileSetName": "p_visit_full_coadd"})
+
+
+def test_a_row_without_a_place_or_a_filter_is_refused_by_name():
+    row = _files("r0108701001001001001_0001", "v", 290, 44)[0]
+    with pytest.raises(roman.RomanSearchError,
+                       match=r"r0108701001001001001_0001_wfi01_f146 has no optical_element, ra$"):
+        roman.parse_exposure({**row, "ra": None, "optical_element": ""})
+    assert roman.parse_exposure({**row, "program_title": None, "exposure_time": None})
 
 
 # ---- the search client -----------------------------------------------------------------------
@@ -147,6 +188,31 @@ def test_a_list_longer_than_a_page_is_read_to_its_end(monkeypatch):
     assert names == [f["fileSetName"] for f in files]
     assert [a["offset"] for a in mast.session.asked] == [0, 3, 6]
     assert mast.bytes == 300
+
+
+def test_a_service_that_gives_shorter_pages_than_asked_for_is_still_read_to_the_end():
+    files = [f for n in range(7) for f in _files(f"r01_{n:04d}", "01", 290, 44, detectors=(1,))]
+    mast = _mast(files)
+    mast.session.most = 2
+    assert len(list(mast.rows(roman.EXPOSURES, ["fileSetName"]))) == 7
+    assert [a["offset"] for a in mast.session.asked] == [0, 2, 4, 6]
+
+
+def test_a_list_that_ends_before_the_total_it_came_with_is_an_error():
+    row = {"fileSetName": "r01_0001_wfi01_f146", "detector": "WFI01", "exposure_type": "WFI_IMAGE"}
+    mast = _mast([], [_Answer({"results": [row], "totalResults": 3}),
+                      _Answer({"results": [], "totalResults": 3})])
+    with pytest.raises(roman.RomanSearchError, match="ended after 1 of 3 rows"):
+        list(mast.rows(roman.EXPOSURES, ["fileSetName"]))
+
+
+@pytest.mark.parametrize("column", ["optical_element", "detector"])
+def test_a_column_mast_has_renamed_stops_the_read(column):
+    """One we read would be missing from every row. One we filter by is worse: MAST then answers
+    for all 18 detectors, and says nothing."""
+    files = [{("new_" + k if k == column else k): v for k, v in f.items()} for f in A]
+    with pytest.raises(roman.RomanSearchError, match=f"MAST no longer gives {column}"):
+        list(_mast(files).rows(roman.EXPOSURES, roman._EXPOSURE_COLS))
 
 
 def test_a_dropped_connection_or_a_server_error_is_tried_again():
@@ -168,7 +234,10 @@ def test_a_refused_request_is_not_repeated_and_a_dead_service_is_given_up_on():
     assert len(mast.session.asked) == roman.TRIES
 
 
-@pytest.mark.parametrize("payload", [{}, {"results": None}, {"message": "maintenance"}])
+@pytest.mark.parametrize("payload", [
+    {}, {"results": None}, {"message": "maintenance"},
+    {"results": [], "totalResults": -1},  # MAST's "not counted", which is not "that is all"
+])
 def test_an_answer_that_is_not_a_page_is_an_error_not_an_empty_list(payload):
     with pytest.raises(roman.RomanSearchError):
         list(_mast([], [_Answer(payload)]).rows(roman.EXPOSURES, ["fileSetName"]))
@@ -254,6 +323,130 @@ def test_a_short_read_is_not_taken_for_withdrawn_files(empty_catalog, monkeypatc
     assert len(_names(empty_catalog)) == 3
 
 
+MANY = [_files(f"r0108701001001001{n:03d}_0001", f"0108701001001001{n:03d}", 290.0 + n / 100, 44.0,
+               detectors=(1,))[0] for n in range(150)]
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(("answer", "says"), [
+    ([], "read 0 of the 0 exposures MAST counts; nothing was changed"),
+    (MANY[:30], "MAST's list lacks 120 of the 150 public exposures held; nothing was changed"),
+    ([{**f, "access": "public"} for f in MANY],
+     "MAST's list lacks 150 of the 150 public exposures held; nothing was changed"),
+], ids=["empty", "gutted", "a-word-changed"])
+def test_a_list_that_has_lost_most_of_itself_is_an_error_and_erases_nothing(
+        empty_catalog, stand_in, monkeypatch, answer, says):
+    """MAST answers "nothing found" in good order while its index is being rebuilt. Taken at its
+    word it emptied every Roman table, marked the feed fresh for 20 hours and left /roman saying
+    that no star had been imaged."""
+    monkeypatch.setattr(runlog, "DAILY", dt.timedelta(seconds=-1))  # every run below is due
+    stand_in(MANY)
+    assert roman.run_roman_exposures(empty_catalog) == 150
+    stand_in(answer)
+    with pytest.raises(roman.RomanSearchError):
+        roman.run_roman_exposures(empty_catalog)
+    assert len(_names(empty_catalog)) == 150
+    assert empty_catalog.execute(
+        "SELECT status, rows_ingested, notes FROM ingest_run WHERE endpoint = 'roman_exposures' "
+        "ORDER BY ingest_run_id DESC LIMIT 1").fetchone() == ("error", 0, says)
+    # and the next run, with MAST back, is an ordinary one
+    stand_in(MANY)
+    roman.run_roman_exposures(empty_catalog)
+    assert len(_names(empty_catalog)) == 150
+    # a loss that is real is accepted by hand, as docs/specs/roman.md says
+    empty_catalog.execute("DELETE FROM roman_exposure")
+    stand_in(MANY[:30])
+    roman.run_roman_exposures(empty_catalog)
+    assert len(_names(empty_catalog)) == 30
+    assert empty_catalog.execute("SELECT count(*) FROM roman_pointing").fetchone() == (30,)
+
+
+@pytest.mark.db
+def test_files_that_all_have_a_new_name_replace_the_old_ones(empty_catalog):
+    """Nothing is lost by it, so it needs nobody."""
+    run = _run(empty_catalog)
+    roman.sync_exposures(empty_catalog, _mast(MANY), run)
+    renamed = [{**f, "fileSetName": "r9" + f["fileSetName"][2:]} for f in MANY]
+    _read, note = roman.sync_exposures(empty_catalog, _mast(renamed[1:]), run)
+    assert note == "whole list; 150 exposures no longer listed"
+    assert _names(empty_catalog) == {f["fileSetName"][:25] for f in renamed[1:]}
+
+
+@pytest.mark.db
+def test_an_empty_list_is_an_error_on_the_first_run_too(empty_catalog, stand_in):
+    stand_in([])
+    with pytest.raises(roman.RomanSearchError, match="read 0 of the 0 exposures"):
+        roman.run_roman_exposures(empty_catalog)
+
+
+@pytest.mark.db
+def test_a_badly_short_read_is_an_error(empty_catalog, monkeypatch):
+    mast = _mast(MANY)
+    monkeypatch.setattr(mast, "count", lambda conditions: 15_448)
+    with pytest.raises(roman.RomanSearchError, match="read 150 of the 15448 exposures"):
+        roman.sync_exposures(empty_catalog, mast, _run(empty_catalog))
+
+
+@pytest.mark.db
+def test_files_that_arrive_during_the_read_do_not_send_it_through_the_whole_list(empty_catalog):
+    """From 2027 Roman's files arrive all day. One that is listed between the read and the count
+    made them differ, and the whole list was read again: 41 pages for a year of exposures."""
+    run = _run(empty_catalog)
+    roman.sync_exposures(empty_catalog, _mast([*A, *B]), run)
+    new = [_files(f"r010430100100100100{n}_0001", f"010430100100100100{n}", 268.0, -29.0,
+                  made=f"2026-12-09T1{n}:00:00.0000000", detectors=(1,))[0] for n in range(8)]
+    mast = _mast([*A, *B])
+    mast.session.arriving = list(new)
+    _read, note = roman.sync_exposures(empty_catalog, mast, run)
+    assert note == "files made since 2026-12-05T10:00:00"
+    assert all(a.get("count_only") or any("filedate" in c for c in a["conditions"])
+               for a in mast.session.asked)
+    # the ones that came too late for this run are the next one's
+    assert len(_names(empty_catalog)) < 10
+    roman.sync_exposures(empty_catalog, _mast([*A, *B, *new]), run)
+    assert len(_names(empty_catalog)) == 10
+
+
+@pytest.mark.db
+def test_a_file_missed_for_good_is_found_by_the_count(empty_catalog):
+    """Listed after files made more than the overlap later: no read by date will bring it."""
+    run = _run(empty_catalog)
+    roman.sync_exposures(empty_catalog, _mast([*A, *C]), run)
+    _read, note = roman.sync_exposures(empty_catalog, _mast([*A, *B, *C]), run)
+    assert note == "whole list" and len(_names(empty_catalog)) == 3
+
+
+@pytest.mark.db
+def test_an_exposure_released_without_a_new_file_becomes_public_here(empty_catalog):
+    run = _run(empty_catalog)
+    held_back = [{**f, "access": "RESTRICTED"} for f in A]
+    roman.sync_exposures(empty_catalog, _mast([*held_back, *C]), run)
+    roman.sync_exposures(empty_catalog, _mast([*A, *C]), run)
+    assert empty_catalog.execute("SELECT DISTINCT access FROM roman_exposure").fetchall() == [
+        ("PUBLIC",)]
+
+
+@pytest.mark.db
+def test_one_odd_row_is_left_out_and_said_and_the_rest_are_kept(empty_catalog, caplog):
+    run = _run(empty_catalog)
+    odd = [{**f, "ra": None} for f in B]
+    with caplog.at_level("WARNING", logger="ingest.roman"):
+        assert roman.sync_exposures(empty_catalog, _mast([*A, *odd]), run) == (
+            2, "whole list; 1 could not be read")
+    assert "r0108701001001001001_0002_wfi01_f146 has no ra" in caplog.text
+    assert _names(empty_catalog) == {"r0108701001001001001_0001"}
+    # a row that can no longer be read is still listed, so the one held for it stays
+    roman.sync_exposures(empty_catalog, _mast([*[{**f, "ra": None} for f in A], *B]), run)
+    assert _names(empty_catalog) == {"r0108701001001001001_0001", "r0108701001001001001_0002"}
+
+
+@pytest.mark.db
+def test_rows_that_mostly_cannot_be_read_are_an_error(empty_catalog):
+    with pytest.raises(roman.RomanSearchError, match="150 of the 150 exposures listed could not"):
+        roman.sync_exposures(empty_catalog, _mast([{**f, "ra": None} for f in MANY]),
+                             _run(empty_catalog))
+
+
 @pytest.mark.db
 def test_the_pull_is_ledgered_and_not_repeated_within_the_day(empty_catalog, stand_in):
     stand_in([*A, *C])
@@ -314,6 +507,51 @@ def test_outlines_are_read_once_per_pointing_and_only_near_a_catalogued_star(emp
         [289.94, 43.94, 290.06, 43.94, 290.06, 44.06, 289.94, 44.06])
     # done is done: nothing is due, so the nightly makes no request and no ledger row
     assert roman.outlines_due(empty_catalog, roman.catalogued_positions(empty_catalog)) == []
+
+
+@pytest.mark.db
+def test_the_outline_kept_is_the_calibrated_images_not_the_raw_files(empty_catalog):
+    """MAST has both under one name, up to 9 arcsec apart. Without saying which, four in five of
+    the outlines first stored were the raw file's, and five stars were listed as imaged that are in
+    no calibrated image."""
+    roman.sync_exposures(empty_catalog, _mast(A), _run(empty_catalog))
+    _catalogue(empty_catalog, (290.0, 44.0))
+    due = roman.outlines_due(empty_catalog, roman.catalogued_positions(empty_catalog))
+    roman.fetch_outlines(empty_catalog, _mast(A), due)
+    south = empty_catalog.execute("SELECT DISTINCT corners[2] FROM roman_footprint").fetchall()
+    assert south == [(pytest.approx(43.94),)]
+
+
+@pytest.mark.db
+def test_a_pointing_is_asked_for_until_every_detector_is_there(empty_catalog):
+    """The detectors of one exposure are calibrated one by one, over hours or days."""
+    def made(days_ago):
+        return f"{dt.datetime.now(dt.UTC) - dt.timedelta(days=days_ago):%Y-%m-%dT%H:%M:%S}.0000000"
+
+    recent = _files("r0108701001001001001_0001", "0108701001001001001", 290.0, 44.0, made=made(2))
+    old = _files("r0104301001001001001_0001", "0104301001001001001", 268.0, -29.0, made=made(40))
+    roman.sync_exposures(empty_catalog, _mast([*recent, *old]), _run(empty_catalog))
+    _catalogue(empty_catalog, (290.0, 44.0), (268.0, -29.0))
+    stars = roman.catalogued_positions(empty_catalog)
+    first_only = _mast([recent[0], old[0]])  # WFI02's calibrated images are not there yet
+    assert roman.fetch_outlines(empty_catalog, first_only,
+                                roman.outlines_due(empty_catalog, stars)) == 2
+
+    due = roman.outlines_due(empty_catalog, stars)
+    assert [d["exemplar"] for d in due] == ["r0108701001001001001_0001"]  # not the old one
+    roman.fetch_outlines(empty_catalog, _mast([*recent, *old]), due)
+    assert _outlined(empty_catalog)["r0108701001001001001_0001"] == [1, 2]
+    assert roman.outlines_due(empty_catalog, stars) == []
+
+
+@pytest.mark.db
+def test_a_night_without_the_outlines_it_asked_for_is_not_a_good_one(empty_catalog, stand_in):
+    many = [{**f, "s_region": None} for f in MANY]
+    roman.sync_exposures(empty_catalog, _mast(many), _run(empty_catalog))
+    _catalogue(empty_catalog, (290.7, 44.0))
+    stand_in(many)
+    with pytest.raises(roman.RomanSearchError, match=r"MAST gave the outlines of 0 of 1\d\d "):
+        roman.run_roman_footprints(empty_catalog)
 
 
 @pytest.mark.db

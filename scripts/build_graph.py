@@ -19,10 +19,18 @@ from identity import assertions, build, resolve, roman
 def run_pipeline(conn) -> dict:
     """build -> assertions -> resolve -> Roman coverage, without committing. Returns a merged
     summary dict."""
+    roman.set_aside(conn)
     build_stats = build.build(conn)
     assertions.extract(conn)
     resolve_stats = resolve.resolve(conn)
-    return summarize(conn, build_stats, {**resolve_stats, **roman.cover(conn)})
+    try:
+        with conn.transaction():  # a savepoint: the graph above stands whatever happens in here
+            coverage = roman.cover(conn)
+    except Exception as exc:  # noqa: BLE001 - a telescope's images must not hold the catalogs back
+        coverage = {"roman_stars": f"{roman.put_back(conn)} kept from the last rebuild"}
+        # the nightly sends the owner every line that starts with "!!"
+        print(f"!! exo Roman coverage failed, so the last one is still shown: {exc!r}")
+    return summarize(conn, build_stats, {**resolve_stats, **coverage})
 
 
 def summarize(conn, build_stats, resolve_stats) -> dict:

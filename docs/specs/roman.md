@@ -40,7 +40,10 @@ published already.
   moved by up to 20 arcsec during commissioning, so a fixed model would put stars near an edge on
   the wrong side of it. An outline is read once per pointing (position to 2 arcsec, angle to 0.1
   deg, UTC day), only where a catalogued star is within reach, and again when MAST reprocesses the
-  exposure it came from.
+  exposure it came from. It is the calibrated image's outline, which has been aligned to Gaia's
+  stars: MAST lists the raw file under the same name, with an outline up to 9 arcsec away. Sharing
+  one costs little: 12 stars, all within 1 arcsec of a detector's edge, have a count that is 1 to 13
+  files out among hundreds.
 - **The Roman tables are filled a little at a time and never rebuilt.** They are not `raw_*`
   snapshots, so the prune leaves them alone, and nothing in them points at the graph, which is
   renumbered every night. `star_roman` is derived and is refilled at the end of the rebuild.
@@ -58,9 +61,16 @@ published already.
    it; later runs ask for files made since the last one, compare their count with MAST's own, and
    read the whole list again when the two differ.
 2. `roman_footprints` reads the outlines of the pointings that still need them, 60 visits a request,
-   and commits after each. The first run takes about 8 minutes; a normal night takes under one.
+   and commits after each. The first run takes about 8 minutes; a normal night takes under one. The
+   18 detectors of an exposure are calibrated one by one, so a pointing that lacks some is asked for
+   again until its file is 30 days old.
 
 `identity/roman.py` fills `star_roman` at the end of `scripts/build_graph.py`.
+
+A bad night costs only that night. An answer from MAST that is empty, stops short, lacks a column, or
+has lost over 100 and over a tenth of the public exposures held is an error: nothing is changed, the
+nightly tells the owner, and the next one asks again. If `star_roman` cannot be filled the graph is
+rebuilt all the same, and the pages go on showing the last coverage.
 
 Pages: `/roman`, and a panel on each planet's page whose star Roman has imaged. API: `/api/roman`,
 `/api/roman/sky`, `/api/roman/targets`, `/api/target/{id}/roman`. Agent tools: `roman_coverage`,
@@ -71,6 +81,10 @@ Pages: `/roman`, and a panel on each planet's page whose star Roman has imaged. 
   last read (`MILESTONES_AS_OF`). A planned date stays "planned" until somebody checks that it
   happened, and a test fails if the list says otherwise. The mission calls its season dates subject
   to change.
+- If the alert names `run_roman_exposures` night after night and the ledger says "MAST's list lacks
+  … nothing was changed", look at MAST. When the files really are gone, accept the shorter list with
+  `DELETE FROM roman_exposure;`. The next run then reads the whole list and keeps the outlines that
+  still apply; until it and the rebuild have run, `/roman` counts no exposures.
 - When the mission publishes a list of candidates, write a loader for it and decide its place in
   `identity/precedence.yml`.
 - When the Archive credits its first planet to Roman, check the facility name it uses:

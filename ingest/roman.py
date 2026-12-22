@@ -7,14 +7,16 @@ Two pulls turn that list into something the graph can use:
   * ``run_roman_exposures`` keeps one row per Wide Field Instrument imaging exposure, by reading
     the list for one of its 18 detectors (WFI01). The first run reads the whole list; every run
     after it asks only for files made since the last one, then checks its count against MAST's own
-    and reads the whole list again when they differ.
+    and reads the whole list again when they differ. A list that comes back empty, or without a
+    good part of what is held, is an error and changes nothing.
   * ``run_roman_footprints`` reads where the 18 detectors fell on the sky, from the outline MAST
     publishes for each, but only for pointings with a catalogued star in reach. Exposures repeated
     at one pointing on one day share an outline.
 
 Outlines are read and not computed from the pointing. The published detector layout moved several
 times during commissioning (by up to 20 arcsec), so a fixed focal-plane model puts stars near a
-detector's edge on the wrong side of it.
+detector's edge on the wrong side of it. The outline read is the calibrated image's, which has been
+aligned to Gaia's stars; the raw file's is up to 9 arcsec from it.
 
 identity/roman.py joins the outlines to the catalogued stars at the end of every graph rebuild.
 """
@@ -26,6 +28,7 @@ import logging
 import re
 import time
 from collections.abc import Iterator
+from itertools import batched
 
 import numpy as np
 import requests
@@ -45,13 +48,27 @@ TRIES = 3          # per request; the service answers a 5xx or drops the connect
 OVERLAP = dt.timedelta(days=3)
 
 EXPOSURES = [{"detector": "WFI01"}, {"exposure_type": "WFI_IMAGE"}]
+PUBLIC = [*EXPOSURES, {"access": "PUBLIC"}]
 _EXPOSURE_COLS = [
     "fileSetName", "productLevel", "program", "program_title", "program_category",
     "optical_element", "exposure_start_time", "exposure_time", "ra", "dec", "pa_aperture",
     "access", "visit_id", "filedate",
 ]
+# A row must have these to be kept; the rest may be blank.
+_NEEDED = [
+    "productLevel", "program", "optical_element", "exposure_start_time", "ra", "dec", "access",
+    "visit_id", "filedate",
+]
+
+# One file name stands for several products, each with an outline of its own. Asked by name alone,
+# MAST answers with the raw file's one time and the calibrated image's the next.
+OUTLINES = [{"exposure_type": "WFI_IMAGE"}, {"product_type": "l2"}]
 _OUTLINE_COLS = ["fileSetName", "detector", "s_region"]
 VISITS_PER_REQUEST = 60
+DETECTORS = 18
+# The calibrated images of one exposure appear one detector at a time, over hours and now and then
+# over days. A pointing that lacks some is asked for again until its file is this old.
+SETTLES = dt.timedelta(days=30)
 
 # The far corner of the detector array is 0.66 deg from the centre of WFI01.
 REACH_DEG = 0.7
@@ -95,25 +112,34 @@ class MastSearch:
 
     def count(self, conditions: list[dict]) -> int:
         got = self.ask({"count_only": True, "conditions": conditions}).get("totalResults")
-        if not isinstance(got, int):
+        if not isinstance(got, int) or got < 0:  # it says -1 for "not counted"
             raise RomanSearchError(f"no count in MAST's answer for {conditions!r}")
         return got
 
     def rows(self, conditions: list[dict], columns: list[str]) -> Iterator[dict]:
-        """Every matching row, sorted by name so that pages neither overlap nor skip."""
+        """Every matching row, sorted by name so that pages neither overlap nor skip. All of them
+        or an error: MAST says with each page how many there are, so a list that ends before that
+        is never taken for a shorter one."""
+        # MAST leaves a column it does not know out of its answer, and ignores a condition on one,
+        # both without a word. Asking for the conditions' columns as well shows either.
+        asked = [*columns, *(c for condition in conditions for c in condition if c not in columns)]
         offset = 0
         while True:
-            page = self.ask({
-                "conditions": conditions, "select_cols": columns, "limit": PAGE,
-                "offset": offset, "skip_count": True, "sort_by": ["fileSetName"],
-                "sort_desc": [False],
-            }).get("results")
-            if not isinstance(page, list):
+            answer = self.ask({
+                "conditions": conditions, "select_cols": asked, "limit": PAGE,
+                "offset": offset, "sort_by": ["fileSetName"], "sort_desc": [False],
+            })
+            page, total = answer.get("results"), answer.get("totalResults")
+            if not isinstance(page, list) or not isinstance(total, int) or total < 0:
                 raise RomanSearchError(f"no results in MAST's answer for {conditions!r}")
+            if page and (unknown := set(asked) - set(page[0])):
+                raise RomanSearchError(f"MAST no longer gives {', '.join(sorted(unknown))}")
             yield from page
-            if len(page) < PAGE:
+            offset += len(page)
+            if offset >= total:
                 return
-            offset += PAGE
+            if not page:
+                raise RomanSearchError(f"MAST's list ended after {offset} of {total} rows")
 
 
 # --- parsing ------------------------------------------------------------------
@@ -140,15 +166,18 @@ def parse_corners(s_region: str | None) -> list[float] | None:
 
 def pointing_key(ra: float, dec: float, angle: float | None, started_at: dt.datetime) -> str:
     """Exposures that share this share their detector outlines: the position to 2 arcsec, the
-    angle to 0.1 deg, and the day, because the published layout changed from week to week."""
-    return (f"{round(ra * 1800)}/{round(dec * 1800)}/{round((angle or 0.0) * 10)}/"
-            f"{started_at:%Y-%m-%d}")
+    angle to 0.1 deg, and the day, because the published layout changed from week to week. An
+    exposure whose angle is not given shares with none."""
+    turned = f"at {started_at:%H:%M:%S.%f}" if angle is None else round(angle * 10)
+    return f"{round(ra * 1800)}/{round(dec * 1800)}/{turned}/{started_at:%Y-%m-%d}"
 
 
 def parse_exposure(row: dict) -> dict:
     match = _NAME.match(row["fileSetName"])
     if match is None:
         raise RomanSearchError(f"unexpected Roman file name {row['fileSetName']!r}")
+    if blank := [column for column in _NEEDED if row[column] in (None, "")]:
+        raise RomanSearchError(f"{row['fileSetName']} has no {', '.join(blank)}")
     started_at = parse_time(row["exposure_start_time"])
     ra, dec = float(row["ra"]), float(row["dec"])
     return {
@@ -204,9 +233,38 @@ def _land(conn, run_id: int, exposures: list[dict]) -> None:
         )
 
 
+def _land_list(conn, mast: MastSearch, run_id: int, conditions: list[dict]) -> tuple[set, int]:
+    """Read one list of exposures and land it a page at a time. Returns the names on it, and how
+    many of its rows could not be read: one odd row must not keep the others out for good."""
+    names: set[str] = set()
+    unreadable = 0
+    for page in batched(mast.rows(conditions, _EXPOSURE_COLS), PAGE):
+        exposures = []
+        for row in page:
+            names.add(row["fileSetName"].partition("_wfi")[0])
+            try:
+                exposures.append(parse_exposure(row))
+            except (RomanSearchError, TypeError, ValueError) as exc:
+                unreadable += 1
+                logger.warning("roman: left out %s: %s", row["fileSetName"], exc)
+        _land(conn, run_id, exposures)
+    if _too_many(unreadable, len(names)):
+        raise RomanSearchError(f"{unreadable} of the {len(names)} exposures listed could not be "
+                               "read (the log has the reasons), so none was kept")
+    return names, unreadable
+
+
+def _too_many(lost: int, of: int) -> bool:
+    """A few files are withdrawn, or odd, in any month. A tenth of everything at once says more
+    about MAST's search than about its files."""
+    return lost > max(100, of / 10)
+
+
 def _held(conn) -> int:
+    """Public exposures held: what the counts below compare, because a file can be released
+    without being made again."""
     with conn.cursor() as cur:
-        cur.execute("SELECT count(*) FROM roman_exposure")
+        cur.execute("SELECT count(*) FROM roman_exposure WHERE access = 'PUBLIC'")
         return cur.fetchone()[0]
 
 
@@ -228,36 +286,65 @@ def _drop_unlisted(conn, names: set[str]) -> int:
 
 def sync_exposures(conn, mast: MastSearch, run_id: int) -> tuple[int, str]:
     """Bring roman_exposure level with MAST's list; returns (rows read, a note for the ledger).
-    The caller owns the transaction."""
+    The caller owns the transaction, and undoes it when this raises."""
+    had = _held(conn)
+    read, note = _read_new(conn, mast, run_id)
+    if note is None:
+        more, note = _read_all(conn, mast, run_id)
+        read += more
+    lost = had - _held(conn)
+    if _too_many(lost, had):
+        raise RomanSearchError(f"MAST's list lacks {lost} of the {had} public exposures held; "
+                               "nothing was changed")
+    return read, note
+
+
+def _read_new(conn, mast: MastSearch, run_id: int) -> tuple[int, str | None]:
+    """Land the files made since the last run. No note when that is not enough: on the first run,
+    and when the count then differs from MAST's own (a file withdrawn, or listed later than the
+    overlap allows for)."""
     with conn.cursor() as cur:
         cur.execute("SELECT max(file_date) FROM roman_exposure")
         newest = cur.fetchone()[0]
-    read = 0
-    if newest is not None:
-        since = (newest - OVERLAP).strftime("%Y-%m-%dT%H:%M:%S")
-        fresh = [parse_exposure(r) for r in
-                 mast.rows([*EXPOSURES, {"filedate": f">{since}"}], _EXPOSURE_COLS)]
-        _land(conn, run_id, fresh)
-        read = len(fresh)
-        listed = mast.count(EXPOSURES)
-        if _held(conn) == listed:
-            return read, f"files made since {since}"
-        logger.info("roman: %d exposures held, MAST lists %d; reading the whole list",
-                    _held(conn), listed)
-    # The first run, or a list that changed under us (a file withdrawn, a gap longer than the
-    # overlap): read all of it, and let go of what it no longer has.
+    if newest is None:
+        return 0, None
+    since = (newest - OVERLAP).strftime("%Y-%m-%dT%H:%M:%S")
+    read, before = 0, None
+    for _ in range(2):
+        names, unreadable = _land_list(
+            conn, mast, run_id, [*EXPOSURES, {"filedate": f">{since}"}])
+        read += len(names)
+        listed, held = mast.count(PUBLIC), _held(conn)
+        # Files go on arriving while this reads. The ones listed before the second read are held
+        # after it, or they are missing; the ones that came later are the next run's.
+        if held == listed or (before is not None and before <= held < listed):
+            return read, f"files made since {since}" + _left_out(unreadable)
+        if held > listed:
+            break  # something was withdrawn, and only the whole list can say what
+        before = listed
+    logger.info("roman: %d exposures held, MAST lists %d; reading the whole list", held, listed)
+    return read, None
+
+
+def _read_all(conn, mast: MastSearch, run_id: int) -> tuple[int, str]:
+    """Land the whole list, and let go of what it no longer has."""
     listed = mast.count(EXPOSURES)
-    everything = [parse_exposure(r) for r in mast.rows(EXPOSURES, _EXPOSURE_COLS)]
-    names = {e["exposure_name"] for e in everything}
-    _land(conn, run_id, everything)
-    note = "whole list"
+    names, unreadable = _land_list(conn, mast, run_id, EXPOSURES)
+    if not names or _too_many(listed - len(names), listed):
+        raise RomanSearchError(f"read {len(names)} of the {listed} exposures MAST counts; "
+                               "nothing was changed")
+    note = "whole list" + _left_out(unreadable)
     if len(names) >= listed:  # a short read must not be taken for withdrawn files
         dropped = _drop_unlisted(conn, names)
         if dropped:
             note += f"; {dropped} exposures no longer listed"
     else:
         note += f"; read {len(names)} of {listed}, so nothing was dropped"
-    return read + len(everything), note
+    return len(names), note
+
+
+def _left_out(unreadable: int) -> str:
+    return f"; {unreadable} could not be read" if unreadable else ""
 
 
 def _pull(conn, endpoint: str, min_interval: dt.timedelta | None, work) -> int:
@@ -323,8 +410,9 @@ def catalogued_positions(conn) -> np.ndarray:
 
 
 def outlines_due(conn, stars: np.ndarray) -> list[dict]:
-    """The pointings whose outlines are missing, or older than their exposure's current file, and
-    that have a catalogued star in reach. Each comes with the exposure that will speak for it."""
+    """The pointings whose outlines are missing, incomplete, or older than their exposure's current
+    file, and that have a catalogued star in reach. Each comes with the exposure that will speak
+    for it."""
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -336,8 +424,11 @@ def outlines_due(conn, stars: np.ndarray) -> list[dict]:
                 ORDER BY (exposure_name = p.exemplar) DESC NULLS LAST, exposure_name LIMIT 1
             ) e ON true
             WHERE p.outlined_from IS NULL OR e.file_date > p.outlined_from
+               OR (e.file_date > now() - %s AND %s > (SELECT count(*) FROM roman_footprint f
+                                                      WHERE f.pointing_id = p.pointing_id))
             ORDER BY e.visit_id, p.pointing_id
-            """
+            """,
+            (SETTLES, DETECTORS),
         )
         rows = cur.fetchall()
     if not rows or not len(stars):
@@ -352,8 +443,8 @@ def outlines_due(conn, stars: np.ndarray) -> list[dict]:
 
 
 def fetch_outlines(conn, mast: MastSearch, due: list[dict]) -> int:
-    """Read the 18 outlines of each due pointing, whole visits at a time, and commit after each
-    batch so that a backfill cut short carries on the next night. Returns the pointings done."""
+    """Read the outlines of each due pointing, whole visits at a time, and commit after each batch
+    so that a backfill cut short carries on the next night. Returns the pointings done."""
     by_visit: dict[str, list[dict]] = {}
     for d in due:
         by_visit.setdefault(d["visit_id"], []).append(d)
@@ -363,9 +454,7 @@ def fetch_outlines(conn, mast: MastSearch, due: list[dict]) -> int:
         batch = visits[i:i + VISITS_PER_REQUEST]
         wanted = {d["exemplar"]: d for v in batch for d in by_visit[v]}
         corners: dict[str, dict[int, list[float]]] = {}
-        for row in mast.rows(
-            [{"visit_id": ",".join(batch)}, {"exposure_type": "WFI_IMAGE"}], _OUTLINE_COLS
-        ):
+        for row in mast.rows([{"visit_id": ",".join(batch)}, *OUTLINES], _OUTLINE_COLS):
             match = _NAME.match(row["fileSetName"])
             outline = parse_corners(row["s_region"])
             if match and outline and match.group(1) in wanted:
@@ -406,6 +495,9 @@ def run_roman_footprints(conn) -> int:
 
     def work(mast: MastSearch, run_id: int) -> tuple[int, str]:
         done = fetch_outlines(conn, mast, due)
-        return done, f"outlines of {done} of {len(due)} pointings"
+        note = f"outlines of {done} of {len(due)} pointings"
+        if _too_many(len(due) - done, len(due)):
+            raise RomanSearchError(f"MAST gave the {note}")
+        return done, note
 
     return _pull(conn, "roman_footprints", None, work)
