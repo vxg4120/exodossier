@@ -8,12 +8,18 @@
 
 import type {
   Attribution,
+  ConflictFilters,
   ConflictsResponse,
   ConflictType,
   FamousPlanetsResponse,
   LightcurveCohort,
   LightcurveResults,
   LightcurveSummary,
+  RomanExposures,
+  RomanField,
+  RomanKind,
+  RomanSummary,
+  RomanTargets,
   SearchResponse,
   SearchResult,
   Stats,
@@ -26,11 +32,14 @@ import searchFixture from "./fixtures/search.json";
 import targetsFixture from "./fixtures/targets.json";
 import conflictsDisposition from "./fixtures/conflicts_disposition.json";
 import conflictsRadius from "./fixtures/conflicts_radius.json";
+import conflictsPeriod from "./fixtures/conflicts_period.json";
 import conflictsTeff from "./fixtures/conflicts_teff.json";
 import attributionFixture from "./fixtures/attribution.json";
 import storiesFixture from "./fixtures/stories.json";
 import lightcurvesFixture from "./fixtures/lightcurves.json";
 import famousFixture from "./fixtures/famous.json";
+import romanFixture from "./fixtures/roman.json";
+import romanSkyFixture from "./fixtures/roman_sky.json";
 
 export const MOCK = import.meta.env.VITE_API_MOCK === "1";
 
@@ -102,7 +111,7 @@ const MOCK_LATENCY_MS = 130;
 export const delay = <T>(value: T): Promise<T> =>
   new Promise((resolve) => setTimeout(() => resolve(value), MOCK_LATENCY_MS));
 
-const searchPool = (searchFixture as { results: SearchResult[] }).results;
+const searchPool: SearchResult[] = searchFixture.results;
 const targetData = targetsFixture as unknown as {
   targets: Record<string, TargetDetail>;
   aliases: Record<string, number>;
@@ -110,53 +119,86 @@ const targetData = targetsFixture as unknown as {
 const conflictFixtures: Record<ConflictType, ConflictsResponse> = {
   disposition: conflictsDisposition as ConflictsResponse,
   radius: conflictsRadius as ConflictsResponse,
+  period: conflictsPeriod as ConflictsResponse,
   teff: conflictsTeff as ConflictsResponse,
 };
 
-/** "TIC 278892590" / "tic-278892590" -> "278892590": identifiers are stored bare, and the API
-    strips the same catalog prefix before matching. */
-export function stripCatalogPrefix(q: string): string {
-  return q.trim().replace(/^(tic|kic|epic|gaia(?:\s+dr\d)?)[\s-]+(?=\d)/i, "");
+/* The spellings that the fixtures can tell apart. api/spellings.py knows more of them: Greek
+   letters, constellations, TOI and KOI numbers, the names of famous planets. */
+
+/** "TIC 278892590" / "TIC278892590" -> "278892590": a star's number is stored without the name of
+    its catalog. "Gaia-4 b" is a planet and keeps its first word. */
+function stripCatalogPrefix(q: string): string {
+  return q.trim().replace(/^(?:(?:tic|kic|epic)[\s-]*(?=\d)|gaia[\s-]*(?:dr\d[\s-]*)?(?=\d{6}))/i, "");
 }
 
+/** A name without case, blanks and hyphens: "Kepler-452b" and "Kepler-452 b" are the same. */
+function squash(name: string): string {
+  return name.toLowerCase().replace(/[ -]/g, "");
+}
+
+/** What the text names exactly comes first, a planet before its star, then the names that begin
+    with it, then those that contain it. */
 function mockSearch(q: string): SearchResponse {
-  const query = stripCatalogPrefix(q).toLowerCase();
-  if (!query) return { query: q, count: 0, results: [] };
-  const hits = searchPool
-    .filter(
-      (r) =>
-        r.target.toLowerCase().includes(query) ||
-        r.host.toLowerCase().includes(query) ||
-        (r.tic_id ?? "").toLowerCase().includes(query) ||
-        String(r.candidate_id) === query,
-    )
-    .sort((a, b) => {
-      const ap = a.target.toLowerCase().startsWith(query) ? 0 : 1;
-      const bp = b.target.toLowerCase().startsWith(query) ? 0 : 1;
-      return ap - bp || a.target.localeCompare(b.target);
-    })
-    .slice(0, 50);
+  const key = squash(stripCatalogPrefix(q));
+  const rank = (r: SearchResult) => {
+    const names = [r.target, r.host, r.tic_id ?? ""].map(squash);
+    if (names.includes(key)) return names[0] === key ? 0 : 1;
+    if (names.some((n) => n.startsWith(key))) return 2;
+    return names.some((n) => n.includes(key)) ? 3 : 4;
+  };
+  const hits = key
+    ? searchPool
+        .filter((r) => rank(r) < 4)
+        .sort((a, b) => rank(a) - rank(b) || a.target.localeCompare(b.target))
+        .slice(0, 50)
+    : [];
   return { query: q, count: hits.length, results: hits };
 }
 
+/** A row number, bare as it is; then a name in any case and spacing; then a star's TIC number. */
 function mockTarget(id: string): TargetDetail {
-  const byId = targetData.targets[id];
-  if (byId) return byId;
-  const cid = targetData.aliases[id.toLowerCase()];
-  if (cid !== undefined) {
-    const resolved = targetData.targets[String(cid)];
-    if (resolved) return resolved;
-  }
-  throw new ApiError(`No target resolves for ${id} (mock)`, 404);
+  const { targets, aliases } = targetData;
+  const named = Object.keys(aliases).find((name) => squash(name) === squash(id));
+  const found =
+    targets[id] ??
+    (named
+      ? targets[String(aliases[named])]
+      : Object.values(targets).find((t) => t.star.tic_id === stripCatalogPrefix(id)));
+  if (!found) throw new ApiError(`No target resolves for ${id} (mock)`, 404);
+  return found;
 }
 
-function mockConflicts(type: ConflictType, limit: number, offset: number): ConflictsResponse {
+/** A name as the API's filter compares it: without case, blanks and hyphens. */
+const bare = (name: string) => name.toLowerCase().replace(/[\s\u2010-\u2015\u2212-]+/g, "");
+
+function mockConflicts(
+  type: ConflictType,
+  limit: number,
+  offset: number,
+  { q = "", dramatic = false }: ConflictFilters,
+): ConflictsResponse {
   const f = conflictFixtures[type];
+  const typed = bare(q);
+  // as the API matches: a name anywhere in it, a catalog number from its beginning
+  const rows = f.rows.flatMap((r) => {
+    if (dramatic && !r.dramatic) return [];
+    if ([r.target, r.host].some((name) => bare(name).includes(typed))) return [r];
+    const byTic = r.tic_id && [r.tic_id, `tic${r.tic_id}`].some((id) => id.startsWith(typed));
+    return byTic ? [{ ...r, found_as: `TIC ${r.tic_id}` }] : [];
+  });
   // The fixture keeps the real corpus's total (thousands) but ships one page of rows, so the
   // pager would offer pages the mock cannot fill and land on "Nothing on this page", a state
-  // that means the list shrank. The total here counts the rows the mock can serve, as the
+  // that means the list shrank. The totals here count the rows the mock can serve, as the
   // light-curve mock already does; the tab badges still show the snapshot's counts.
-  return { ...f, rows: f.rows.slice(offset, offset + limit), total: f.rows.length, limit, offset };
+  return {
+    ...f,
+    rows: rows.slice(offset, offset + limit),
+    total: rows.length,
+    unfiltered_total: f.rows.length,
+    limit,
+    offset,
+  };
 }
 
 /* ---- public API ----------------------------------------------------------- */
@@ -191,13 +233,28 @@ export function getTarget(id: string): Promise<TargetDetail> {
   return realGet<TargetDetail>(`/target/${encodeURIComponent(id)}`);
 }
 
+/** The query of a conflict list: which one, and the filters that are set. */
+function conflictParams(type: ConflictType, { q, dramatic }: ConflictFilters) {
+  const params: Record<string, string> = { type };
+  if (q?.trim()) params.q = q.trim();
+  // the API refuses it on a list that has no such kind
+  if (dramatic && type === "disposition") params.dramatic = "true";
+  return params;
+}
+
 export function getConflicts(
   type: ConflictType,
   limit: number,
   offset: number,
+  filters: ConflictFilters = {},
 ): Promise<ConflictsResponse> {
-  if (MOCK) return delay(mockConflicts(type, limit, offset));
-  return realGet<ConflictsResponse>("/conflicts", { type, limit, offset });
+  if (MOCK) return delay(mockConflicts(type, limit, offset, filters));
+  return realGet<ConflictsResponse>("/conflicts", { ...conflictParams(type, filters), limit, offset });
+}
+
+/** Every row of a conflict list as a CSV file. The API makes it, so offline there is none. */
+export function conflictsCsvUrl(type: ConflictType, filters: ConflictFilters): string | null {
+  return MOCK ? null : `/api/conflicts.csv?${new URLSearchParams(conflictParams(type, filters))}`;
 }
 
 export function getAttribution(): Promise<Attribution> {
@@ -251,4 +308,44 @@ export function getStories(): Promise<Stories> {
 export function getFamousPlanets(): Promise<FamousPlanetsResponse> {
   if (MOCK) return delay(famousFixture as unknown as FamousPlanetsResponse);
   return realGet<FamousPlanetsResponse>("/planets/famous");
+}
+
+/* ---- the Roman Space Telescope (api/roman.py) ---- */
+/* The mock replays a slice of a real pull: the summary as it was, a thinned sky map, one page of
+   the list per kind, and the newest files of the most-imaged star (fixtures/roman*.json). As with
+   the conflicts, a total counts the rows the mock can serve. */
+const romanData = romanFixture as unknown as {
+  summary: RomanSummary;
+  targets: Record<RomanKind, RomanTargets["rows"]>;
+  exposures: Omit<RomanExposures, "total" | "limit" | "offset">;
+};
+
+export function getRoman(): Promise<RomanSummary> {
+  if (MOCK) return delay(romanData.summary);
+  return realGet<RomanSummary>("/roman");
+}
+
+export function getRomanSky(): Promise<{ fields: RomanField[] }> {
+  if (MOCK) return delay(romanSkyFixture as unknown as { fields: RomanField[] });
+  return realGet<{ fields: RomanField[] }>("/roman/sky");
+}
+
+export function getRomanTargets(
+  kind: RomanKind,
+  limit: number,
+  offset: number,
+): Promise<RomanTargets> {
+  if (MOCK) {
+    const rows = romanData.targets[kind];
+    return delay({ kind, rows: rows.slice(offset, offset + limit), total: rows.length, limit, offset });
+  }
+  return realGet<RomanTargets>("/roman/targets", { kind, limit, offset });
+}
+
+export function getTargetRoman(id: string, limit: number, offset: number): Promise<RomanExposures> {
+  if (MOCK) {
+    const { rows, ...head } = romanData.exposures;
+    return delay({ ...head, rows: rows.slice(offset, offset + limit), total: rows.length, limit, offset });
+  }
+  return realGet<RomanExposures>(`/target/${encodeURIComponent(id)}/roman`, { limit, offset });
 }

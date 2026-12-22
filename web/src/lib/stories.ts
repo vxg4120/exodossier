@@ -2,7 +2,7 @@
    them, so copy changes never need an API deploy. Every number in a sentence comes from the
    payload; nothing here invents or rounds a count. */
 
-import type { Stories, TfopwgCode, VerdictTransition } from "../api/types";
+import type { NewPlanet, Stories, TfopwgCode, VerdictTransition } from "../api/types";
 import { dispositionMeta, type DispositionMeta } from "./dispositions";
 import { fmtInt } from "./format";
 
@@ -118,10 +118,33 @@ export function plural(n: number, one: string, many: string): string {
   return `${fmtInt(n)} ${n === 1 ? one : many}`;
 }
 
-/** "Transiting Exoplanet Survey Satellite (TESS)" -> "TESS"; the full name stays in a title. */
+/** "Transiting Exoplanet Survey Satellite (TESS)" -> "TESS", and "European Space Agency (ESA) Gaia
+    Satellite" -> "Gaia"; the full name stays in a title. */
 export function shortFacility(name: string): string {
-  const m = /\(([A-Za-z0-9 .-]+)\)\s*$/.exec(name);
+  const m = /\(([A-Za-z0-9 .-]+)\)\s*$/.exec(name) ?? /\(ESA\) (\S+) Satellite$/.exec(name);
   return m ? m[1] : name;
+}
+
+/* ---- the newest planets ------------------------------------------------------------------ */
+/** The day NASA released a new planet, with its year when that is not the year of the figures. When
+    the day is not known, the two snapshots the planet arrived between. */
+export function releaseDay(p: NewPlanet, asOf: string | null): string {
+  if (p.released) {
+    const year = p.released.slice(0, 4);
+    const day = fmtDayShort(p.released);
+    return asOf && year !== asOf.slice(0, 4) ? `${day}, ${year}` : day;
+  }
+  const seen = fmtDayShort(p.first_seen);
+  return p.last_absent ? `${fmtDayShort(p.last_absent)} to ${seen}` : `by ${seen}`;
+}
+
+/** What stands under the list when it was cut inside one day, or null. */
+export function moreReleased(newest: NewPlanet[], more: number | undefined): string | null {
+  const last = newest[newest.length - 1];
+  if (!more || !last) return null;
+  return last.released
+    ? `${plural(more, "more planet was", "more planets were")} released on ${fmtDay(last.released)}.`
+    : `${plural(more, "more planet", "more planets")} arrived between ${fmtDay(last.last_absent)} and ${fmtDay(last.first_seen)}.`;
 }
 
 /* ---- the dispatch ------------------------------------------------------------------------ */
@@ -193,13 +216,17 @@ function fmtNum1(n: number): string {
   return n >= 100 ? n.toFixed(1) : n.toFixed(2);
 }
 
-export const SIZE_PLURAL: Record<string, string> = {
-  "Earth-size": "are Earth-size",
-  "Super-Earth": "are super-Earths",
-  "Sub-Neptune": "are sub-Neptunes",
-  "Neptune-size": "are Neptune-size",
-  Giant: "are giants",
-  "Unknown radius": "have no radius yet",
+/** The bin of the planets nobody has measured the size of (api/stories.NO_RADIUS): the archive's
+    estimate from their mass is not a size anybody saw. */
+export const NO_RADIUS = "No measured radius";
+
+/** What the planets of a size bin are, for one and for several. */
+const SIZE_WORDS: Record<string, [string, string]> = {
+  "Earth-size": ["is Earth-size", "are Earth-size"],
+  "Super-Earth": ["is a super-Earth", "are super-Earths"],
+  "Sub-Neptune": ["is a sub-Neptune", "are sub-Neptunes"],
+  "Neptune-size": ["is Neptune-size", "are Neptune-size"],
+  Giant: ["is a giant", "are giants"],
 };
 
 export const SIZE_HINT: Record<string, string> = {
@@ -208,5 +235,27 @@ export const SIZE_HINT: Record<string, string> = {
   "Sub-Neptune": "2 to 4",
   "Neptune-size": "4 to 6",
   Giant: "6 and up",
-  "Unknown radius": "",
 };
+
+/** The sizes in one sentence: the two fullest bins among the planets whose radius was measured,
+    then the Earth-size ones when they are not among those two. */
+export function sizesHeadline(sizes: { bin: string; count: number }[], total: number): string {
+  const unmeasured = sizes.find((b) => b.bin === NO_RADIUS)?.count ?? 0;
+  const measured = total - unmeasured;
+  if (measured <= 0) return "None of the new planets has a measured radius.";
+  const words = (b: { bin: string; count: number }) => {
+    const [one, many] = SIZE_WORDS[b.bin] ?? [b.bin, b.bin];
+    return b.count === 1 ? `one ${one}` : `${fmtInt(b.count)} ${many}`;
+  };
+  const top = sizes
+    .filter((b) => b.bin !== NO_RADIUS && b.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 2);
+  const earth = sizes.find((b) => b.bin === "Earth-size");
+  const whole = `the ${fmtInt(measured)} new planets`;
+  return (
+    `Of ${whole}${unmeasured > 0 ? " with a measured radius" : ""}, ${top.map(words).join(" and ")}` +
+    (earth && earth.count > 0 && !top.includes(earth) ? `; ${words(earth)}` : "") +
+    "."
+  );
+}

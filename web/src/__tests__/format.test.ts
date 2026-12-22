@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compact, DASH, fmtDate, fmtInt, fmtNum, fmtPct, fmtValue } from "../lib/format";
+import { compact, DASH, fmtDate, fmtExact, fmtInt, fmtNum, fmtPct, fmtValue } from "../lib/format";
 
 describe("fmtInt / compact", () => {
   it("renders null as the em dash, never a blank", () => {
@@ -43,6 +43,20 @@ describe("fmtNum (significant figures for physical quantities)", () => {
   it("takes a precision override", () => {
     expect(fmtNum(1.5104, 3)).toBe("1.51");
     expect(fmtNum(16.6208, 5)).toBe("16.621");
+  });
+});
+
+describe("fmtExact (a source's own number)", () => {
+  it("keeps every digit that means something and drops the padding", () => {
+    expect(fmtExact("10693.48820000")).toBe("10,693.4882");
+    expect(fmtExact("1.51094471179194")).toBe("1.51094471179194");
+    expect(fmtExact("7266.0000")).toBe("7,266");
+    expect(fmtExact("2457322.51736")).toBe("2,457,322.51736");
+    expect(fmtExact("0.0500")).toBe("0.05");
+    expect(fmtExact("-5.0435")).toBe("-5.0435");
+  });
+  it("leaves alone what is no plain number", () => {
+    for (const text of ["1e+04", "Published Confirmed", "1.2.3", ""]) expect(fmtExact(text)).toBe(text);
   });
 });
 

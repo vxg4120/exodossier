@@ -28,13 +28,11 @@ const base: FamousPlanet = {
 };
 
 describe("famous planets list", () => {
-  it("renders every planet in the fixture with its aliases, host and archives", () => {
+  it("renders every planet in the fixture with its aliases and archives", () => {
     const html = render(<PlanetList planets={data.planets} />);
     for (const p of data.planets) {
       expect(html).toContain(p.name);
       for (const a of p.aliases) expect(html).toContain(a);
-      // the host's own cell: every fixture host is also part of its planet's name
-      if (p.host) expect(html).toContain(`<td>${p.host}</td>`);
     }
     expect(html).toContain(">NASA<");
     expect(html).toContain(">ExoFOP<");
@@ -53,16 +51,18 @@ describe("famous planets list", () => {
     expect(withRange).toContain("claims span 1.5 to 1.8");
   });
 
-  it("keeps the search spellings out of the pinned first column", () => {
-    // the first column is clipped on phones; the aliases get a column of their own
+  it("puts what the sources disagree on, and the archives, next to the name", () => {
+    // in the last of nine columns the disagreements were off the screen of every laptop
     const html = render(
-      <PlanetList planets={[{ ...base, aliases: ["Proxima b", "Proxima Centauri b"] }]} />,
+      <PlanetList
+        planets={[{ ...base, aliases: ["Proxima b", "Proxima Centauri b"], conflicts: ["teff_k"] }]}
+      />,
     );
-    const firstCell = html.match(/<tbody><tr><td>(.*?)<\/td>/)?.[1] ?? "";
-    expect(firstCell).toContain(base.name);
-    expect(firstCell).not.toContain("Proxima b");
-    expect(html).toContain(">Also written<");
-    expect(html).toContain("Proxima b, Proxima Centauri b");
+    const [first, second, third] = [...html.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1]);
+    expect(first).toContain(base.name);
+    expect(first).toContain("Proxima b, Proxima Centauri b");
+    expect(second).toContain("Host\u00a0Teff");
+    expect(third).toContain(">NASA<");
   });
 
   it("never prints the same number at both ends of a radius range", () => {
@@ -85,7 +85,7 @@ describe("famous planets list", () => {
     const html = render(
       <PlanetList planets={[{ ...base, conflicts: ["disposition", "planet_radius_re"] }]} />,
     );
-    expect(html).toContain("Disposition, Planet radius");
+    expect(html).toContain("Disposition, Planet\u00a0radius");
     expect(render(<PlanetList planets={[base]} />)).toContain(">nothing<");
   });
 

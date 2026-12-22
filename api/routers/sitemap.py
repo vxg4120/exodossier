@@ -11,9 +11,9 @@ The protocol caps a sitemap at 50,000 URLs; past ``CHUNK`` URLs, /sitemap.xml be
 index over /sitemap-1.xml, /sitemap-2.xml, ... The URL list is a handful of full-graph scans that
 change only with the nightly rebuild, so it is memoised (``api.cache``) for ``SITEMAP_TTL_S``,
 computed at start-up (api/main.py's lifespan) and again in the background once a rebuild is
-noticed (api/graph_stamp.py). Its connection gives up on the rebuild's lock rather than waiting,
-keeping the previous list in service. When the database cannot be asked and nothing is memoised
-yet, the static sections are served alone, marked not to be cached, and nothing is memoised.
+noticed (api/graph_stamp.py). When the database cannot be asked, the previous list stays in
+service; with nothing memoised yet, the static sections are served alone, marked not to be cached,
+and nothing is memoised.
 
 These routes sit outside /api and are registered before the SPA mount, so they win the match.
 """
@@ -30,7 +30,7 @@ from fastapi.responses import Response
 
 from api import famous, graph_stamp
 from api.cache import RefreshingCache
-from api.deps import bounded_db
+from api.deps import refresh_db
 from api.entity_head import target_path
 from api.queries import sitemap_targets
 from api.seo import load_routes, site_origin
@@ -97,9 +97,7 @@ def render_robots(origin: str) -> str:
 
 
 def _refresh() -> list[str]:
-    # full-graph scans: minutes are allowed, a lock held by the rebuild is not waited on
-    with bounded_db(connect_timeout_s=5, lock_timeout_ms=5000,
-                    statement_timeout_ms=300_000) as conn:
+    with refresh_db() as conn:
         # the famous planets are named confirmed planets, so sitemap_targets lists them already;
         # they are added by their own paths as well so that a change to its filter (or a famous
         # planet the graph holds as a candidate) cannot drop the pages /planets links to

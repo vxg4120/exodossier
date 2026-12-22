@@ -51,8 +51,8 @@ def _seed(conn):
         # Disposition fight: FALSE POSITIVE vs CONFIRMED.
         sa("candidate_id", cand, "disposition", "FP", "exofop_toi")
         sa("candidate_id", cand, "disposition", "CONFIRMED", "pscomppars")
-        # Teff conflict on the host: 5780 vs 3000 K (HZ-moving).
-        sa("star_id", star, "teff_k", "5780", "exofop_toi")
+        # Teff conflict on the host: 4200 vs 3000 K (HZ-moving). 5780 K would be TESS's default.
+        sa("star_id", star, "teff_k", "4200", "exofop_toi")
         sa("star_id", star, "teff_k", "3000", "ps")
     return star, cand
 
@@ -73,6 +73,7 @@ def test_report_detects_planted_conflicts(clean_graph):
     assert "exofop_toi=FALSE_POSITIVE" in md and "pscomppars=CONFIRMED" in md
     # Stellar-parameter (HZ) section rendered the Teff disagreement.
     assert "would move HZ membership" in md
+    assert "exofop_toi: 4200; ps: 3000" in md
 
 
 @pytest.mark.db

@@ -15,19 +15,24 @@ The honest science (framed everywhere, never overclaimed):
     propagated forward from its own epoch, so positions carry along-track error of many km
     (arcminutes to degrees on the sky). This answers "roughly which objects sweep this patch of
     sky", not operational, collision-grade questions. Objects with a recorded decay are left out.
-  * Frames are approximate: TEME is treated as inertial (no precession/nutation), no refraction.
+  * Frames are approximate: SGP4's own axes (TEME) are taken as the equator and equinox of date, to
+    which a target's J2000 position is carried. Nutation, aberration and refraction are left out.
+  * A satellite leaves a streak only while the Sun lights it and the sky is dark. Most satellites
+    that cross a target late at night are in the Earth's shadow, so each pass says whether it is
+    sunlit, and the window says whether the site is dark.
 
 Three endpoints:
   * ``/targets``               -- ExoDossier's own exoplanet hosts (famous + conflict-flagged) with
                                   coordinates, read from the local ``exo`` graph.
   * ``/congestion-astronomy``  -- the megaconstellation-vs-astronomy panel over the ``oei`` catalog.
   * ``/passes``                -- THE bridge: SGP4-propagate the LEO catalog (``oei``) over a window
-                                  and return satellites whose apparent (topocentric) position passes
-                                  within ``sep_deg`` of the target sightline while the target is up.
+                                  and return satellites whose apparent (topocentric) path comes
+                                  within ``sep_deg`` of the target sightline while the target is up,
+                                  which of them are in sunlight, and whether the site is dark.
 
-Compute is bounded: the LEO-payload catalog (~16k objects) is cached as pre-built SGP4 records and
-propagated with a single vectorised ``SatrecArray`` call over a coarse time grid, so a request runs
-in ~1-2s, not minutes. Timing is logged.
+Compute is bounded: the LEO-payload catalog (~16k objects) is cached as pre-built SGP4 records. A
+coarse time grid finds the stretches of path that may come close enough (``_approaches``), and only
+those are followed second by second, so a request runs in ~1-3s, not minutes. Timing is logged.
 """
 
 import datetime as dt
@@ -38,7 +43,7 @@ import time
 from collections import Counter
 from collections.abc import Container
 from contextlib import contextmanager
-from typing import Annotated
+from typing import Annotated, NamedTuple
 
 import numpy as np
 import psycopg
@@ -47,7 +52,7 @@ from sgp4.api import WGS72, Satrec, SatrecArray
 
 from api.cache import RefreshingCache
 from api.deps import get_db, get_oei_db
-from api.queries import _DISPO_CTE
+from api.queries import _DISPO_CTE, with_preferred_ids
 
 router = APIRouter(prefix="/twoskies", tags=["twoskies"])
 log = logging.getLogger("twoskies")
@@ -67,10 +72,17 @@ CAVEATS = [
     "Positions are ILLUSTRATIVE, not operational. The satellite element sets are refreshed from "
     "CelesTrak twice a day and from Space-Track once a day, and most have an epoch within the "
     "last day or two. Each set is propagated forward from its own epoch, so positions carry "
-    "along-track error of many kilometres, which is arcminutes to degrees on the sky. They are "
-    "good for roughly which objects cross this patch of sky, not for collision-grade avoidance.",
-    "Only LEO payloads are propagated (the streak/interference source). Coordinate frames are "
-    "approximate -- TEME treated as inertial, no precession/nutation/refraction correction.",
+    "along-track error of many kilometres, which is arcminutes to degrees on the sky and more the "
+    "further ahead the window is. They are good for roughly which objects cross this patch of sky, "
+    "not for collision-grade avoidance.",
+    "Every LEO payload whose computed path comes within the threshold while the target is up is "
+    "listed once, at its closest approach. The path is followed second by second. Rocket stages "
+    "and debris are not propagated. The target's catalog position is carried from the year 2000 to "
+    "the date of the forecast, and refraction is ignored.",
+    "A satellite leaves a streak only in sunlight. Each pass says whether the satellite is sunlit "
+    "or in the Earth's shadow at its closest approach, with the shadow taken as a cylinder as wide "
+    "as the Earth. The sky counts as dark while the Sun is more than 12 degrees below the site's "
+    "horizon. How bright a streak would be is not estimated.",
 ]
 
 # ---------------------------------------------------------------------------------------------
@@ -104,8 +116,8 @@ FAMOUS_HOSTS = [
 # ---------------------------------------------------------------------------------------------
 # Exoplanet-target queries (read-only, `exo` -- ExoDossier's OWN graph, so this is just get_db).
 # The targets come from the identity tables star + candidate, and a host's conflict flag comes
-# from the disposition conflict corpus: one of its candidates has sources that map to two or more
-# distinct canonical dispositions, which is the same set /conflicts lists and /api/stats counts.
+# from the disposition conflict corpus: the catalogs judge one of its candidates differently
+# (identity/disagree.py), which is the same set /conflicts lists and /api/stats counts.
 # A resolved AMBIGUOUS disposition is not that. It is the winning claim under the precedence
 # policy, and on 2026-11-13 every one of them came from a TFOPWG "APC" label that the sources
 # agreed on. Aggregation collapses each host to one sky point.
@@ -141,7 +153,8 @@ GROUP BY s.star_id, s.canonical_name, s.tic_id, s.ra_deg, s.dec_deg
 
 # Representative disposition per host: the best-known planet wins the label.
 _DISP_RANK = {
-    "CONFIRMED": 0, "KNOWN_PLANET": 1, "CANDIDATE": 2, "AMBIGUOUS": 3, "FALSE_POSITIVE": 4,
+    "CONFIRMED": 0, "KNOWN_PLANET": 1, "CONTROVERSIAL": 2, "CANDIDATE": 3, "AMBIGUOUS": 4,
+    "FALSE_POSITIVE": 5,
 }
 
 
@@ -179,8 +192,8 @@ def targets(
     """Curated exoplanet host stars with sky coordinates for the line-of-sight forecaster.
 
     Reads ExoDossier's OWN ``exo`` graph (star/candidate). Returns the famous benchmark systems plus
-    a slice of conflict-flagged hosts, which are hosts with a candidate whose sources map to two or
-    more distinct canonical dispositions. The slice lists the dramatic kind first (a FALSE
+    a slice of conflict-flagged hosts, which are hosts with a candidate that the catalogs judge
+    differently. The slice lists the dramatic kind first (a FALSE
     POSITIVE against a CONFIRMED or KNOWN PLANET), then the rest by host name. One row per host (a
     single sky point); ``has_conflict`` flags every host, famous or not, whose catalogs disagree on
     a candidate's disposition.
@@ -217,13 +230,14 @@ def targets(
     ]
 
     targets = famous + conflict
+    with_preferred_ids(db, targets)
     return {
         "targets": targets,
         "n_famous": len(famous),
         "n_conflict": len(conflict),
-        "note": "has_conflict marks a host with a candidate whose sources map to two or more "
-        "distinct canonical dispositions, which are the disposition conflicts that /conflicts "
-        "lists. Coordinates are ICRS from the exo star table.",
+        "note": "has_conflict marks a host with a candidate that the catalogs judge differently "
+        "(one says planet, another says candidate), which are the disposition conflicts that "
+        "/conflicts lists. Coordinates are ICRS from the exo star table.",
     }
 
 
@@ -415,12 +429,23 @@ _CACHE: dict = {"built_at": 0.0, "arr": None, "meta": None, "norads": None}
 _CACHE_TTL_S = 1800.0
 _CACHE_LOCK = threading.Lock()
 _BUILD_LOCK = threading.Lock()
-# Propagation holds (nsat x steps) float64 arrays, hundreds of MB for the real LEO catalog; two
-# at a time is the box's budget. A third request waits here rather than exhausting memory.
+# A forecast keeps one core busy for a second or more, so two at a time is the box's budget. A
+# third request waits here rather than taking the rest of the site's share.
 _PROPAGATE_SLOTS = threading.BoundedSemaphore(2)
 # The time grid is capped by steps, not only by window and step: a 180-minute window at a
-# 15-second step was 721 steps and ~1.5 GB; the step coarsens to keep the grid under this.
+# 15-second step was 721 passes over the whole catalog; the step coarsens to stay under this.
 MAX_STEPS = 241
+# SGP4 holds the interpreter for the length of a call, and every other request in the process
+# waits with it. Eight steps of the real catalog are about a tenth of a second, and they keep the
+# memory a forecast takes to about 30 MB.
+_STEPS_PER_CALL = 8
+# Margins for skipping a stretch of path without following it. They were measured on orbits from
+# 170 km up, with samples 120 s apart: the arc test then errs by less than 0.06 degrees, and a
+# satellite that rises and sets in between is less than 0.5 degrees below the horizon at both ends.
+_ARC_MARGIN_DEG = 0.5
+_HORIZON_MARGIN_DEG = 1.0
+# Nautical twilight has ended: time-series photometry starts about here.
+DARK_SUN_ALT_DEG = -12.0
 # Element sets mean something within days of their epoch; a start centuries away is a typo.
 MAX_START_OFFSET = dt.timedelta(days=3650)
 
@@ -432,12 +457,63 @@ def _to_jd(t: dt.datetime) -> float:
     return t.toordinal() + 1721424.5 + frac
 
 
-def _gmst_rad(jd_ut1: float) -> float:
-    """Greenwich Mean Sidereal Time (radians) for the TEME->ECEF rotation. UT1 ~ UTC."""
+def _gmst_rad(jd_ut1):
+    """Greenwich Mean Sidereal Time (radians) between Earth-fixed axes and TEME, for one Julian
+    date or an array of them. UT1 ~ UTC."""
     d = jd_ut1 - 2451545.0
     tc = d / 36525.0
     deg = 280.46061837 + 360.98564736629 * d + 0.000387933 * tc * tc - (tc * tc * tc) / 38710000.0
-    return math.radians(deg % 360.0)
+    return np.radians(deg % 360.0)
+
+
+def _star_direction(ra_deg: float, dec_deg: float, jd: float) -> np.ndarray:
+    """Unit vector towards a star of the catalogs, on the equator and equinox of date like the SGP4
+    positions. The catalogs give its place on the axes of the year 2000, and by 2026 the Earth's
+    own have turned 0.38 degrees away from those (precession, IAU 1976). Used as it stood in the
+    catalog, a target had one satellite in eight on its list at 1 degree that does not come so
+    close, and one in ten that does was left out. Nutation and aberration, which stay out, move a
+    star by less than 0.01 degrees."""
+    t = (jd - 2451545.0) / 36525.0
+    zeta, z, theta = (
+        math.radians((a + (b + c * t) * t) * t / 3600.0)
+        for a, b, c in (
+            (2306.2181, 0.30188, 0.017998),
+            (2306.2181, 1.09468, 0.018203),
+            (2004.3109, -0.42665, -0.041833),
+        )
+    )
+    ra, dec = math.radians(ra_deg) + zeta, math.radians(dec_deg)
+    x = math.cos(theta) * math.cos(dec) * math.cos(ra) - math.sin(theta) * math.sin(dec)
+    y = math.cos(dec) * math.sin(ra)
+    up = math.sin(theta) * math.cos(dec) * math.cos(ra) + math.cos(theta) * math.sin(dec)
+    return np.array([
+        x * math.cos(z) - y * math.sin(z), x * math.sin(z) + y * math.cos(z), up,
+    ])
+
+
+def _sun_direction(jd: np.ndarray) -> np.ndarray:
+    """Unit vectors towards the Sun, (n, 3), on the equator and equinox of date like the SGP4
+    positions. The low-precision formula of the Astronomical Almanac: within 0.013 degrees of
+    astropy between 1950 and 2050, where the question is only whether something is lit."""
+    n = jd - 2451545.0
+    anomaly = np.radians(357.528 + 0.9856003 * n)
+    longitude = np.radians(
+        280.460 + 0.9856474 * n + 1.915 * np.sin(anomaly) + 0.020 * np.sin(2.0 * anomaly)
+    )
+    tilt = np.radians(23.439 - 0.0000004 * n)
+    return np.stack([
+        np.cos(longitude),
+        np.cos(tilt) * np.sin(longitude),
+        np.sin(tilt) * np.sin(longitude),
+    ], axis=-1)
+
+
+def _in_sunlight(pos_km: np.ndarray, sun: np.ndarray) -> np.ndarray:
+    """Whether a satellite at each inertial position is outside the Earth's shadow, taken as a
+    cylinder as wide as the Earth: on the day side, or farther from the shadow's axis than that."""
+    along = (pos_km * sun).sum(axis=-1)
+    off_axis_sq = (pos_km * pos_km).sum(axis=-1) - along * along
+    return (along > 0.0) | (off_axis_sq > _WGS84_A**2)
 
 
 def _observer_ecef(lat_deg: float, lon_deg: float, elev_km: float) -> tuple[np.ndarray, np.ndarray]:
@@ -482,6 +558,7 @@ def _build_satrecs(rows: list[dict]) -> tuple[SatrecArray, list[dict], np.ndarra
             "name": r["canonical_name"],
             "satellite_id": r["satellite_id"],
             "alt_km": round((float(r["perigee_km"]) + float(r["apogee_km"])) / 2.0, 1),
+            "satrec": s,  # a SatrecArray cannot be cut, so the few to follow are gathered again
         })
     norads = np.array([m["norad"] for m in meta])
     return SatrecArray(satrecs), meta, norads
@@ -540,13 +617,136 @@ def _parse_datetime(value: str | None) -> dt.datetime:
 
 def _time_grid(window_min: int, step_sec: int) -> tuple[int, int]:
     """(steps, step_sec) for a window: the requested step, coarsened as needed so the grid
-    never exceeds MAX_STEPS points."""
+    never exceeds MAX_STEPS points. The grid reaches the end of the window: when the step does not
+    divide it, the last step is the shorter one."""
     step = step_sec
-    steps = int(round(window_min * 60 / step)) + 1
+    steps = math.ceil(window_min * 60 / step) + 1
     if steps > MAX_STEPS:
         step = math.ceil(window_min * 60 / (MAX_STEPS - 1))
-        steps = int(round(window_min * 60 / step)) + 1
+        steps = math.ceil(window_min * 60 / step) + 1
     return steps, step
+
+
+class _Window(NamedTuple):
+    """An observing window second by second, in the frame SGP4 returns positions in (TEME, taken as
+    inertial). There the target stands still, and the site is carried round by the Earth."""
+
+    jd: np.ndarray  # the day and the fraction of it, apart for SGP4's precision
+    fr: np.ndarray
+    site: np.ndarray  # (n, 3), km from the centre of the Earth
+    up: np.ndarray  # (n, 3), the local vertical
+    sun: np.ndarray  # (n, 3), towards the Sun
+
+
+def _window(start: dt.datetime, seconds: int, lat: float, lon: float, elev_km: float) -> _Window:
+    t = _to_jd(start)
+    day = math.floor(t - 0.5) + 0.5
+    fr = (t - day) + np.arange(seconds + 1) / 86400.0
+    gmst = _gmst_rad(day + fr)
+    cg, sg = np.cos(gmst), np.sin(gmst)
+
+    def turned(v):  # an Earth-fixed vector as the Earth carries it round
+        return np.stack([cg * v[0] - sg * v[1], sg * v[0] + cg * v[1], np.full_like(cg, v[2])], 1)
+
+    pos, up = _observer_ecef(lat, lon, elev_km)
+    return _Window(np.full(fr.size, day), fr, turned(pos), turned(up), _sun_direction(day + fr))
+
+
+def _altitude_deg(direction: np.ndarray, up: np.ndarray) -> np.ndarray:
+    return np.degrees(np.arcsin(np.clip((direction * up).sum(axis=-1), -1.0, 1.0)))
+
+
+def _angle_deg(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """The angle between unit vectors, from their chord: exact for the small ones too."""
+    return np.degrees(2.0 * np.arcsin(np.clip(np.linalg.norm(a - b, axis=-1) / 2.0, 0.0, 1.0)))
+
+
+class _Approaches(NamedTuple):
+    """Each satellite's closest approach to the target, one row per satellite of the catalog."""
+
+    sep_deg: np.ndarray  # infinite when it never came near while the target was up
+    second: np.ndarray  # into the window
+    alt_deg: np.ndarray
+    sunlit: np.ndarray
+
+
+def _approaches(
+    arr: SatrecArray, meta: list[dict], window: _Window, grid: np.ndarray,
+    target: np.ndarray, target_up: np.ndarray, sep_deg: float,
+) -> _Approaches:
+    """The closest approach of every satellite whose path comes within ``sep_deg`` of the target
+    while the target and the satellite are both up.
+
+    Overhead, a satellite in a low orbit moves more than 20 degrees in 30 seconds, so the distance
+    at the nearest sample says little about how close the path came: about half of the crossings
+    within 5 degrees used to fall between two samples. The path between two samples is all but a
+    great circle, and no point of it can be nearer to the target than half of (the two separations
+    less the arc between them). The stretches that pass this test, fewer than one in a hundred,
+    are propagated again second by second. A satellite can still move 0.8 degrees in one second,
+    so the closest approach is taken on the line between two neighbouring seconds.
+    """
+    found = _Approaches(
+        np.full(len(meta), np.inf), np.zeros(len(meta)), np.zeros(len(meta)),
+        np.zeros(len(meta), dtype=bool),
+    )
+
+    def look(sats: SatrecArray, at: np.ndarray):
+        err, pos, _vel = sats.sgp4(window.jd[at], window.fr[at])
+        ok = err == 0
+        pos = np.nan_to_num(pos)  # an SGP4 error leaves NaN; ``ok`` is what rules the sample out
+        way = pos - window.site[at]
+        way /= np.linalg.norm(way, axis=-1, keepdims=True)
+        return ok, pos, way, _altitude_deg(way, window.up[at])
+
+    for first in range(0, grid.size - 1, _STEPS_PER_CALL):
+        at = grid[first : first + _STEPS_PER_CALL + 1]
+        if not target_up[at[0] : at[-1] + 1].any():
+            continue
+        ok, _, way, alt = look(arr, at)
+        sep = _angle_deg(way, target)
+        nearest = (sep[:, :-1] + sep[:, 1:] - _angle_deg(way[:, :-1], way[:, 1:])) / 2.0
+        seen = ok & (alt > -_HORIZON_MARGIN_DEG)
+        follow = (seen[:, :-1] | seen[:, 1:]) & (
+            (nearest < sep_deg + _ARC_MARGIN_DEG) | ~ok[:, :-1] | ~ok[:, 1:]
+        )
+        for k in range(at.size - 1):
+            fine = np.arange(at[k], at[k + 1] + 1)
+            who = np.nonzero(follow[:, k])[0]
+            if who.size and target_up[fine].any():
+                few = SatrecArray([meta[i]["satrec"] for i in who])
+                _follow(found, who, look(few, fine), window, fine, target, target_up[fine])
+    return found
+
+
+def _follow(found: _Approaches, who, looked, window: _Window, fine, target, target_up) -> None:
+    """Keep the closest approach of the satellites ``who`` over the seconds ``fine`` when it beats
+    what an earlier stretch of the window gave."""
+    ok, pos, way, alt = looked
+    ok = ok & (alt > 0.0) & target_up
+    a, b = way[:, :-1], way[:, 1:]
+    line = b - a
+    # How far along the line between two seconds the target is nearest. A second at which either
+    # of the two was down keeps the point at the other end.
+    part = ((target - a) * line).sum(axis=-1) / np.maximum((line * line).sum(axis=-1), 1e-18)
+    part = np.clip(part, np.where(ok[:, :-1], 0.0, 1.0), np.where(ok[:, 1:], 1.0, 0.0))
+    point = a + part[..., None] * line
+    point /= np.linalg.norm(point, axis=-1, keepdims=True)
+    sep = np.where(ok[:, :-1] | ok[:, 1:], _angle_deg(point, target), np.inf)
+    row, col = np.arange(who.size), sep.argmin(axis=1)
+    nearer = sep[row, col] < found.sep_deg[who]
+    row, col, who = row[nearer], col[nearer], who[nearer]
+    part = part[row, col]
+    there = pos[row, col] + part[:, None] * (pos[row, col + 1] - pos[row, col])
+    found.sep_deg[who] = sep[row, col]
+    found.second[who] = fine[col] + part
+    found.alt_deg[who] = _altitude_deg(point[row, col], window.up[fine[col]])
+    found.sunlit[who] = _in_sunlight(there, window.sun[fine[col]])
+
+
+def _runs(flags: np.ndarray) -> list[tuple[int, int]]:
+    """(first, last) index of every unbroken run of true values."""
+    edges = np.flatnonzero(np.diff(np.concatenate([[False], flags, [False]]).astype(np.int8)))
+    return [(int(a), int(b) - 1) for a, b in zip(edges[::2], edges[1::2], strict=True)]
 
 
 @router.get("/passes")
@@ -561,17 +761,23 @@ def passes(
     lat: Annotated[float | None, Query(ge=-90.0, le=90.0, description="override, deg")] = None,
     lon: Annotated[float | None, Query(ge=-180.0, le=180.0, description="override, degE")] = None,
     elev_km: Annotated[float | None, Query(ge=-0.5, le=6.0, description="override, km")] = None,
-    step_sec: Annotated[int, Query(ge=15, le=120, description="time step, seconds")] = 30,
+    step_sec: Annotated[int, Query(ge=15, le=120, description="step of the search, s")] = 120,
     min_alt_deg: Annotated[float, Query(ge=0.0, le=80.0, description="target-up gate, deg")] = 20.0,
     max_results: Annotated[int, Query(ge=1, le=2000, description="cap pass list")] = 300,
 ):
-    """Satellites whose apparent position passes within ``sep_deg`` of the target line of sight.
+    """Satellites whose apparent path comes within ``sep_deg`` of the target line of sight.
 
-    SGP4-propagates the LEO-payload catalog (``oei``) over ``window_min`` at ``step_sec`` from the
-    given UTC time, converts each object to the observatory's topocentric frame, and reports
-    every object whose closest approach to the target sightline falls under the threshold *while the
-    target is above ``min_alt_deg``* (you observe -- and are contaminated -- only when it is up).
-    One row per satellite at its closest approach. ILLUSTRATIVE, not operational (see caveats).
+    SGP4-propagates the LEO-payload catalog (``oei``) over ``window_min`` from the given UTC time
+    and reports every object whose path, seen from the observatory, comes closer to the target
+    than the threshold *while the target is above ``min_alt_deg``* (you observe -- and are
+    contaminated -- only when it is up). One row per satellite at its closest approach.
+    ``step_sec`` is the step of the search and not of the answer: the stretches that may hold a
+    crossing are followed second by second whatever it is, so the default is the cheapest one.
+
+    Which of them can leave a streak is a second question, answered beside the first: ``sunlit``
+    says whether the satellite is outside the Earth's shadow, ``dark`` whether the Sun is more than
+    12 degrees below the site's horizon, for each pass and for the whole window. A forecast for
+    daylight still lists its crossings, and says so. ILLUSTRATIVE, not operational (see caveats).
     """
     if lat is not None and lon is not None:
         site_name = "Custom site"
@@ -585,80 +791,32 @@ def passes(
         if elev_km is not None:
             s_elev = elev_km
 
-    start = _parse_datetime(datetime)
+    start = _parse_datetime(datetime).replace(microsecond=0)
     steps, step_sec = _time_grid(window_min, step_sec)
+    seconds = window_min * 60
     t_wall = time.time()
 
     arr, meta, norads, rebuilt = _get_catalog(db)
     if not meta:
         raise HTTPException(status_code=503, detail="no LEO element sets available to propagate")
 
-    obs_ecef, up = _observer_ecef(s_lat, s_lon, s_elev)
-
-    # --- time grid (Julian date, split day + fraction for SGP4 precision) ---
-    jd = np.empty(steps)
-    fr = np.empty(steps)
-    for i in range(steps):
-        j = _to_jd(start + dt.timedelta(seconds=step_sec * i))
-        jd[i] = math.floor(j - 0.5) + 0.5
-        fr[i] = j - jd[i]
+    # The site, the target's height and the Sun's cost nothing to have at every second.
+    window = _window(start, seconds, s_lat, s_lon, s_elev)
+    target = _star_direction(ra, dec, _to_jd(start))
+    tgt_alt = _altitude_deg(target, window.up)
+    target_up = tgt_alt >= min_alt_deg
+    sun_alt = _altitude_deg(window.sun, window.up)
+    dark = sun_alt < DARK_SUN_ALT_DEG
 
     t_prop = time.time()
-    # The slot brackets the propagation AND the (nsat x nt) geometry after it: those float64
-    # planes are what a request's memory is made of, so each is dropped as soon as the next is
-    # built and the lot is reduced to per-satellite vectors before the slot is released.
     with _PROPAGATE_SLOTS:
-        err, rpos, _vel = arr.sgp4(jd, fr)  # rpos: (nsat, nt, 3) TEME km; err: (nsat, nt)
-        del _vel  # velocities are never read; the array is as large as the positions
-        prop_ms = (time.time() - t_prop) * 1000.0
+        found = _approaches(
+            arr, meta, window, np.minimum(np.arange(steps) * step_sec, seconds),
+            target, target_up, sep_deg,
+        )
+    prop_ms = (time.time() - t_prop) * 1000.0
 
-        # --- TEME -> ECEF (rotate about z by GMST), then topocentric geometry ---
-        gmst = np.array([_gmst_rad(jd[i] + fr[i]) for i in range(steps)])
-        cg, sg = np.cos(gmst), np.sin(gmst)
-        x, y, z = rpos[:, :, 0], rpos[:, :, 1], rpos[:, :, 2]
-        tx = (cg * x + sg * y) - obs_ecef[0]
-        ty = (-sg * x + cg * y) - obs_ecef[1]
-        tz = z - obs_ecef[2]
-        del rpos, x, y, z
-        rng = np.sqrt(tx * tx + ty * ty + tz * tz)
-        ux, uy, uz = tx / rng, ty / rng, tz / rng
-        del tx, ty, tz, rng
-        sat_alt = np.arcsin(np.clip(ux * up[0] + uy * up[1] + uz * up[2], -1.0, 1.0))  # (nsat, nt)
-
-        # Target sightline: ICRS unit vector, rotated into ECEF at each step (same GMST rotation).
-        ra_r, dec_r = math.radians(ra), math.radians(dec)
-        ti = np.array([
-            math.cos(dec_r) * math.cos(ra_r),
-            math.cos(dec_r) * math.sin(ra_r),
-            math.sin(dec_r),
-        ])
-        gx = cg * ti[0] + sg * ti[1]
-        gy = -sg * ti[0] + cg * ti[1]
-        gz = np.full(steps, ti[2])
-        # target altitude (deg) at each step, shape (nt,)
-        tgt_alt = np.degrees(np.arcsin(np.clip(gx * up[0] + gy * up[1] + gz * up[2], -1.0, 1.0)))
-
-        dot = np.clip(ux * gx[None, :] + uy * gy[None, :] + uz * gz[None, :], -1.0, 1.0)
-        del ux, uy, uz
-        sep = np.degrees(np.arccos(dot))  # (nsat, nt)
-        del dot
-
-        # Only count steps where the TARGET is observable and the satellite is above the horizon.
-        target_up = tgt_alt >= min_alt_deg  # (nt,)
-        qualifying = target_up[None, :] & (sat_alt > 0.0) & (err == 0)
-        del err
-        sep_masked = np.where(qualifying, sep, np.inf)
-        del sep, qualifying
-        closest = sep_masked.min(axis=1)  # (nsat,)
-        j_best = sep_masked.argmin(axis=1)  # (nsat,) the step of each closest approach
-        del sep_masked
-        alt_at_best = sat_alt[np.arange(sat_alt.shape[0]), j_best]  # (nsat,) rad
-        del sat_alt
-
-    target_max_alt = float(tgt_alt.max())
-    target_visible = bool(target_up.any())
-
-    hit_idx = np.nonzero(closest < sep_deg)[0]
+    hit_idx = np.nonzero(found.sep_deg < sep_deg)[0]
     n_found = int(hit_idx.size)
 
     # Operator labels only for the hits (a small, targeted lookup -- keeps the catalog fetch lean).
@@ -674,10 +832,13 @@ def passes(
             )
             op_by_id = {r["satellite_id"]: r["operator"] for r in cur.fetchall()}
 
+    def utc(second: int) -> str:
+        return (start + dt.timedelta(seconds=second)).isoformat().replace("+00:00", "Z")
+
     passes_out: list[dict] = []
     tally: Counter[str] = Counter()
     for i in hit_idx:
-        j = int(j_best[i])
+        second = int(round(found.second[i]))
         m = meta[i]
         operator = op_by_id.get(m["satellite_id"])
         tally[operator or "Unattributed"] += 1
@@ -686,13 +847,19 @@ def passes(
             "name": m["name"],
             "operator": operator,
             "alt_km": m["alt_km"],
-            "closest_sep_deg": round(float(closest[i]), 3),
-            "alt_deg": round(float(math.degrees(alt_at_best[i])), 2),
-            "time_utc": (
-                start + dt.timedelta(seconds=step_sec * j)
-            ).isoformat().replace("+00:00", "Z"),
+            "closest_sep_deg": round(float(found.sep_deg[i]), 3),
+            "alt_deg": round(float(found.alt_deg[i]), 2),
+            "time_utc": utc(second),
+            "sunlit": bool(found.sunlit[i]),
+            "dark": bool(dark[second]),
         })
+    n_sunlit = sum(p["sunlit"] for p in passes_out)
+    n_streaks = sum(p["sunlit"] and p["dark"] for p in passes_out)
 
+    if n_found > max_results:
+        # what can leave a streak is what the list is for, so the cap takes the others first
+        passes_out.sort(key=lambda p: (not (p["sunlit"] and p["dark"]), p["closest_sep_deg"]))
+        del passes_out[max_results:]
     passes_out.sort(key=lambda p: p["closest_sep_deg"])
     elapsed_ms = round((time.time() - t_wall) * 1000.0, 1)
     log.info(
@@ -710,22 +877,29 @@ def passes(
         "site": {"key": None if (lat is not None and lon is not None) else site,
                  "name": site_name, "lat_deg": s_lat, "lon_deg": s_lon, "elev_km": s_elev},
         "window": {
-            "start_utc": start.isoformat().replace("+00:00", "Z"),
-            "end_utc": (
-                start + dt.timedelta(minutes=window_min)
-            ).isoformat().replace("+00:00", "Z"),
+            "start_utc": utc(0),
+            "end_utc": utc(seconds),
             "window_min": window_min,
             "step_sec": step_sec,
             "steps": steps,
         },
         "sep_deg": sep_deg,
         "min_alt_deg": min_alt_deg,
-        "target_visible": target_visible,
-        "target_max_alt_deg": round(target_max_alt, 1),
+        "target_visible": bool(target_up.any()),
+        "target_max_alt_deg": round(float(tgt_alt.max()), 1),
+        "sun_alt_deg": {
+            "start": round(float(sun_alt[0]), 1),
+            "middle": round(float(sun_alt[seconds // 2]), 1),
+            "end": round(float(sun_alt[-1]), 1),
+        },
+        "dark": bool(dark.all()),
+        "dark_parts": [{"start_utc": utc(a), "end_utc": utc(b)} for a, b in _runs(dark)],
         "n_considered": len(meta),
         "n_found": n_found,
+        "n_sunlit": n_sunlit,
+        "n_streaks": n_streaks,
         "truncated": n_found > max_results,
-        "passes": passes_out[:max_results],
+        "passes": passes_out,
         "operator_tally": operator_tally,
         "elapsed_ms": elapsed_ms,
         "caveats": CAVEATS,

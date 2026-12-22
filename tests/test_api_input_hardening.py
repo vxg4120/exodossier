@@ -75,6 +75,16 @@ def test_time_grid_is_capped_by_coarsening_the_step():
     assert step >= 45
 
 
+@pytest.mark.parametrize("step_sec", [15, 50, 90, 120])
+def test_the_time_grid_reaches_the_end_of_every_window(step_sec):
+    # a step that does not divide the window used to be rounded, and what crossed after the last
+    # whole one was never looked at: up to a minute at 120 seconds
+    for window_min in range(1, 181):
+        steps, step = twoskies._time_grid(window_min, step_sec)
+        assert steps <= twoskies.MAX_STEPS
+        assert (steps - 2) * step < window_min * 60 <= (steps - 1) * step
+
+
 def test_canonical_percent_encodes_a_param_with_a_space():
     out, status = render_head(SHELL, "/target/TOI-1836 b")  # the ASGI path is decoded
     assert status == 200

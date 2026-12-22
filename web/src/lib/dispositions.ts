@@ -4,11 +4,18 @@
 export interface DispositionMeta {
   className: string;
   label: string;
+  /** What the word means, for one that needs it. */
+  title?: string;
 }
 
 const DISPOSITIONS: Record<string, DispositionMeta> = {
   CONFIRMED: { className: "disp-confirmed", label: "Confirmed" },
   KNOWN_PLANET: { className: "disp-known", label: "Known planet" },
+  CONTROVERSIAL: {
+    className: "disp-ambiguous",
+    label: "Controversial",
+    title: "NASA lists it as a planet and marks that papers have questioned it",
+  },
   CANDIDATE: { className: "disp-candidate", label: "Candidate" },
   AMBIGUOUS: { className: "disp-ambiguous", label: "Ambiguous" },
   FALSE_POSITIVE: { className: "disp-fp", label: "False positive" },
@@ -19,6 +26,27 @@ export function dispositionMeta(disposition: string | null | undefined): Disposi
   return (
     DISPOSITIONS[disposition.toUpperCase()] ?? { className: "disp-unknown", label: disposition }
   );
+}
+
+/** Where a verdict stands in a list of them: from planet to not a planet, unknown words last. */
+export function dispositionRank(disposition: string | null | undefined): number {
+  const i = Object.keys(DISPOSITIONS).indexOf((disposition ?? "").toUpperCase());
+  return i < 0 ? Infinity : i;
+}
+
+/* A source as a reader knows it, where its code alone would not say (api/entity_head.py has the
+   same names for the server-rendered page). */
+const SOURCE_NAMES: Record<string, string> = {
+  pscomppars: "NASA Archive, composite table",
+  ps: "NASA Archive, per publication",
+  nea_toi: "NASA TOI table",
+  exofop_toi: "ExoFOP TOI list",
+  exofop_ctoi: "ExoFOP CTOI list",
+  koi: "Kepler KOI table",
+};
+
+export function sourceName(source: string): string {
+  return SOURCE_NAMES[source.toLowerCase()] ?? source;
 }
 
 /** Provenance source -> left-tick class. exofop_toi/exofop_ctoi share the ExoFOP tick, etc. */

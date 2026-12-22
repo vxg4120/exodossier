@@ -31,18 +31,21 @@ follow-up prioritization.*
 ## Wave 1 — the conflict report (built)
 
 From one polite pull each of ExoFOP (TOI/CTOI) and the NASA Exoplanet Archive TAP (ps, pscomppars,
-TOI, KOI cumulative):
+TOI, KOI cumulative), on July 15, 2026:
 
 - **20,341 stars** and **23,031 candidates** resolved, with **76,534 crosswalk identifiers** and
   **684,210 source assertions** — every merge audited in `merge_log` (no silent merges).
-- **3,274 candidates** carry **conflicting dispositions** across sources; **3** are the dramatic kind
-  — one catalog calls it a FALSE POSITIVE while another calls it CONFIRMED (e.g. *Kepler-1517 b*,
-  *TOI-1836 c*).
-- **3,614 candidates** disagree on planet radius by >10% across sources — exactly where
-  rocky-vs-sub-Neptune classification flips as Gaia parallax revisions propagate into stellar (then
-  planetary) radii.
+- **Dispositions**: candidates that the catalogs judge differently. A planet to one is a candidate or
+  a false positive to another; in the dramatic kind one catalog calls it a FALSE POSITIVE and another
+  CONFIRMED (e.g. *Kepler-1517 b*, *TOI-1836 c*).
+- **Planet radius**: planets whose radius differs by more than 10% between sources. A transit
+  measures the planet against its star, so often the gap is the star's. The widest are fits that
+  went wrong in automatic catalogs.
 
-Regenerate it with `make report` → [`docs/reports/conflict_report.md`](docs/reports/conflict_report.md).
+The site has today's counts (`/conflicts`, `/api/stats`). The first report, of July 15, 2026,
+counted 3,274 (3 dramatic) and 3,614 by a wider rule, so its figures do not compare with them:
+[`identity/disagree.py`](identity/disagree.py) says what no longer counts and why. Regenerate the
+report with `make report` → [`docs/reports/conflict_report.md`](docs/reports/conflict_report.md).
 *Nobody agrees on a planet.*
 
 ## Status
@@ -73,30 +76,53 @@ copy disagrees.
 - **Overview (`/`)** — what changed across the retained archive snapshots: the confirmed list's
   growth, what the new planets look like and who found them, TESS follow-up verdicts, the
   candidate queue, the conflict corpus and the dramatic cases, then the graph under the hood.
-- **Search (`/search`)** — resolve any star or candidate by TIC, TOI, CTOI, KOI, planet name or
-  host name.
-- **Target (`/target/:id`)** — one candidate and its host: the identifier crosswalk, what every
-  source asserts about each attribute (the who-says-what table), and where they disagree.
-- **Conflicts (`/conflicts`)** — the browsable corpus: disposition, planet-radius and host Teff
-  disagreements, every row linking to the target.
+- **Search (`/search`)** — find a planet by its name, its host's name or a TIC, TOI, CTOI, KOI or
+  KIC number, however it is written: `Kepler-452b`, `TOI-700.02`, `51 Pegasi b` (the rules are in
+  `api/spellings.py`, and the same ones open `/target/…` and answer the MCP tools).
+- **Target (`/target/:id`)** — one candidate and its host: the identifier crosswalk with links to
+  the archives' own pages, what every source asserts about each attribute (the who-says-what table:
+  each value with its paper, the claims drawn on one axis, all of it as a CSV file), and where they
+  disagree. Any spelling opens it, and the page then takes the planet's own address.
+- **Conflicts (`/conflicts`)** — the browsable corpus: disposition, planet-radius, orbital-period and
+  host Teff disagreements, every row linking to the target. A field finds a planet or a host in a
+  list, and the rows it leaves can be downloaded as CSV.
 - **Light curves (`/lightcurves`)** — the pipeline's transit-recovery results, graded against the
   catalog period.
 - **Follow-up (`/followup`)** — for a candidate you want to confirm from the ground, which tracked
-  satellites cross its line of sight during your observing window (joins the hosts to the
+  satellites cross its line of sight during your observing window, which of them are in sunlight
+  and can leave a streak, and when the target is next up in a dark sky (joins the hosts to the
   satellite graph; illustrative, not operational).
+- **Roman telescope (`/roman`)** — which of the catalogued stars the Nancy Grace Roman Space Telescope
+  has already imaged, from its public files at MAST, and the planets it discovers as the Archive
+  lists them (spec: [`docs/specs/roman.md`](docs/specs/roman.md)).
 - **About (`/about`)** — what the conflicts mean, how they are computed, and whose data it is.
 
 Endpoints: `/api/health`, `/api/stats`, `/api/stories`, `/api/search?q=`, `/api/target/{id}`,
-`/api/conflicts?type=disposition|radius|teff&limit&offset`, `/api/attribution`,
-`/api/lightcurves/*`, `/api/twoskies/*`. For crawlers, `/robots.txt` and `/sitemap.xml` (the
-sections plus every named confirmed planet and every planet or host with a recorded conflict, at
-its one canonical address; a sitemap index over `/sitemap-N.xml` past 45,000 URLs), and each
+`/api/conflicts?type=disposition|radius|period|teff&q&dramatic&limit&offset`,
+`/api/conflicts.csv?type&q&dramatic`, `/api/attribution`,
+`/api/lightcurves/*`, `/api/twoskies/*`, `/api/roman`, `/api/roman/sky`,
+`/api/roman/targets?kind&limit&offset`, `/api/target/{id}/roman`. Every row that names a planet
+carries `preferred_id`, the identifier to link by: the nightly rebuild numbers the candidates again,
+so a `candidate_id` opens another planet the next day (in the web app `web/src/lib/planetLink.ts`
+builds every such link). For crawlers, `/robots.txt` and `/sitemap.xml` (the
+sections plus every named planet (confirmed, known or controversial) and every planet or host with a
+recorded conflict, at its one canonical address; a sitemap index over `/sitemap-N.xml` past 45,000
+URLs), and each
 `/target/:id` is served with the planet's own title, description, canonical and JSON-LD. The
-MCP server in [`mcp/`](mcp/README.md) exposes the same graph to agents as five read-only tools.
+MCP server in [`mcp/`](mcp/README.md) exposes the same graph to agents as eight read-only tools.
 
 CI (`.github/workflows/ci.yml`) runs ruff and the network-free unit tests, a Postgres 16 job that
 migrates the schema and runs the full suite (tests marked `graph` need a built catalog and skip on
-the empty database), and the web build.
+the empty database), and the web build. A last job builds the Docker image, starts it with its own
+command on an empty database and runs the nightly's steps in it, because that image is what the
+server runs.
+
+The image brings the database up to date before it serves (`python scripts/migrate.py --wait 60`),
+so `docker compose up -d --build` is the whole deploy. The first nightly refresh after it fills any
+new tables. A database that cannot be migrated does not keep the site down: it is served anyway,
+most pages fail until the schema is there, and the container tries again every five minutes.
+`/api/health` does not look at the database, so after a deploy check that
+`docker compose logs exo-api | grep '!!'` prints nothing.
 
 ## Quickstart
 
@@ -110,6 +136,18 @@ make report      # regenerate the conflict report
 make test        # pytest (-W error), then `make lint`
 ```
 
+An ingest refuses an answer that is not the whole table: an error page, a header with no rows, a
+file cut off inside a row, or fewer than 90% of the rows of the last good pull. The feed's ledger row
+then says `error`, `ingest_all.py` exits 1 after trying every other feed, the graph keeps the
+previous snapshot and the next run asks again. When an archive's table really did shrink that much,
+accept it once, by the endpoint named in the message:
+
+```bash
+EXO_ACCEPT_SHRINK=tap_ps python scripts/ingest_all.py
+# on the server
+docker compose exec -T -e EXO_ACCEPT_SHRINK=tap_ps exo-api python scripts/ingest_all.py
+```
+
 ## Data sources and attribution
 
 The public repo ships **code, schema, and derived aggregates/reports only — never raw catalog
@@ -120,6 +158,11 @@ dumps.** `data/` is gitignored. Each source keeps its own terms:
   the archive and its dataset DOI. <https://exoplanetarchive.ipac.caltech.edu/>
 - **ExoFOP-TESS** (the TESS Follow-up Observing Program working group archive) — TOI and CTOI lists.
   Attribution required; cite ExoFOP-TESS and the relevant TFOPWG. <https://exofop.ipac.caltech.edu/tess/>
+- **MAST** (the Mikulski Archive for Space Telescopes, STScI) — the list of the Roman Space Telescope's
+  public exposures and their detector outlines. Roman data are public as soon as they are processed.
+  The mission's
+  [citation guidelines](https://roman-docs.stsci.edu/roman-acknowledgements-and-citation-guidelines)
+  ask for the IDs of the observing programs; `/roman` lists them.
 
 ## Design notes
 

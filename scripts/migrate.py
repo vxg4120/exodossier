@@ -1,15 +1,25 @@
 """Tiny migration runner (ported from the satellite platform's scripts/migrate.py).
 
-Applies db/migrations/*.sql in filename order on an autocommit connection. Records applied
-filenames in schema_migrations so re-runs are no-ops (idempotent). Executes each file's full
-content in a single execute() call — psycopg allows multiple statements per execute on autocommit
-connections.
+Applies db/migrations/*.sql in filename order and records each applied filename in
+schema_migrations, so re-runs are no-ops. A file and its record are one transaction: a file that
+fails leaves nothing behind and is tried again on the next run. One runner works at a time (an
+advisory lock); a second waits, then finds nothing left to do.
+
+The image runs ``python scripts/migrate.py --wait 60`` before it serves, so a new version never
+meets an old schema: for up to that many seconds it tries again when the database is not up yet or
+when a table it has to change is in use (the nightly rebuild, a long read), instead of queueing
+every reader behind its own lock request for as long as that takes.
 """
 
+import argparse
 import pathlib
 import sys
+import time
+from collections.abc import Callable
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+
+import psycopg
 
 from common.db import get_autocommit_conn
 
@@ -22,14 +32,35 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 """
 
+LOCK_KEY = 700_008  # any constant; only this script takes it
+LOCK_TIMEOUT = "10s"
+RETRY_S = 1.0
 
-def main() -> None:
-    conn = get_autocommit_conn()
+
+def _again(attempt: Callable, deadline: float, retry_on: type[Exception], waiting: str):
+    """``attempt()``, repeated while it raises ``retry_on`` and ``deadline`` has not passed."""
+    while True:
+        try:
+            return attempt()
+        except retry_on:
+            if time.monotonic() >= deadline:
+                raise
+            print(f"wait  {waiting}")
+            time.sleep(RETRY_S)
+
+
+def migrate(wait_s: float = 0.0) -> None:
+    deadline = time.monotonic() + wait_s
+    locked = psycopg.errors.LockNotAvailable
+    conn = _again(get_autocommit_conn, deadline, psycopg.OperationalError,
+                  "the database is not accepting connections yet")
     try:
-        with conn.cursor() as cur:
-            cur.execute(CREATE_SCHEMA_MIGRATIONS)
-            cur.execute("SELECT filename FROM schema_migrations")
-            applied = {row[0] for row in cur.fetchall()}
+        if wait_s:
+            conn.execute("SELECT set_config('lock_timeout', %s, false)", (LOCK_TIMEOUT,))
+        _again(lambda: conn.execute("SELECT pg_advisory_lock(%s)", (LOCK_KEY,)), deadline, locked,
+               "another migration is running")
+        conn.execute(CREATE_SCHEMA_MIGRATIONS)
+        applied = {row[0] for row in conn.execute("SELECT filename FROM schema_migrations")}
 
         migration_files = sorted(MIGRATIONS_DIR.glob("*.sql"))
         if not migration_files:
@@ -40,15 +71,24 @@ def main() -> None:
             if path.name in applied:
                 print(f"skip  {path.name} (already applied)")
                 continue
-            sql = path.read_text()
-            with conn.cursor() as cur:
-                cur.execute(sql)
-                cur.execute(
-                    "INSERT INTO schema_migrations (filename) VALUES (%s)", (path.name,)
-                )
+            _again(lambda p=path: _apply(conn, p), deadline, locked,
+                   f"{path.name}: a table it changes is in use")
             print(f"apply {path.name}")
     finally:
         conn.close()
+
+
+def _apply(conn: psycopg.Connection, path: pathlib.Path) -> None:
+    with conn.transaction():
+        conn.execute(path.read_text())
+        conn.execute("INSERT INTO schema_migrations (filename) VALUES (%s)", (path.name,))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Apply db/migrations to DATABASE_URL.")
+    parser.add_argument("--wait", type=float, default=0.0, metavar="SECONDS",
+                        help="keep trying this long while the database is starting or busy")
+    migrate(parser.parse_args().wait)
 
 
 if __name__ == "__main__":

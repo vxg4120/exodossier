@@ -27,7 +27,7 @@ def _database_reachable():
 def _graph_populated(_database_reachable):
     """Whether the identity graph holds any candidate, probed once and let go.
 
-    The spot-check tests assert on what the real graph contains (TRAPPIST-1's Teff conflict, the
+    The spot-check tests assert on what the real graph contains (TRAPPIST-1's seven planets, the
     dramatic disposition corpus). On a migrated but empty database, which is what CI has, they
     could only fail, so they skip there and run wherever a built graph is reachable."""
     if not _database_reachable:
@@ -85,3 +85,18 @@ def clean_graph(db_conn):
             "TRUNCATE merge_log, source_assertion, entity_identifier, candidate, star CASCADE"
         )
     return db_conn
+
+
+@pytest.fixture
+def empty_catalog(db_conn):
+    """Every landing, graph and Roman table empty, inside a transaction that is rolled back, for
+    tests that run the loaders or the whole rebuild on rows of their own.
+
+    The loaders commit as they go. Here a commit is a savepoint: nothing they do reaches the real
+    tables, and their own rollback still undoes only what they had not committed."""
+    db_conn.execute("TRUNCATE ingest_run, star, roman_pointing, merge_log CASCADE")
+    db_conn.execute("SAVEPOINT kept")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(db_conn, "commit", lambda: db_conn.execute("SAVEPOINT kept"))
+        patch.setattr(db_conn, "rollback", lambda: db_conn.execute("ROLLBACK TO SAVEPOINT kept"))
+        yield db_conn

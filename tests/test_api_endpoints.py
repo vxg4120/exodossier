@@ -13,6 +13,7 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from api.main import app  # noqa: E402
+from common.db import get_conn  # noqa: E402
 
 # Every test needs the database; the ones that assert on catalog content (counts, named stars)
 # carry the graph mark individually, so the contract tests still run on an empty, migrated graph.
@@ -38,11 +39,12 @@ def test_stats_shape_and_totals():
     for key in ("stars", "candidates", "identifiers", "source_assertions",
                 "merge_events", "conflicts", "ingest_runs"):
         assert key in s
-    # Wave-1 graph totals are fixed and known.
-    assert s["stars"] == 20341
-    assert s["candidates"] == 23031
-    assert s["identifiers"] == 76534
-    assert s["source_assertions"] == 684210
+    # the totals are the tables' own, whatever the catalogs hold tonight
+    with get_conn() as conn:
+        for key, table in (("stars", "star"), ("candidates", "candidate"),
+                           ("identifiers", "entity_identifier"),
+                           ("source_assertions", "source_assertion")):
+            assert s[key] == conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] > 0, key
     assert isinstance(s["ingest_runs"], list) and len(s["ingest_runs"]) >= 1
 
 
@@ -104,6 +106,15 @@ def test_target_resolves_by_candidate_id_and_toi_and_host():
 def test_target_404():
     r = client.get("/api/target/NOPE-not-a-real-target-zzz")
     assert r.status_code == 404
+
+
+def test_a_nul_character_finds_nothing():
+    """Postgres refuses the character, and the scanners that send it got a server error."""
+    for q in ("%00", "TOI%00"):
+        r = client.get(f"/api/search?q={q}")
+        assert (r.status_code, r.json()["results"]) == (200, [])
+    for path in ("/api/target/%00", "/api/target/TOI-700%00", "/api/target/%00/roman"):
+        assert client.get(path).status_code == 404, path
 
 
 def test_attribution_lists_sources():

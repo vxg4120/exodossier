@@ -9,9 +9,13 @@ comparison, and an honest analysis of misses. For the DISCOVERY slice it reports
 periodic signals worth a dossier — with NO overclaiming ("we recover/flag signals; we do not confirm
 planets").
 
-Pure: `generate_report(conn) -> str` reads only the Wave 2 tables + the target answer key and
-returns markdown, so tests can drive it inside their own transaction. Deterministic (every query
-ordered) and data-vintage-stamped from pipeline_run.
+Pure: `generate_report(conn) -> str` reads only the Wave 2 tables, the target answer key and the
+other planets the graph holds on each target's star, and returns markdown, so tests can drive it
+inside their own transaction. Deterministic (every query ordered) and data-vintage-stamped from
+pipeline_run.
+
+The light-curve API (api/routers/lightcurves.py) grades with the functions below, so the page and
+this report never tell a row two ways.
 """
 
 from __future__ import annotations
@@ -21,6 +25,8 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+
+from psycopg.rows import tuple_row
 
 from common.db import get_conn
 
@@ -108,6 +114,46 @@ def _fetch_detections(cur):
     return out
 
 
+def fetch_neighbours(conn) -> dict[int, list[tuple[str, float]]]:
+    """{target_id: [(name, period_days), ...]}: the other planets and candidates the graph holds on
+    each target's star. A search that misses its planet has often found one of these instead."""
+    with conn.cursor(row_factory=tuple_row) as cur:
+        cur.execute(
+            """SELECT t.target_id, c.canonical_name, c.period_days
+               FROM target t
+               JOIN star s ON s.tic_id = t.tic_id
+               JOIN candidate c ON c.star_id = s.star_id
+               WHERE c.period_days > 0
+                 AND NOT EXISTS (
+                     SELECT 1 FROM entity_identifier ei
+                     WHERE ei.candidate_id = c.candidate_id
+                       AND ei.id_type = 'toi' AND ei.id_value = t.toi)
+               ORDER BY t.target_id, c.period_days, c.canonical_name"""
+        )
+        out: dict[int, list[tuple[str, float]]] = {}
+        for target_id, name, period in cur.fetchall():
+            out.setdefault(target_id, []).append((name, float(period)))
+    return out
+
+
+def strongest_signal(dets):
+    """The BLS/TLS detection with the highest SNR, or None. A single dip has no period to grade."""
+    return max((d for d in dets if d["method"] != "single_event" and d["period_days"]),
+               key=lambda d: _f(d["snr"]) or 0, default=None)
+
+
+def fp_verdict(strongest, known) -> tuple[str, float | None]:
+    """(verdict, period ratio) for what the search found on a known false positive. The signal is at
+    the catalog period only when the ratio is 1; at a multiple or a fraction of it, it is at a
+    harmonic. Under the SNR threshold there is no signal to speak of, whatever its period."""
+    if strongest is None or (_f(strongest["snr"]) or 0) < SNR_MIN:
+        return "no_signal", None
+    h = match_period(_f(strongest["period_days"]), known)
+    if h is None:
+        return "signal", None
+    return ("signal_at_catalog_period" if h == 1.0 else "signal_at_harmonic"), h
+
+
 def _best_recovery(target, dets):
     """Best period-matching detection for a target. Returns (det, harmonic) or (None, None)."""
     known = target["known_period_days"]
@@ -126,23 +172,37 @@ def _f(v):
     return float(v) if v is not None else None
 
 
-def _analyze_miss(target, dets) -> str:
+def _snr(v) -> str:
+    """An SNR to one decimal. One under the threshold never rounds up to it: the rows say which
+    side of it they are on, and 6.96 must not read "7.0 < 7"."""
+    return f"{min(v, SNR_MIN - 0.1) if v < SNR_MIN else v:.1f}"
+
+
+def _analyze_miss(target, dets, neighbours=()) -> str:
+    """Why a known planet was not recovered. ``neighbours`` are the other planets of its star, as
+    (name, period_days): a strong signal at another period is often the transit of one of them."""
     known = _f(target["known_period_days"])
     depth = _f(target["known_depth_ppm"])
     if known and known > 50:
         return f"P={known:.1f} d > 50 d periodic-search cap (blind spot; needs single-event)"
-    best_snr = max([_f(d["snr"]) or 0 for d in dets if d["method"] != "single_event"] or [0])
+    strongest = strongest_signal(dets)
+    best_snr = (_f(strongest["snr"]) or 0) if strongest else 0
+    if best_snr >= SNR_MIN:
+        found = _f(strongest["period_days"])
+        same = [(abs(found - p) / p, name) for name, p in neighbours
+                if abs(found - p) / p <= PERIOD_TOL]
+        whose = f"the period of {min(same)[1]}" if same else "not at the catalog period"
+        return f"strongest signal (SNR {_snr(best_snr)}) is at {found:.3f} d, {whose}"
     if depth is not None and depth < 500:
-        return f"shallow ({depth:.0f} ppm); best BLS/TLS SNR={best_snr:.1f} < {SNR_MIN:g}"
-    if best_snr < SNR_MIN:
-        return f"no signal above SNR {SNR_MIN:g} (best={best_snr:.1f}); detrending/short baseline?"
-    return f"strongest signal did not match catalog P (best SNR={best_snr:.1f}); wrong-alias/blend?"
+        return f"shallow ({depth:.0f} ppm); best BLS/TLS SNR={_snr(best_snr)} < {SNR_MIN:g}"
+    return f"no signal above SNR {SNR_MIN:g} (best={_snr(best_snr)}); detrending/short baseline?"
 
 
 def generate_report(conn) -> str:
     with conn.cursor() as cur:
         targets = _fetch_targets(cur)
         detmap = _fetch_detections(cur)
+    neighbours = fetch_neighbours(conn)
 
     vintages = {str(v["run"].get("data_vintage")) for v in detmap.values()
                 if v["run"].get("data_vintage")}
@@ -185,7 +245,8 @@ def generate_report(conn) -> str:
                          f"{_f(det['snr']):.1f}", _fmt(phase, ".3f") if phase is not None else "-"])
         else:
             rows.append([t["toi"], t["tfopwg_disp"], f"{_f(t['known_period_days']):.3f}",
-                         "MISS", "-", "-", "-", _analyze_miss(t, dets)])
+                         "MISS", "-", "-", "-",
+                         _analyze_miss(t, dets, neighbours.get(t["target_id"], ()))])
     lines.append(f"## Gold planets: {recovered}/{len(planets)} known planets recovered")
     lines.append("")
     lines.append(_md_table(
@@ -206,17 +267,16 @@ def generate_report(conn) -> str:
     fp_rows, fp_signal = [], 0
     for t in fps:
         entry = detmap.get(t["target_id"], {"run": {"status": "missing"}, "dets": []})
-        dets = entry["dets"]
-        periodic = [d for d in dets if d["method"] != "single_event"]
-        best = max(periodic, key=lambda d: _f(d["snr"]) or 0, default=None)
-        has_sig = best is not None and (_f(best["snr"]) or 0) >= SNR_MIN
-        if has_sig:
+        best = strongest_signal(entry["dets"])
+        verdict, h = fp_verdict(best, _f(t["known_period_days"]))
+        if verdict != "no_signal":
             fp_signal += 1
-        h = match_period(_f(best["period_days"]), _f(t["known_period_days"])) if best else None
+        label = {"signal_at_catalog_period": "signal@catalog-P",
+                 "signal_at_harmonic": f"signal@harmonic x{h or 0:g}",
+                 "signal": "signal", "no_signal": "no signal"}[verdict]
         fp_rows.append([t["toi"], t["tfopwg_disp"], f"{_f(t['known_period_days']):.3f}",
                         f"{_f(best['period_days']):.3f}" if best else "-",
-                        f"{_f(best['snr']):.1f}" if best else "-",
-                        "signal@catalog-P" if h else ("signal" if has_sig else "no signal")])
+                        _snr(_f(best["snr"]) or 0) if best else "-", label])
     lines.append(f"## Gold false positives: pipeline found a transit-like signal in "
                  f"{fp_signal}/{len(fps)}")
     lines.append("")
@@ -237,8 +297,7 @@ def generate_report(conn) -> str:
         entry = detmap.get(t["target_id"], {"run": {"status": "missing"}, "dets": []})
         dets = entry["dets"]
         se = next((d for d in dets if d["method"] == "single_event"), None)
-        periodic = [d for d in dets if d["method"] != "single_event"]
-        best_p = max(periodic, key=lambda d: _f(d["snr"]) or 0, default=None)
+        best_p = strongest_signal(dets)
         se_snr = _f(se["snr"]) if se else None
         p_snr = _f(best_p["snr"]) if best_p else None
         is_credible = (se_snr or 0) >= SNR_MIN or (p_snr or 0) >= SNR_MIN
@@ -248,8 +307,8 @@ def generate_report(conn) -> str:
             t["toi"], t["stratum"],
             f"{_f(t['known_period_days']):.2f}" if t["known_period_days"] else "single",
             f"{_f(best_p['period_days']):.3f}" if best_p else "-",
-            f"{p_snr:.1f}" if p_snr else "-",
-            f"{se_snr:.1f}" if se_snr else "-",
+            _snr(p_snr) if p_snr else "-",
+            _snr(se_snr) if se_snr else "-",
             "signal worth a dossier" if is_credible else "below threshold",
         ])
     lines.append(f"## Discovery slice: {credible}/{len(disc)} targets show a signal worth a "

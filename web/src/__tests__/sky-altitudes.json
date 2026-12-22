@@ -1,0 +1,19 @@
+{
+  "note": "Altitudes at the observatory presets, computed with astropy 8.0.3 (geometric, no refraction). The API (tests/test_passes_geometry.py) and the page (sky.test.ts) are both held to them.",
+  "altitudes": [
+    {"site": "kitt_peak", "utc": "2026-12-22T21:00:00Z", "sun_alt_deg": 30.145, "target": "HD 189733", "ra_deg": 300.18, "dec_deg": 22.71, "target_alt_deg": 79.56},
+    {"site": "kitt_peak", "utc": "2026-12-22T22:00:00Z", "sun_alt_deg": 23.385, "target": "HD 189733", "ra_deg": 300.18, "dec_deg": 22.71, "target_alt_deg": 77.61},
+    {"site": "kitt_peak", "utc": "2026-12-22T05:26:00Z", "sun_alt_deg": -62.46, "target": "55 Cnc", "ra_deg": 133.147, "dec_deg": 28.33, "target_alt_deg": 28.07},
+    {"site": "kitt_peak", "utc": "2026-07-16T05:00:00Z", "sun_alt_deg": -25.4, "target": "GJ 1214", "ra_deg": 258.831, "dec_deg": 4.96, "target_alt_deg": 62.93},
+    {"site": "kitt_peak", "utc": "2026-07-16T05:00:00Z", "sun_alt_deg": -25.4, "target": "TRAPPIST-1", "ra_deg": 346.626, "dec_deg": -5.043, "target_alt_deg": -2.18},
+    {"site": "paranal", "utc": "2026-12-22T02:42:00Z", "sun_alt_deg": -34.071, "target": "TOI-700", "ra_deg": 97.096, "dec_deg": -65.579, "target_alt_deg": 43.0},
+    {"site": "paranal", "utc": "2026-06-21T10:30:00Z", "sun_alt_deg": -12.392, "target": "TRAPPIST-1", "ra_deg": 346.626, "dec_deg": -5.043, "target_alt_deg": 68.15},
+    {"site": "mauna_kea", "utc": "2026-03-20T14:46:00Z", "sun_alt_deg": -24.189, "target": "K2-18", "ra_deg": 172.56, "dec_deg": 7.588, "target_alt_deg": 20.08},
+    {"site": "la_palma", "utc": "2026-09-23T00:05:00Z", "sun_alt_deg": -57.961, "target": "HD 209458", "ra_deg": 330.795, "dec_deg": 18.884, "target_alt_deg": 73.85},
+    {"site": "la_palma", "utc": "2026-12-21T19:05:00Z", "sun_alt_deg": -10.067, "target": "WASP-12", "ra_deg": 97.637, "dec_deg": 29.672, "target_alt_deg": 6.57},
+    {"site": "siding_spring", "utc": "2026-06-21T08:24:00Z", "sun_alt_deg": -15.644, "target": "AU Mic", "ra_deg": 311.29, "dec_deg": -31.341, "target_alt_deg": -9.87},
+    {"site": "siding_spring", "utc": "2026-01-05T02:15:00Z", "sun_alt_deg": 81.245, "target": "L 98-59", "ra_deg": 124.532, "dec_deg": -68.314, "target_alt_deg": 10.47},
+    {"site": "sutherland", "utc": "2026-10-10T18:00:00Z", "sun_alt_deg": -16.156, "target": "GJ 357", "ra_deg": 144.007, "dec_deg": -21.661, "target_alt_deg": -34.18},
+    {"site": "generic_north", "utc": "2026-02-14T06:10:00Z", "sun_alt_deg": -8.248, "target": "GJ 3470", "ra_deg": 119.774, "dec_deg": 15.391, "target_alt_deg": -11.69}
+  ]
+}

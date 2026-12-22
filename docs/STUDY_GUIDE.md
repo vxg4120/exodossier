@@ -135,7 +135,7 @@ Tell it as three acts:
 ## The evolution (the ambitious frame)
 
 The thesis it grows into: **the open, agent-native evidence layer for the exoplanet follow-up era.**
-The field is about to be flooded — Roman launches this August, PLATO next year, and the TESS candidate
+The field is about to be flooded — Roman launched in August 2026, PLATO follows, and the TESS candidate
 pile already outruns the telescope time to confirm it. The candidates needing a *case built* explode
 while the human labor to build cases by hand stays fixed — and every layer we build is a piece of that
 answer: identity graph, provenance, dossier, gold program.
@@ -161,8 +161,8 @@ method split tells you which techniques do the work
 - **Direct imaging (~98).** Actually photograph the planet, blocking the star's glare. Only works for
   big, hot, young planets far from bright stars. Rare but spectacular.
 - **Microlensing (~281).** A foreground star+planet magnifies a background star; the planet adds a
-  blip. Finds distant, wide-orbit, and free-floating planets. **Roman** (launching 2026-08-30) will do
-  this at industrial scale (https://en.wikipedia.org/wiki/Nancy_Grace_Roman_Space_Telescope, 2026-07-15).
+  blip. Finds distant, wide-orbit, and free-floating planets. **Roman** (launched 2026-08-30) will do
+  this at industrial scale (https://roman.ipac.caltech.edu/page/gbtds, 2026-12-22).
 - **Astrometry (~6 today).** Measure the star's positional wobble; barely productive yet, but **Gaia
   DR4** should deliver the first big batch of astrometric giant-planet candidates.
 
@@ -323,8 +323,11 @@ identity-graph work sitting unglamorously in everyone's way.
 
 ## Upcoming (know the names and rough dates)
 
-- **Roman** — launch **moved up to 2026-08-30**, to L2; a microlensing survey expected to find
-  **thousands** of exoplanets (plus a huge transiting census) — a flood arriving imminently.
+- **Roman** — **launched 2026-08-30** to L2, first images shown 2026-12-07, data public at MAST since
+  2026-12-08, science operations planned from 2027-01-01; a microlensing survey predicted to find **about 1,400** exoplanets
+  (https://arxiv.org/abs/1808.02490), plus 60,000 to 200,000 by transit
+  (https://arxiv.org/abs/2305.16204) — a flood arriving imminently. What ExoDossier does with it:
+  [`docs/specs/roman.md`](specs/roman.md).
 - **PLATO** (ESA) — spacecraft complete, launching **~early 2027** to L2; 26 cameras aimed at
   Earth-analogs around bright Sun-like stars. No science data yet.
 - **HWO** (Habitable Worlds Observatory) — NASA's future flagship (2040s), a ~6 m telescope to image
@@ -451,6 +454,18 @@ exoplanet.eu folds in candidates NASA excludes; (c) **validation philosophy** �
 **update drift** — values copied from papers, sometimes contradicted or mis-transcribed later. Exactly
 why SATCAT and GCAT disagree on counts: **each source encodes a different definitional choice, and the
 disagreement localizes it.** "Disagreements are data, not errors" ports word-for-word.
+
+**What the site counts as a disagreement.** On the verdict: sources that fall in two or more of five
+groups, planet (CONFIRMED, or the TESS lists' KNOWN_PLANET), CONTROVERSIAL (NASA lists it and marks
+that papers have questioned it), AMBIGUOUS, CANDIDATE and FALSE_POSITIVE. On a number: two sources
+further apart than the attribute's threshold (10% for a radius, 1% for a period, 5% for a star's
+temperature). Some claims are shown with their source and do not count, because they contradict
+nobody: a `ps` label "candidate" when `ps` also has a confirmed row (the label describes one set of
+values, not the planet), a value copied from a KOI table NASA has since replaced, the 5,780 K that
+the TESS lists give a star nobody measured, a planet radius larger than the Sun's, and anything with
+a qualifier (a limit, a minimum mass, a calculated value). The first report (3,274 dispositions,
+3,614 radii) counted most of those, so do not quote its figures as today's. The rule has one copy:
+`identity/disagree.py`.
 
 ## Why the disagreement is *scientific*, not cosmetic — the Kane HZ-flip
 
@@ -698,7 +713,7 @@ Rehearse these out loud. They're the ones astronomers, collaborators, and interv
   publication, `pscomppars` = one composited row per planet.
 - **exoplanet.eu** — the European catalog; more inclusive; ~30% higher confirmed count than NASA.
 - **Exo-MerCat** — the incumbent catalog reconciler; flattens to one value (we keep the conflict).
-- **PLATO / Roman / HWO** — upcoming: ESA Earth-analog transits (~2027) / NASA microlensing (launch
+- **PLATO / Roman / HWO** — ESA Earth-analog transits (~2027) / NASA microlensing (launched
   2026-08-30) / future direct-imaging flagship (2040s).
 - **RNAAS** — Research Notes of the AAS; 72-hour, editor-checked, DOI'd; the low-barrier credit venue.
 - **PHT / VSG** — Planet Hunters TESS (Eisner, Zooniverse) / Visual Survey Group (Jacobs/LaCourse/

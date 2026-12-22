@@ -7,6 +7,7 @@ No database: the query function is replaced with a counter, and the pure helpers
 import datetime as dt
 import threading
 import time
+from contextlib import contextmanager
 
 import pytest
 
@@ -14,6 +15,11 @@ from api import stories as st
 from api.routers import stories
 
 DB = object()  # the request's connection; the fakes never touch it
+
+
+def open_db():
+    """What a cached route is given: the connection is there for the asking (api.deps.OpenDb)."""
+    return DB
 
 
 def _wait_for_refresh(cache, timeout_s=5.0):
@@ -42,10 +48,11 @@ class _Counter:
 
 
 def _fake_db(conn):
-    def get_db():
+    @contextmanager
+    def refresh_db():
         yield conn
 
-    return get_db
+    return refresh_db
 
 
 # ---------------------------------------------------------------------------------------------
@@ -54,8 +61,8 @@ def _fake_db(conn):
 def test_stories_are_computed_once_and_served_from_memory(monkeypatch):
     compute = _Counter({"as_of": "2026-10-15"})
     monkeypatch.setattr(stories, "catalog_stories", compute)
-    assert stories.get_stories(DB) == {"as_of": "2026-10-15"}
-    assert stories.get_stories(DB) == {"as_of": "2026-10-15"}
+    assert stories.get_stories(open_db) == {"as_of": "2026-10-15"}
+    assert stories.get_stories(open_db) == {"as_of": "2026-10-15"}
     assert compute.calls == [(DB,)]
 
 
@@ -64,7 +71,7 @@ def test_concurrent_cold_stories_requests_compute_once(monkeypatch):
     monkeypatch.setattr(stories, "catalog_stories", compute)
     results = []
     threads = [
-        threading.Thread(target=lambda: results.append(stories.get_stories(DB)))
+        threading.Thread(target=lambda: results.append(stories.get_stories(open_db)))
         for _ in range(4)
     ]
     for t in threads:
@@ -77,34 +84,33 @@ def test_concurrent_cold_stories_requests_compute_once(monkeypatch):
 
 def test_stale_stories_are_served_while_one_background_refresh_runs(monkeypatch):
     monkeypatch.setattr(stories, "catalog_stories", _Counter({"as_of": "2026-10-14"}))
-    stories.get_stories(DB)
+    stories.get_stories(open_db)
 
     refresh_conn = object()
     fresh = _Counter({"as_of": "2026-10-15"}, delay_s=0.2)
     monkeypatch.setattr(stories, "catalog_stories", fresh)
-    monkeypatch.setattr(stories, "get_db", _fake_db(refresh_conn))
+    monkeypatch.setattr(stories, "refresh_db", _fake_db(refresh_conn))
     monkeypatch.setattr(stories.stories_cache, "ttl_s", 0.0)
     started = time.monotonic()
-    served = [stories.get_stories(DB)["as_of"] for _ in range(3)]
+    served = [stories.get_stories(open_db)["as_of"] for _ in range(3)]
     assert served == ["2026-10-14"] * 3
     assert time.monotonic() - started < 0.15
     _wait_for_refresh(stories.stories_cache)
     assert fresh.calls == [(refresh_conn,)]
     monkeypatch.setattr(stories.stories_cache, "ttl_s", 3600.0)
-    assert stories.get_stories(DB)["as_of"] == "2026-10-15"
+    assert stories.get_stories(open_db)["as_of"] == "2026-10-15"
 
 
 def test_a_failed_stories_refresh_keeps_the_previous_payload(monkeypatch):
     monkeypatch.setattr(stories, "catalog_stories", _Counter({"as_of": "2026-10-14"}))
-    stories.get_stories(DB)
+    stories.get_stories(open_db)
 
     def broken_db():
         raise OSError("database unreachable")
-        yield  # pragma: no cover
 
-    monkeypatch.setattr(stories, "get_db", broken_db)
+    monkeypatch.setattr(stories, "refresh_db", broken_db)
     monkeypatch.setattr(stories.stories_cache, "ttl_s", 0.0)
-    assert stories.get_stories(DB)["as_of"] == "2026-10-14"
+    assert stories.get_stories(open_db)["as_of"] == "2026-10-14"
     _wait_for_refresh(stories.stories_cache)
     assert stories.stories_cache.value == {"as_of": "2026-10-14"}
 
@@ -122,13 +128,13 @@ def test_a_refresh_that_finds_empty_snapshots_keeps_the_previous_payload(monkeyp
     """A TRUNCATE committed mid-refresh makes the raw tables read as empty: the compute raises,
     and the cache keeps the payload it has instead of replacing it with zeros."""
     monkeypatch.setattr(stories, "catalog_stories", _Counter({"as_of": "2026-10-14"}))
-    stories.get_stories(DB)
+    stories.get_stories(open_db)
 
     empty = _Raises()
     monkeypatch.setattr(stories, "catalog_stories", empty)
-    monkeypatch.setattr(stories, "get_db", _fake_db(object()))
+    monkeypatch.setattr(stories, "refresh_db", _fake_db(object()))
     monkeypatch.setattr(stories.stories_cache, "ttl_s", 0.0)
-    assert stories.get_stories(DB)["as_of"] == "2026-10-14"
+    assert stories.get_stories(open_db)["as_of"] == "2026-10-14"
     _wait_for_refresh(stories.stories_cache)
     assert empty.calls == 1
     assert stories.stories_cache.value == {"as_of": "2026-10-14"}
@@ -137,12 +143,12 @@ def test_a_refresh_that_finds_empty_snapshots_keeps_the_previous_payload(monkeyp
 def test_a_cold_start_with_empty_snapshots_serves_the_empty_payload_uncached(monkeypatch):
     empty = _Raises()
     monkeypatch.setattr(stories, "catalog_stories", empty)
-    out = stories.get_stories(DB)
+    out = stories.get_stories(open_db)
     assert out == st.empty_stories()
     assert out["as_of"] is None and out["confirmed"]["series"] == []
     assert out["toi_verdicts"]["transitions"] == [] and out["toi_mix"] == []
     assert stories.stories_cache.value is None  # not cached: the next request computes again
-    stories.get_stories(DB)
+    stories.get_stories(open_db)
     assert empty.calls == 2
 
 
@@ -203,16 +209,21 @@ def test_an_empty_newest_toi_snapshot_raises():
 def test_the_lifespan_warms_the_stories_cache(monkeypatch):
     from fastapi.testclient import TestClient
 
-    from api import main
-    from api.routers import conflicts, stats
+    from api import main, roman
+    from api.routers import conflicts, sitemap, stats
 
+    # every warmer is replaced: a real one would go on computing after this test, and the answer
+    # would land in the cache under a later one
     warmed = []
-    for cache in (stats.stats_cache, conflicts.first_disposition_page, stories.stories_cache):
+    for cache in (stats.stats_cache, conflicts.first_disposition_page, stories.stories_cache,
+                  sitemap.sitemap_cache, roman.summary_cache, roman.sky_cache):
         monkeypatch.setattr(cache, "warm", lambda keep_warm=False, c=cache: warmed.append(
             (c.name, keep_warm)))
     with TestClient(main.app):
         pass
-    assert ("stories", True) in warmed
+    assert len(warmed) == 6 and ("stories", True) in warmed
+    # without these the first visitor to /roman after a rebuild got the numbers of the visit before
+    assert {("roman", True), ("roman.sky", True)} <= set(warmed)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -221,7 +232,7 @@ def test_the_lifespan_warms_the_stories_cache(monkeypatch):
 @pytest.mark.parametrize(
     ("radius", "label"),
     [
-        (None, "Unknown radius"),
+        (None, "No measured radius"),
         (0.94, "Earth-size"),
         (1.25, "Super-Earth"),
         (1.99, "Super-Earth"),
@@ -238,7 +249,7 @@ def test_radius_bins_follow_the_spec_edges(radius, label):
 def test_size_bins_keep_every_bin_in_order_with_zeros():
     out = st.size_bins([0.9, 2.5, 2.6, None])
     assert [b["bin"] for b in out] == [
-        "Earth-size", "Super-Earth", "Sub-Neptune", "Neptune-size", "Giant", "Unknown radius",
+        "Earth-size", "Super-Earth", "Sub-Neptune", "Neptune-size", "Giant", "No measured radius",
     ]
     assert [b["count"] for b in out] == [1, 0, 2, 0, 0, 1]
 
@@ -314,6 +325,64 @@ def test_diff_names_counts_a_departure_as_removed_not_hidden():
 def test_first_seen_is_the_earliest_snapshot_date():
     dates = {6: "2026-07-15", 1111: "2026-08-01", 1849: "2026-10-01", 2017: "2026-10-15"}
     assert st.first_seen([1849, 2017], dates) == "2026-10-01"
+    assert st.last_absent("2026-10-01", dates) == "2026-08-01"
+
+
+def _arrival(name, released, first_seen="2026-12-20"):
+    return {"pl_name": name, "released": released, "first_seen": first_seen}
+
+
+def test_a_release_date_counts_when_the_snapshots_agree_with_it():
+    """Real cases: KOI-319 b joined on August 20, 2026, ten years after a paper on it was entered,
+    and TOI-4499 b joined on October 8 and has had a December date since a correction."""
+    assert st.release_day(["2016-07-28", "2026-08-20"], "2026-08-01", "2026-09-01") == "2026-08-20"
+    assert st.release_day(["2026-12-03"], "2026-10-01", "2026-11-01") is None
+    # the archive releases later in the day than the nightly pull runs
+    assert st.release_day(["2026-12-17"], "2026-12-17", "2026-12-18") == "2026-12-17"
+    assert st.release_day([], "2026-12-17", "2026-12-18") is None
+
+
+def test_newest_arrivals_go_by_the_release_and_count_what_a_day_loses_to_the_cut():
+    names = [f"TOI-{n} b" for n in range(1001, 1017)]
+    tied = [_arrival(n, "2026-12-17") for n in reversed(names)]
+    older = [_arrival("HD 1 b", "2026-12-03"), _arrival("HD 2 b", "2026-12-10")]
+    shown, more = st.newest_arrivals(older + tied)
+    assert [r["pl_name"] for r in shown] == names[:12] and more == 4
+
+    shown, more = st.newest_arrivals(older + tied[:11])
+    assert [r["pl_name"] for r in shown][-2:] == ["TOI-1016 b", "HD 2 b"]
+    assert more == 0  # the one left out is of another day
+
+
+def test_newest_arrivals_fall_back_to_the_snapshots_without_a_release_date():
+    shown, _ = st.newest_arrivals([
+        _arrival("A b", None, "2026-12-01"), _arrival("C b", None), _arrival("B b", "2026-12-18")])
+    assert [r["pl_name"] for r in shown] == ["C b", "B b", "A b"]
+    assert st.newest_arrivals([]) == ([], 0)
+
+
+def test_the_planets_left_out_are_counted_with_the_kind_of_date_the_list_ends_on():
+    """NASA releases on Thursdays, and so does the odd month begin: October 1, 2026. The page says
+    of the ones left out that they 'were released on October 1' or 'arrived between' two snapshots,
+    whichever is true of the last one listed, so the two must not be added up."""
+    released = [_arrival(f"HD {n} b", "2026-10-01", "2026-11-01") for n in range(100, 114)]
+    by_october = [_arrival(f"{name} b", None, "2026-10-01") for name in ("Gaia-9001", "TOI-9001")]
+    shown, more = st.newest_arrivals(by_october + released)
+    assert {r["released"] for r in shown} == {"2026-10-01"} and more == 2
+
+    shown, more = st.newest_arrivals(by_october + released[:11])
+    assert shown[-1]["pl_name"] == "Gaia-9001 b" and more == 1
+
+
+def test_the_page_is_as_old_as_the_older_of_its_two_sources(monkeypatch):
+    """With ExoFOP down for a month the figures still said they were tonight's."""
+    monkeypatch.setattr(st, "_snapshots", lambda cur: {
+        "pscomppars": [{"run": 9, "date": "2026-12-22"}],
+        "toi": [{"run": 5, "date": "2026-11-20"}],
+    })
+    monkeypatch.setattr(st, "_confirmed", lambda cur, snaps: {})
+    monkeypatch.setattr(st, "_toi", lambda cur, snaps: {})
+    assert st.catalog_stories(_FakeConn(_FakeCursor([])))["as_of"] == "2026-11-20"
 
 
 ROWS = [

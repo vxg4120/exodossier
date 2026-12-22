@@ -11,6 +11,10 @@ httpx            # also required by starlette's TestClient in the API tests
 numpy
 sgp4
 
+# The share cards (api/share_card.py) are drawn with it. Its wheels bring their own FreeType, so
+# the image needs no system library.
+pillow
+
 # Postgres driver — the read-only API and the twoskies bridge open psycopg
 # connections (api/deps.py, api/queries.py, common/db.py). Ships manylinux +
 # aarch64 wheels, so no libpq/build tools are required in the image.

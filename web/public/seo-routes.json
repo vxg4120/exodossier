@@ -2,7 +2,11 @@
   "site": {
     "name": "ExoDossier",
     "origin": "https://exo.vibcreates.com",
-    "description": "A read-only catalog over the exoplanet identity graph. It crosswalks TIC, TOI, CTOI, KOI and Gaia identifiers, records what each source asserts with its provenance, and shows where the NASA Exoplanet Archive, ExoFOP and the Kepler KOI table disagree about the same star or candidate. It surfaces disagreement and does not adjudicate."
+    "description": "A read-only catalog over the exoplanet identity graph. It crosswalks TIC, TOI, CTOI, KOI and Gaia identifiers, records what each source asserts with its provenance, and shows where the NASA Exoplanet Archive, ExoFOP and the Kepler KOI table disagree about the same star or candidate. It surfaces disagreement and does not adjudicate.",
+    "image": {
+      "path": "/og.png?v=20261222",
+      "alt": "Where the exoplanet archives disagree: one planet drawn at the three sizes that NASA, ExoFOP and the Kepler KOI table give it."
+    }
   },
   "routes": [
     {
@@ -27,13 +31,19 @@
       "pattern": "/conflicts",
       "end": true,
       "title": "Conflicts · ExoDossier",
-      "description": "This page lists the candidates and host stars whose sources disagree on disposition, on planet radius by more than 10 percent, or on host temperature by more than 5 percent, as ExoFOP, the NASA TOI table, the Kepler KOI table and the Archive's per-publication and composite tables describe them."
+      "description": "This page lists the candidates and host stars whose sources disagree on disposition, on planet radius by more than 10 percent, on orbital period by more than 1 percent, or on host temperature by more than 5 percent, as ExoFOP, the NASA TOI table, the Kepler KOI table and the Archive's per-publication and composite tables describe them."
     },
     {
       "pattern": "/planets",
       "end": true,
       "title": "Famous exoplanets: what each archive says · ExoDossier",
       "description": "The exoplanets people search for by name, with what the NASA Exoplanet Archive, NASA's TOI table, ExoFOP and the Kepler KOI table each assert about them, side by side, and where those archives disagree."
+    },
+    {
+      "pattern": "/roman",
+      "end": true,
+      "title": "Roman Space Telescope: which known exoplanet hosts it has imaged · ExoDossier",
+      "description": "Which of the stars in this catalog the Nancy Grace Roman Space Telescope has already imaged, checked nightly against the public files at MAST, and where the planets it discovers will appear once the NASA Exoplanet Archive lists them."
     },
     {
       "pattern": "/lightcurves",
@@ -51,7 +61,7 @@
       "pattern": "/about",
       "end": true,
       "title": "About · ExoDossier",
-      "description": "What ExoDossier is, how the disposition, radius and host temperature conflicts are computed, and which archives the data belongs to."
+      "description": "What ExoDossier is, how the disposition, radius, period and host temperature conflicts are computed, and which archives the data belongs to."
     },
     {
       "pattern": "*",

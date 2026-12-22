@@ -10,11 +10,20 @@ source_assertion, merge_log, disposition_mapping, ingest_run. Nothing here write
 here touches the Wave-2 light-curve tables.
 
 Conflict semantics (docs/reports/conflict_report.md, the frozen v0 report, used the same
-thresholds, but it grouped raw rows and predates the identity guard below, so its counts differ):
+thresholds, but it counted claims that no longer count, grouped raw rows and predates the identity
+guard below, so its counts differ):
   * disposition — a candidate whose per-source dispositions map (via disposition_mapping, exact) to
-    >= 2 distinct canonical values. The "dramatic" kind pairs FALSE_POSITIVE with CONFIRMED/KNOWN.
+    canonical values in >= 2 groups: planet (CONFIRMED or KNOWN_PLANET), CONTROVERSIAL, AMBIGUOUS,
+    CANDIDATE, FALSE_POSITIVE. The "dramatic" kind pairs FALSE_POSITIVE with CONFIRMED/KNOWN.
   * numeric (period/radius/teff/rstar/…) — a cross-source disagreement: >= 2 distinct values AND
     >= 2 distinct sources, with relative spread (max-min)/max over the attribute's threshold.
+    Only plain values vote. A limit, a minimum mass or a value the Archive calculated from another
+    quantity (``source_assertion.qualifier``) is shown and labelled, never counted, and neither is
+    a period of zero, which is how a list writes that it knows none.
+  * claims that say nothing another source could contradict (a superseded table, a default
+    temperature, NASA's label for one set of values) are shown and never counted either:
+    identity/disagree.py lists them and holds the one copy of that rule, which every count, list,
+    range and flag here selects.
   * one row per planet / per host — the graph can carry twin rows for the same object (see
     ``_identity_cte``); the corpus, counts and dossier share a guarded host/candidate key,
     so a row and the page it links to show the same disagreement.
@@ -29,16 +38,25 @@ import re
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any
+from urllib.parse import urlsplit
 
 import psycopg
 
-# A source_assertion.value is TEXT; only cast the ones that look numeric. Anchored, allows an
-# optional minus, a decimal point and scientific notation ("1e+04"). The dossier uses
-# this same grammar; nonfinite/unsupported forms stay visible as raw claims but do not vote.
-NUM_RE = r"^-?[0-9]+\.?[0-9]*([eE][-+]?[0-9]+)?$"
+from api.spellings import Reading, fold, readings, squash, strip_catalog_prefix
+from identity.disagree import (
+    NUM_RE,
+    PLANET_VERDICTS,
+    REFERENCE,
+    group_sql,
+    groups,
+    label_set_aside,
+    number_set_aside,
+    set_aside,
+)
 
-# Canonical disposition taxonomy (mirrors db/migrations 0004/0005 seed).
-DISPOSITIONS = ["CONFIRMED", "KNOWN_PLANET", "CANDIDATE", "AMBIGUOUS", "FALSE_POSITIVE"]
+# Canonical disposition taxonomy (mirrors the seed in db/migrations 0004, 0005 and 0009).
+DISPOSITIONS = ["CONFIRMED", "KNOWN_PLANET", "CONTROVERSIAL", "CANDIDATE", "AMBIGUOUS",
+                "FALSE_POSITIVE"]
 
 # Per-attribute metadata: the star- vs candidate-level split, display unit, and the relative-spread
 # threshold above which a cross-source numeric disagreement counts as a conflict. ``None`` threshold
@@ -50,13 +68,23 @@ ATTRIBUTES: dict[str, dict[str, Any]] = {
     "period_days": {"level": "candidate", "unit": "days", "kind": "numeric", "threshold": 0.01},
     "planet_radius_re": {"level": "candidate", "unit": "R_earth", "kind": "numeric",
                          "threshold": 0.10},
+    # Mass, orbit size, stellar mass and distance are shown and not flagged, for any planet: one
+    # found by microlensing often has several published solutions that fit the same light curve,
+    # their values can lie a factor of two or more apart, the composite's own pick is one of them,
+    # and no rule here tells those from two sources at odds.
+    "planet_mass_me": {"level": "candidate", "unit": "M_earth", "kind": "numeric",
+                       "threshold": None},
+    "semi_major_axis_au": {"level": "candidate", "unit": "au", "kind": "numeric",
+                           "threshold": None},
     "depth_ppm": {"level": "candidate", "unit": "ppm", "kind": "numeric", "threshold": 0.10},
     "duration_hr": {"level": "candidate", "unit": "hr", "kind": "numeric", "threshold": 0.10},
     "epoch_bjd": {"level": "candidate", "unit": "BJD", "kind": "numeric", "threshold": None},
     # star-level
     "teff_k": {"level": "star", "unit": "K", "kind": "numeric", "threshold": 0.05},
     "rstar_rsun": {"level": "star", "unit": "R_sun", "kind": "numeric", "threshold": 0.10},
+    "mstar_msun": {"level": "star", "unit": "M_sun", "kind": "numeric", "threshold": None},
     "logg": {"level": "star", "unit": "log10(cm/s^2)", "kind": "numeric", "threshold": 0.10},
+    "distance_pc": {"level": "star", "unit": "pc", "kind": "numeric", "threshold": None},
     "parallax_mas": {"level": "star", "unit": "mas", "kind": "numeric", "threshold": 0.10},
     "tmag": {"level": "star", "unit": "mag", "kind": "numeric", "threshold": 0.05},
     "vmag": {"level": "star", "unit": "mag", "kind": "numeric", "threshold": 0.05},
@@ -67,10 +95,11 @@ CONFLICT_TYPES: dict[str, dict[str, Any]] = {
     "disposition": {
         "attribute": "disposition",
         "level": "candidate",
-        "label": "Disposition — is it even a planet?",
+        "label": "Disposition: is it even a planet?",
         "description": (
-            "Candidates whose canonical disposition disagrees across catalogs. The dramatic kind: "
-            "one archive calls it a FALSE POSITIVE while another says CONFIRMED or KNOWN PLANET."
+            "Candidates that the catalogs judge differently: a planet (confirmed or known), "
+            "controversial, ambiguous, a candidate or a false positive. The dramatic kind is a "
+            "false positive in one catalog and a confirmed or known planet in another."
         ),
     },
     "radius": {
@@ -80,8 +109,23 @@ CONFLICT_TYPES: dict[str, dict[str, Any]] = {
         "threshold": 0.10,
         "label": "Planet radius (> 10% across sources)",
         "description": (
-            "Same candidate, planet radius disagreeing by more than 10% across sources — Gaia "
-            "revisions propagate here, and this is where rocky-vs-sub-Neptune classification flips."
+            "The same planet, its radius more than 10% apart between sources, the widest gap "
+            "first. At the top are fits that went wrong in automatic catalogs. Often the gap is "
+            "the star's: a transit measures the planet against its star, and the sources give the "
+            "star different sizes."
+        ),
+    },
+    "period": {
+        "attribute": "period_days",
+        "level": "candidate",
+        "unit": "days",
+        "threshold": 0.01,
+        "label": "Orbital period (> 1% across sources)",
+        "description": (
+            "The same planet, its period more than 1% apart between sources, the widest gap first. "
+            "A wrong period points a telescope at the wrong night. A row says when the longest "
+            "period is a whole number of the shortest (8 times): TESS lists such a multiple when "
+            "it saw too few transits to tell. Zero and negative periods do not count."
         ),
     },
     "teff": {
@@ -89,10 +133,11 @@ CONFLICT_TYPES: dict[str, dict[str, Any]] = {
         "level": "star",
         "unit": "K",
         "threshold": 0.05,
-        "label": "Host Teff (> 5% — can flip the habitable zone)",
+        "label": "Host Teff (> 5%, which can flip the habitable zone)",
         "description": (
             "Host stars whose effective temperature disagrees by more than 5% across catalogs. "
-            "Kane 2014: a ~5% Teff error shifts the HZ boundary ~10%, so HZ membership can flip."
+            "Kane 2014: a ~5% Teff error shifts the HZ boundary ~10%, so HZ membership can flip. "
+            "The 5,780 K that the TESS lists give a star nobody measured does not count."
         ),
     },
 }
@@ -197,13 +242,17 @@ _TWINS_CTE: dict[str, str] = {
 }
 
 
-_CATALOG_PREFIX = re.compile(r"^(?:tic|kic|epic|gaia(?:\s+dr\d)?)[\s-]+(?=\d)", re.I)
-
-
-def strip_catalog_prefix(q: str) -> str:
-    """"TIC 278892590" / "tic-278892590" -> "278892590": identifiers are stored bare, so the
-    catalog's own prefix would otherwise match nothing (the site's own examples failed)."""
-    return _CATALOG_PREFIX.sub("", q.strip())
+# Every name the graph holds and the candidate or the star it belongs to. ``search_key`` is the
+# name without case, blanks and hyphens (``api.spellings.squash``): a stored column with an index
+# (db/migrations/0012), so an address is an index lookup.
+_NAMES = """
+    SELECT candidate_id, NULL::bigint AS star_id, 'name' AS id_type,
+           canonical_name AS name, search_key
+    FROM candidate
+    UNION ALL
+    SELECT NULL, star_id, 'name', canonical_name, search_key FROM star
+    UNION ALL
+    SELECT candidate_id, star_id, id_type, id_value, search_key FROM entity_identifier"""
 
 
 def like_escape(text: str) -> str:
@@ -218,45 +267,53 @@ def ascii_int(token: str) -> int | None:
     return int(token) if re.fullmatch(r"[0-9]{1,18}", token) else None
 
 
+# A list writes an unknown period as 0, and no orbit takes less than no time: neither is a value
+# that another source could contradict. Compared as text, because the planner may run a cast before
+# the test beside this one that keeps words out of it.
+_NO_ZERO_PERIOD = "(%(attr)s <> 'period_days' OR sa.value ~ '^[0-9.]*[1-9]')"
+
+
 def _numeric_conflict_cte(attr_level: str) -> str:
     """CTE ``conflicted(eid, mn, mx, spread, n_sources)`` for a numeric attribute.
 
     ``attr_level`` is a trusted internal literal ('candidate_id' or 'star_id'), never user input.
     Claims group on the guarded identity (see ``_IDENTITY``); ``eid`` is the stable
     candidate link for that planet or host group. A conflict requires >= 2 distinct values from
-    >= 2 distinct sources, relative spread over the caller's threshold.
+    >= 2 distinct sources and references, relative spread over the caller's threshold.
     """
     ident = _IDENTITY[attr_level]
     # Filter attribute before applying numeric regex/casts. This boundary also prevents the
     # planner from evaluating regex across unrelated claims after the computed-identity join.
     return f"""
     WITH {_identity_cte()}, attribute_claims AS MATERIALIZED (
-        SELECT {attr_level}, value, source
-        FROM source_assertion WHERE attribute = %(attr)s
+        SELECT {attr_level}, value, source, {REFERENCE} AS reference
+        FROM source_assertion sa
+        WHERE attribute = %(attr)s AND qualifier IS NULL AND ({number_set_aside()}) IS NULL
     ),
     vals AS (
-        SELECT {ident['eid']} AS eid, (sa.value)::numeric AS v, sa.source
+        SELECT {ident['eid']} AS eid, (sa.value)::numeric AS v, sa.source, sa.reference
         FROM attribute_claims sa
         {ident['join']}
-        WHERE sa.value ~ %(numre)s
+        WHERE sa.value ~ %(numre)s AND {_NO_ZERO_PERIOD}
     ),
     agg AS (
         SELECT eid, min(v) AS mn, max(v) AS mx,
-               count(DISTINCT v) AS n_values, count(DISTINCT source) AS n_sources
+               count(DISTINCT v) AS n_values, count(DISTINCT source) AS n_sources,
+               min(reference COLLATE "C") < max(reference COLLATE "C") AS more_than_one_reference
         FROM vals GROUP BY eid
     ),
     conflicted AS MATERIALIZED (
         SELECT eid, mn, mx, n_sources, (mx - mn) / mx AS spread
         FROM agg
-        WHERE n_values >= 2 AND n_sources >= 2 AND mx > 0
+        WHERE n_values >= 2 AND n_sources >= 2 AND more_than_one_reference AND mx > 0
           AND mx - mn > mx * %(threshold)s::numeric
     )
     """
 
 
 _DISPO_CTE = f"""
-    WITH {_identity_cte()}, dispo AS (
-        SELECT {_IDENTITY['candidate_id']['eid']} AS eid,
+    WITH {_identity_cte()}, claimed AS (
+        SELECT DISTINCT {_IDENTITY['candidate_id']['eid']} AS eid, sa.source,
                dm.canonical_disposition AS canon
         FROM source_assertion sa
         {_IDENTITY['candidate_id']['join']}
@@ -264,14 +321,18 @@ _DISPO_CTE = f"""
           ON dm.source = sa.source AND dm.source_value = sa.value
         WHERE sa.attribute = 'disposition'
     ),
+    dispo AS (
+        SELECT eid, canon, {label_set_aside('source', 'canon', 'eid')} AS set_aside FROM claimed
+    ),
     conflicted AS MATERIALIZED (
         SELECT eid,
                array_agg(DISTINCT canon ORDER BY canon) AS dispositions,
                (bool_or(canon = 'FALSE_POSITIVE')
                 AND bool_or(canon IN ('CONFIRMED', 'KNOWN_PLANET'))) AS dramatic
         FROM dispo
+        WHERE set_aside IS NULL
         GROUP BY eid
-        HAVING count(DISTINCT canon) >= 2
+        HAVING count(DISTINCT {group_sql('canon')}) >= 2
     )
 """
 
@@ -305,17 +366,18 @@ def catalog_stats(db: psycopg.Connection) -> dict[str, Any]:
             "disposition": dispo["n"],
             "disposition_dramatic": dispo["dramatic"],
             "radius": count_numeric_conflicts(db, "radius"),
+            "period": count_numeric_conflicts(db, "period"),
             "teff": count_numeric_conflicts(db, "teff"),
         }
 
         # Last run per catalog endpoint, plus the last pull that actually landed rows: the 24h
         # freshness gate ledgers a ``skipped_fresh`` row on every run inside the window, so the
-        # latest row alone can hide when the catalog was last pulled. Scope to the catalog sources
-        # that populate the identity graph ('exofop', 'nea'); the same ledger also carries the
+        # latest row alone can hide when the catalog was last pulled. Scope to the pulls that feed
+        # the graph ('exofop', 'nea', and MAST's Roman lists); the same ledger also carries the
         # Wave-2 per-target MAST fetches (source 'mast'), which are not part of this surface and
         # would flood the response.
         cur.execute(
-            """
+            r"""
             SELECT DISTINCT ON (ir.source, ir.endpoint)
                 ir.source, ir.endpoint, ir.status, ir.rows_ingested, ir.bytes_downloaded,
                 ir.finished_at,
@@ -329,6 +391,7 @@ def catalog_stats(db: psycopg.Connection) -> dict[str, Any]:
                 LIMIT 1
             ) ok ON true
             WHERE ir.source IN ('exofop', 'nea')
+               OR (ir.source = 'mast' AND ir.endpoint LIKE 'roman\_%%')
             ORDER BY ir.source, ir.endpoint, ir.started_at DESC NULLS LAST
             """
         )
@@ -366,43 +429,53 @@ def count_numeric_conflicts(db: psycopg.Connection, ctype: str) -> int:
 # ---------------------------------------------------------------------------------------------
 # search
 # ---------------------------------------------------------------------------------------------
-def search_targets(db: psycopg.Connection, q: str, limit: int = 50) -> list[dict[str, Any]]:
-    """Resolve any TIC / TOI / CTOI / KOI / planet-name / host to candidate targets.
+# How a name can match what was typed, best first. A planet's own name comes before its star's.
+_EXACT, _READ_AS, _BEGINS, _CONTAINS, _CONTAINS_KEY = 0, 2, 4, 5, 6
 
-    A host match (star name or a star-level identifier like a TIC) expands to every candidate of
-    its guarded host group, so every result deep-links to a target. Exact matches rank first, then
-    prefix, then substring; ties break on name.
+
+def search_targets(db: psycopg.Connection, q: str, limit: int = 50) -> list[dict[str, Any]]:
+    """The planets that a TIC / TOI / CTOI / KOI number, a planet's name or a star's name finds,
+    one row per planet, so every row has a page of its own to link to.
+
+    First what the text means exactly, in any of its spellings (``api.spellings.readings``, the
+    list the resolver goes down). Then the names that begin with it, those that contain it, and
+    those that contain it but for blanks and hyphens. Ties break on name. A host match (star name
+    or a star-level identifier like a TIC) expands to every candidate of its guarded host group.
     """
-    q = strip_catalog_prefix(q)
-    if not q:
+    meanings = readings(q)
+    if not meanings:
         return []
-    esc = like_escape(q)
-    params = {"ex": q, "prefix": esc + "%", "like": "%" + esc + "%", "limit": limit}
+    text = strip_catalog_prefix(fold(q))
+    key = like_escape(squash(text))
+    number = next((r for r in meanings if r.id_type), None)
+    params = {
+        "texts": sorted({r.text.lower() for r in meanings if r.text}),
+        "keys": sorted({k for r in meanings if not r.id_type for k in r.keys}),
+        "id_type": number.id_type if number else None,
+        "numbers": list(number.keys) if number else [],
+        "text": text.lower(),
+        "limit": 2 * limit,  # a planet that the graph holds twice takes two rows
+    }
+    read_as = """(n.search_key = ANY(%(keys)s)
+                  OR n.id_type = %(id_type)s AND n.search_key = ANY(%(numbers)s))"""
     sql = f"""
-    WITH host_matches AS (
-        SELECT star_id, 2 AS rank FROM star WHERE canonical_name ILIKE %(like)s
-        UNION ALL
-        SELECT star_id,
-               CASE WHEN lower(id_value) = lower(%(ex)s) THEN 0
-                    WHEN id_value ILIKE %(prefix)s THEN 1 ELSE 2 END AS rank
-        FROM entity_identifier
-        WHERE star_id IS NOT NULL AND id_value ILIKE %(like)s
+    WITH named AS MATERIALIZED (
+        SELECT candidate_id, star_id,
+               CASE WHEN {read_as}
+                    THEN CASE WHEN lower(name) = ANY(%(texts)s) THEN {_EXACT} ELSE {_READ_AS} END
+                         + (star_id IS NOT NULL)::int
+                    ELSE CASE strpos(lower(name), %(text)s)
+                         WHEN 1 THEN {_BEGINS} WHEN 0 THEN {_CONTAINS_KEY} ELSE {_CONTAINS} END
+               END AS rank
+        FROM ({_NAMES}) n
+        WHERE n.search_key LIKE %(like)s OR {read_as}
+    ),
+    host_matches AS (
+        SELECT star_id, min(rank) AS rank FROM named WHERE star_id IS NOT NULL GROUP BY star_id
     ),
     {_identity_cte('search')},
     matches AS (
-        -- candidate canonical name
-        SELECT c.candidate_id AS cid,
-               CASE WHEN lower(c.canonical_name) = lower(%(ex)s) THEN 0
-                    WHEN c.canonical_name ILIKE %(prefix)s THEN 1 ELSE 2 END AS rank
-        FROM candidate c
-        WHERE c.canonical_name ILIKE %(like)s
-        UNION ALL
-        -- candidate-level identifier (toi / ctoi / koi / name)
-        SELECT ei.candidate_id AS cid,
-               CASE WHEN lower(ei.id_value) = lower(%(ex)s) THEN 0
-                    WHEN ei.id_value ILIKE %(prefix)s THEN 1 ELSE 2 END AS rank
-        FROM entity_identifier ei
-        WHERE ei.candidate_id IS NOT NULL AND ei.id_value ILIKE %(like)s
+        SELECT candidate_id AS cid, rank FROM named WHERE candidate_id IS NOT NULL
         UNION ALL
         -- Host matches expand through the same guard as exact lookup, including aliases
         -- without candidates; an ambiguous null-TIC alias cannot borrow foreign candidates.
@@ -413,26 +486,31 @@ def search_targets(db: psycopg.Connection, q: str, limit: int = 50) -> list[dict
         JOIN candidate c ON c.star_id = t.star_id
     ),
     best AS (SELECT cid, min(rank) AS rank FROM matches GROUP BY cid)
-    SELECT c.candidate_id, c.canonical_name AS target, c.disposition,
-           s.canonical_name AS host, s.tic_id, b.rank
-    FROM best b
-    JOIN candidate c ON c.candidate_id = b.cid
-    JOIN star s ON s.star_id = c.star_id
+    SELECT b.cid, b.rank
+    FROM best b JOIN candidate c ON c.candidate_id = b.cid
     ORDER BY b.rank, c.canonical_name, c.candidate_id
     LIMIT %(limit)s
     """
     with db.cursor() as cur:
-        cur.execute(sql, params)
-        rows = cur.fetchall()
+        # An index finds the names that begin with the text. When they fill the list, as they do
+        # for a text as short as "1", nothing else has to be looked at.
+        for like in (f"{key}%", f"%{key}%"):
+            cur.execute(sql, params | {"like": like})
+            hits = cur.fetchall()
+            if len(hits) == params["limit"] and hits[-1]["rank"] <= _BEGINS:
+                break
+    rows = planets_of(db, [h["cid"] for h in hits])
+    planets = {rows[h["cid"]]["eid"]: rows[h["cid"]] for h in hits}  # in the order of the hits
     return [
         {
-            "candidate_id": r["candidate_id"],
-            "target": r["target"],
-            "host": r["host"],
-            "tic_id": str(r["tic_id"]) if r["tic_id"] is not None else None,
-            "disposition": r["disposition"],
+            "candidate_id": p["eid"],
+            "target": p["name"],
+            "host": p["host"],
+            "tic_id": str(p["tic_id"]) if p["tic_id"] is not None else None,
+            "disposition": p["disposition"],
+            "preferred_id": p["preferred_id"],
         }
-        for r in rows
+        for p in list(planets.values())[:limit]
     ]
 
 
@@ -442,62 +520,56 @@ def search_targets(db: psycopg.Connection, q: str, limit: int = 50) -> list[dict
 def _resolve_candidate_id(db: psycopg.Connection, ident: str) -> int | None:
     """Resolve a path token to a candidate_id.
 
-    Order: exact candidate_id (integer) -> candidate-level identifier / candidate name -> host
-    (star name or star-level identifier), returning that star's first candidate as the target.
+    Order: exact candidate_id (integer), then what the token can mean, best reading first
+    (``api.spellings.readings``: as typed, then in the spellings of the catalogs). The integer is
+    only ever the bare token: "TIC 4351" is a star's number, and never row 4351.
     """
-    ident = ident.strip()
     with db.cursor() as cur:
-        as_id = ascii_int(ident)
+        as_id = ascii_int(ident.strip())
         if as_id is not None:
             cur.execute("SELECT candidate_id FROM candidate WHERE candidate_id = %s", (as_id,))
             row = cur.fetchone()
             if row:
                 return row["candidate_id"]
-        # candidate-level identifier or candidate name (exact, case-insensitive)
-        cur.execute(
-            """
-            SELECT c.candidate_id
-            FROM candidate c
-            LEFT JOIN entity_identifier ei
-              ON ei.candidate_id = c.candidate_id AND lower(ei.id_value) = lower(%(ex)s)
-            WHERE ei.candidate_id IS NOT NULL OR lower(c.canonical_name) = lower(%(ex)s)
-            ORDER BY c.candidate_id
-            LIMIT 1
-            """,
-            {"ex": ident},
-        )
-        row = cur.fetchone()
-        if row:
-            return row["candidate_id"]
-        # Match hosts before looking for a candidate: an identifier can belong to a pooled
-        # alias with no candidates of its own. Expansion must use the same guarded host group.
-        cur.execute(
-            """
-            SELECT DISTINCT s.star_id
-            FROM star s
-            LEFT JOIN entity_identifier ei
-              ON ei.star_id = s.star_id AND lower(ei.id_value) = lower(%(ex)s)
-            WHERE lower(s.canonical_name) = lower(%(ex)s) OR ei.star_id IS NOT NULL
-            """,
-            {"ex": ident},
-        )
-        sids = [r["star_id"] for r in cur.fetchall()]
-        if not sids:
-            return None
-        cur.execute(
-            f"""
-            WITH {_identity_cte('star_id')}
-            SELECT c.candidate_id
-            FROM host_identity r
-            JOIN host_identity t ON t.host_id = r.host_id
-            JOIN candidate c ON c.star_id = t.star_id
-            WHERE r.star_id = ANY(%(ids)s)
-            ORDER BY c.candidate_id LIMIT 1
-            """,
-            {"ids": sids},
-        )
-        row = cur.fetchone()
-        return row["candidate_id"] if row else None
+        for reading in readings(ident):
+            cid = _candidate_read_as(cur, reading)
+            if cid is not None:
+                return cid
+    return None
+
+
+def _candidate_read_as(cur: psycopg.Cursor, reading: Reading) -> int | None:
+    """The candidate whose own name or number ``reading`` is, or the first candidate of the host
+    it names (star name or star-level identifier). The lowest candidate_id wins."""
+    cur.execute(
+        f"""
+        SELECT candidate_id, star_id FROM ({_NAMES}) n
+        WHERE n.search_key = ANY(%(keys)s)
+          AND (%(text)s::text IS NULL OR lower(n.name) = lower(%(text)s))
+          AND (%(id_type)s::text IS NULL OR n.id_type = %(id_type)s)
+        ORDER BY n.search_key, candidate_id
+        """,
+        {"keys": list(reading.keys), "text": reading.text, "id_type": reading.id_type},
+    )
+    rows = cur.fetchall()
+    if not rows or rows[0]["candidate_id"] is not None:  # NULLs sort last
+        return rows[0]["candidate_id"] if rows else None
+    # Match hosts before looking for a candidate: an identifier can belong to a pooled
+    # alias with no candidates of its own. Expansion must use the same guarded host group.
+    cur.execute(
+        f"""
+        WITH {_identity_cte('star_id')}
+        SELECT c.candidate_id
+        FROM host_identity r
+        JOIN host_identity t ON t.host_id = r.host_id
+        JOIN candidate c ON c.star_id = t.star_id
+        WHERE r.star_id = ANY(%(ids)s)
+        ORDER BY c.candidate_id LIMIT 1
+        """,
+        {"ids": [r["star_id"] for r in rows]},
+    )
+    row = cur.fetchone()
+    return row["candidate_id"] if row else None
 
 
 def _identity_group(cur: psycopg.Cursor, cid: int) -> tuple[list[int], list[int]]:
@@ -536,17 +608,20 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
     with db.cursor() as cur:
         cids, sids = _identity_group(cur, cid)
         cur.execute(
-            """
+            f"""
             SELECT c.candidate_id, c.canonical_name, c.disposition, c.period_days,
-                   c.planet_radius_re, c.star_id,
+                   c.planet_radius_re, c.planet_mass_me, c.semi_major_axis_au, c.star_id,
+                   c.discovery_method, c.disc_year, c.disc_facility, c.qualifiers,
                    s.canonical_name AS host, s.tic_id, s.ra_deg, s.dec_deg,
-                   s.teff_k, s.logg, s.rstar_rsun
+                   s.teff_k, s.logg, s.rstar_rsun, s.mstar_msun, s.distance_pc,
+                   s.qualifiers AS star_qualifiers,
+                   {_own_host_sql('%(sids)s', 'c.canonical_name')} AS own_host
             FROM candidate c JOIN star s ON s.star_id = c.star_id
-            WHERE c.candidate_id = %s
+            WHERE c.candidate_id = %(cid)s
             """,
-            (cids[0],),
+            {"cid": cids[0], "sids": sids},
         )
-        c = cur.fetchone()
+        c = _with_own_host(cur.fetchone(), "star_qualifiers")
 
         # full crosswalk: candidate-owned + star-owned identifiers, once per identifier
         cur.execute(
@@ -574,16 +649,17 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
         # every assertion for the planet AND its host, with canonical disposition mapped; the same
         # Archive row attached to two twins is one claim (value + citation), as in the corpus
         cur.execute(
-            """
-            SELECT sa.attribute, sa.source, sa.value, sa.unit, sa.source_ref,
+            f"""
+            SELECT sa.attribute, sa.source, sa.value, sa.unit, sa.source_ref, sa.qualifier,
                    max(sa.observed_at) AS observed_at, dm.canonical_disposition,
-                   CASE WHEN sa.candidate_id IS NOT NULL THEN 'candidate' ELSE 'star' END AS level
+                   CASE WHEN sa.candidate_id IS NOT NULL THEN 'candidate' ELSE 'star' END AS level,
+                   {set_aside('dm.canonical_disposition')} AS set_aside
             FROM source_assertion sa
             LEFT JOIN disposition_mapping dm
               ON sa.attribute = 'disposition'
              AND dm.source = sa.source AND dm.source_value = sa.value
             WHERE sa.candidate_id = ANY(%(cids)s) OR sa.star_id = ANY(%(sids)s)
-            GROUP BY 1, 2, 3, 4, 5, 7, 8
+            GROUP BY 1, 2, 3, 4, 5, 6, 8, 9
             ORDER BY sa.attribute, sa.source, observed_at DESC
             """,
             {"cids": cids, "sids": sids},
@@ -604,17 +680,34 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
         )
         siblings = cur.fetchall()
 
+        # what Roman has imaged of the host (twin rows are one star at one position)
+        cur.execute(
+            """
+            SELECT n_exposures, first_at, last_at, exposure_s, filters, programs
+            FROM star_roman WHERE star_id = ANY(%s) ORDER BY n_exposures DESC, star_id LIMIT 1
+            """,
+            (sids,),
+        )
+        roman = cur.fetchone()
+        same_signal = _same_signal(cur, c, sids)
+
     attributes = _group_assertions(raw_assertions, c)
     conflict_attributes = [a["attribute"] for a in attributes if a["conflict"]]
 
-    return {
+    dossier = {
         "candidate": {
             "candidate_id": c["candidate_id"],
             "name": c["canonical_name"],
             "disposition": c["disposition"],
             "period_days": _f(c["period_days"]),
             "planet_radius_re": _f(c["planet_radius_re"]),
+            "planet_mass_me": _f(c["planet_mass_me"]),
+            "semi_major_axis_au": _f(c["semi_major_axis_au"]),
+            # {attribute: calculated | upper_limit | lower_limit | msini} for the values above
+            # that are not plain measurements
+            "qualifiers": c["qualifiers"],
         },
+        "discovery": _discovery(c),
         "star": {
             "star_id": c["star_id"],
             "name": c["host"],
@@ -624,30 +717,129 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
             "teff_k": _f(c["teff_k"]),
             "logg": _f(c["logg"]),
             "rstar_rsun": _f(c["rstar_rsun"]),
+            "mstar_msun": _f(c["mstar_msun"]),
+            "distance_pc": _f(c["distance_pc"]),
+            "qualifiers": c["star_qualifiers"],
+        },
+        "roman": None if roman is None else {
+            "n_exposures": roman["n_exposures"],
+            "first_at": roman["first_at"].isoformat(),
+            "last_at": roman["last_at"].isoformat(),
+            "exposure_s": _f(roman["exposure_s"]),
+            "filters": roman["filters"],
+            "programs": roman["programs"],
         },
         "identifiers": identifiers,
         "attributes": attributes,
         "conflict_attributes": conflict_attributes,
+        "not_in_planet_tables": _only_in_the_koi_table(raw_assertions),
         "sibling_candidates": [
             {"candidate_id": s["candidate_id"], "name": s["canonical_name"],
              "disposition": s["disposition"]}
             for s in siblings
         ],
+        "same_signal": same_signal,
     }
+    with_preferred_ids(db, [dossier["candidate"], *dossier["sibling_candidates"], *same_signal])
+    return dossier
+
+
+def _own_host_sql(sids: str, name: str) -> str:
+    """SQL: what the row of the composite (pscomppars) for the planet ``name`` says of its host,
+    as ``{attribute: [value, qualifier]}``."""
+    return f"""(
+        SELECT coalesce(json_object_agg(sa.attribute, json_build_array(sa.value, sa.qualifier)),
+                        json_build_object())
+        FROM source_assertion sa
+        WHERE sa.star_id = ANY({sids}) AND sa.source = 'pscomppars' AND sa.source_key = {name}
+    )"""
+
+
+def _with_own_host(row: dict[str, Any], qualifiers: str) -> dict[str, Any]:
+    """``row`` with the host's values as this planet's own row of the composite has them.
+
+    The composite describes a star once per planet, each time from the paper it prefers for that
+    planet, and the graph stores one of them for the star. Every page then showed the first
+    planet's: HR 8799 e its host at 7,205 K, where its own row says 7,400. A value that is only
+    calculated or a limit does not take the place of a measured one."""
+    row, held = dict(row), dict(row[qualifiers])
+    for attr, (value, qualifier) in row["own_host"].items():
+        if attr in row and (qualifier is None or attr in held):
+            row[attr] = value
+            held.pop(attr, None)
+            if qualifier is not None:
+                held[attr] = qualifier
+    row[qualifiers] = held
+    return row
+
+
+def _only_in_the_koi_table(claims: list[dict]) -> bool:
+    """Whether the KOI table is alone in calling it a planet: NASA's planet tables (ps and
+    pscomppars) do not list it. The KOI table still says "CONFIRMED" of a few that NASA has since
+    taken off its lists (Kepler-854 b turned out to be a small star)."""
+    verdicts = [c for c in claims if c["attribute"] == "disposition"]
+    planet = {c["source"] for c in verdicts if c["canonical_disposition"] in PLANET_VERDICTS}
+    return planet == {"koi"} and not any(c["source"] in ("ps", "pscomppars") for c in verdicts)
+
+
+SAME_SPOT_ARCSEC = 2
+SAME_PERIOD = Decimal("0.002")
+
+
+def _same_signal(cur: psycopg.Cursor, c: dict, sids: list[int]) -> list[dict[str, Any]]:
+    """Candidates of other stars within ``SAME_SPOT_ARCSEC`` whose period agrees to
+    ``SAME_PERIOD``, nearest first. TESS cannot tell such stars apart, and its lists hold some
+    dips twice, once as a candidate and once as a false positive (TOI 2183.01 and TOI 1152.01).
+    Whole multiples of the period would add none of the pairs in the graph."""
+    if None in (c["ra_deg"], c["dec_deg"]) or not c["period_days"]:
+        return []
+    cur.execute(
+        """
+        SELECT DISTINCT ON (lower(o.canonical_name) COLLATE "C")
+               o.candidate_id, o.canonical_name AS name, s.tic_id, o.disposition, o.period_days,
+               3600 * sqrt(power((s.dec_deg - %(dec)s)::float8, 2)
+                           + power(least(abs(s.ra_deg - %(ra)s), 360 - abs(s.ra_deg - %(ra)s))
+                                   ::float8 * cos(radians(%(dec)s)), 2)) AS sep
+        FROM star s JOIN candidate o ON o.star_id = s.star_id
+        WHERE s.dec_deg BETWEEN %(dec)s - %(tol)s / 3600.0 AND %(dec)s + %(tol)s / 3600.0
+          AND s.star_id <> ALL(%(sids)s)
+          AND abs(o.period_days - %(period)s) <= %(same)s * greatest(o.period_days, %(period)s)
+        ORDER BY lower(o.canonical_name) COLLATE "C", o.candidate_id
+        """,
+        {"ra": c["ra_deg"], "dec": c["dec_deg"], "period": c["period_days"], "sids": sids,
+         "tol": SAME_SPOT_ARCSEC, "same": SAME_PERIOD},
+    )
+    near = [r for r in cur.fetchall() if r["sep"] <= SAME_SPOT_ARCSEC]
+    return [
+        {"candidate_id": r["candidate_id"], "name": r["name"],
+         "tic_id": str(r["tic_id"]) if r["tic_id"] is not None else None,
+         "disposition": r["disposition"], "period_days": _f(r["period_days"]),
+         "sep_arcsec": round(r["sep"], 2)}
+        for r in sorted(near, key=lambda r: (r["sep"], r["name"]))
+    ]
+
+
+def _discovery(row: dict) -> dict[str, Any] | None:
+    """How, when and by whom the planet was found, or None for one the Archive has not listed."""
+    facts = {"method": row["discovery_method"], "year": row["disc_year"],
+             "facility": row["disc_facility"]}
+    return facts if any(v is not None for v in facts.values()) else None
+
+
+# the canonical columns that hold a resolved winner, beside the disposition
+_RESOLVED = (
+    "period_days", "planet_radius_re", "planet_mass_me", "semi_major_axis_au",
+    "teff_k", "logg", "rstar_rsun", "mstar_msun", "distance_pc",
+)
 
 
 def _group_assertions(rows: list[dict], canon_row: dict) -> list[dict[str, Any]]:
     """Group raw assertions by attribute into the who-says-what table, computing the per-attribute
     conflict flag and attaching the graph's resolved/canonical value where one exists."""
     # resolved winners the graph already picked, keyed by attribute
-    resolved = {
-        "disposition": canon_row["disposition"],
-        "period_days": _f(canon_row["period_days"]),
-        "planet_radius_re": _f(canon_row["planet_radius_re"]),
-        "teff_k": _f(canon_row["teff_k"]),
-        "logg": _f(canon_row["logg"]),
-        "rstar_rsun": _f(canon_row["rstar_rsun"]),
-    }
+    resolved = {attr: _f(canon_row[attr]) for attr in _RESOLVED}
+    resolved["disposition"] = canon_row["disposition"]
+    qualifiers = {**canon_row["star_qualifiers"], **canon_row["qualifiers"]}
 
     grouped: dict[str, list[dict]] = {}
     for r in rows:
@@ -665,12 +857,16 @@ def _group_assertions(rows: list[dict], canon_row: dict) -> list[dict[str, Any]]
             "kind": meta["kind"],
             "conflict": conflict,
             "resolved": resolved.get(attr),
+            "resolved_qualifier": qualifiers.get(attr),
             "assertions": [
                 {
                     "source": it["source"],
                     "value": it["value"],
+                    "qualifier": it["qualifier"],
+                    "set_aside": it.get("set_aside"),
                     "canonical_disposition": it["canonical_disposition"],
                     "source_ref": _clean_ref(it["source_ref"]),
+                    "source_url": _ref_url(it["source_ref"]),
                     "observed_at": it["observed_at"].isoformat() if it["observed_at"] else None,
                 }
                 for it in items
@@ -689,20 +885,25 @@ def _group_assertions(rows: list[dict], canon_row: dict) -> list[dict[str, Any]]
 
 
 def _attribute_conflict(attr: str, meta: dict, items: list[dict]) -> bool:
-    """True when the sources genuinely disagree on this attribute."""
+    """True when the sources genuinely disagree on this attribute, by the claims that count."""
+    items = [it for it in items if it.get("set_aside") is None]
     if meta["kind"] == "disposition":
-        canon = {it["canonical_disposition"] for it in items if it["canonical_disposition"]}
-        return len(canon) >= 2
+        return len(groups(it["canonical_disposition"] for it in items
+                          if it["canonical_disposition"])) >= 2
     threshold = meta.get("threshold")
     if threshold is None:
         return False
     by_source: dict[str, set[Decimal]] = {}
+    references: set[str] = set()  # see identity/disagree.py
     for it in items:
+        if it["qualifier"] is not None:  # a limit or a calculated value has no vote
+            continue
         v = _num(it["value"])
-        if v is not None:
+        if v is not None and (v > 0 or attr != "period_days"):  # see _NO_ZERO_PERIOD
             by_source.setdefault(it["source"], set()).add(v)
+            references.update(it.get("references") or [it.get("source_ref") or it["source"]])
     values = {v for vs in by_source.values() for v in vs}
-    if len(by_source) < 2 or len(values) < 2:
+    if len(by_source) < 2 or len(references) < 2 or len(values) < 2:
         return False
     mx = max(values)
     # Cross-multiply exactly, matching SQL numeric arithmetic. Fraction avoids both binary
@@ -714,40 +915,159 @@ def _attribute_conflict(attr: str, meta: dict, items: list[dict]) -> bool:
 # conflict corpus (browsable, paginated)
 # ---------------------------------------------------------------------------------------------
 def list_conflicts(
-    db: psycopg.Connection, ctype: str, limit: int = 50, offset: int = 0
+    db: psycopg.Connection, ctype: str, limit: int | None = 50, offset: int = 0,
+    q: str = "", dramatic: bool = False,
 ) -> dict[str, Any]:
-    """A page of the ``ctype`` conflict corpus (disposition | radius | teff), each row deep-linking
-    to a target. Returns ``{"type", "rows", "total", "limit", "offset"}``."""
+    """A page of the ``ctype`` conflict corpus (disposition | radius | period | teff), each row
+    deep-linking to a target. ``limit=None`` is the whole list, which the CSV is made from.
+
+    ``q`` keeps the planets and hosts that go by what was typed (``_found_ctes``); ``dramatic``
+    keeps the disposition rows where a FALSE POSITIVE meets a CONFIRMED or KNOWN PLANET.
+
+    Returns ``{"type", "rows", "total", "unfiltered_total", "as_of", "limit", "offset"}``:
+    ``total`` counts the rows the filters keep, and ``as_of`` is the day the graph was built."""
     if ctype not in CONFLICT_TYPES:
         raise ValueError(f"unknown conflict type: {ctype!r}")
     if ctype == "disposition":
-        rows, total = _list_disposition(db, limit, offset)
+        rows, counts = _list_disposition(db, limit, offset, q, dramatic)
+    elif dramatic:
+        raise ValueError("only the disposition list has a dramatic kind")
     else:
-        rows, total = _list_numeric(db, ctype, limit, offset)
-    return {"type": ctype, "rows": rows, "total": total, "limit": limit, "offset": offset}
+        rows, counts = _list_numeric(db, ctype, limit, offset, q)
+    with_preferred_ids(db, rows)
+    return {"type": ctype, "rows": rows, **counts, "limit": limit, "offset": offset}
 
 
-def _list_disposition(db: psycopg.Connection, limit: int, offset: int) -> tuple[list[dict], int]:
+def _squash(name: str) -> str:
+    """A name as the filter compares it, without case, blanks and hyphens: the catalogs write
+    "TOI-1836 c" and "TOI 1836.01", and people type either, or neither. The hyphens include those
+    that a web page or a paper prints in place of the plain one, for names that are pasted."""
+    return re.sub(r"[\s\0\u2010-\u2015\u2212-]+", "", name.lower())
+
+
+def _squashed(column: str) -> str:
+    """SQL: ``_squash`` of a column."""
+    return f"translate(lower({column}), ' -', '')"
+
+
+def _names_typed(q: str) -> list[str]:
+    """What the filter looks for, squashed: the text itself, and the name the catalogs use where
+    they shorten it. "51 Pegasi" is 51 Peg to them (``api.spellings``)."""
+    typed = _squash(q)
+    shorter = (r.keys[0] for r in readings(q) if r.id_type is None and len(r.keys) == 1)
+    return list(dict.fromkeys([typed, *shorter])) if typed else []
+
+
+def _found_ctes(attr_level: str, only: str) -> str:
+    """CTE ``found``: the rows of a ``conflicted`` set that go by what was typed, each with a name
+    or designation that says so (``found_as``).
+
+    A name matches anywhere in it (``%(within)s``), a catalog's number only from its beginning,
+    with or without the catalog's word (``%(from_start)s``): someone who types 442 means TOI 442.01
+    and not every star with a 442 somewhere in its TIC number. What a host goes by finds all its
+    planets, and in a list of hosts a planet finds its host. Twins pool (``_identity_cte``)."""
+    key = _squashed("ei.id_value")
+    # the KOI table pads its numbers: K00007.01 is KOI-7.01 everywhere else
+    goes_by = f"""
+        CASE WHEN ei.id_type = 'name' THEN {key} LIKE ANY(%(within)s)
+             ELSE {key} LIKE %(from_start)s OR ei.id_type || {key} LIKE %(from_start)s
+               OR (ei.id_type = 'koi' AND 'koi' || ltrim(ei.id_value, 'K0') LIKE %(from_start)s)
+        END"""
+    label = """
+        CASE WHEN ei.id_type IN ('toi', 'ctoi', 'koi', 'tic', 'kic')
+             THEN upper(ei.id_type) || ' ' || ei.id_value ELSE ei.id_value END"""
+    same_planet = "AND (n.eid IS NULL OR n.eid = x.eid)" if attr_level == "candidate_id" else ""
+    return f""",
+    named AS (
+        SELECT ci.host_id, ci.eid, c.canonical_name AS label
+        FROM candidate c JOIN candidate_identity ci ON ci.candidate_id = c.candidate_id
+        WHERE {_squashed('c.canonical_name')} LIKE ANY(%(within)s)
+        UNION ALL
+        SELECT ci.host_id, ci.eid, {label}
+        FROM entity_identifier ei JOIN candidate_identity ci ON ci.candidate_id = ei.candidate_id
+        WHERE {goes_by}
+        UNION ALL
+        SELECT hi.host_id, NULL, s.canonical_name
+        FROM star s JOIN host_identity hi ON hi.star_id = s.star_id
+        WHERE {_squashed('s.canonical_name')} LIKE ANY(%(within)s)
+        UNION ALL
+        SELECT hi.host_id, NULL, {label}
+        FROM entity_identifier ei JOIN host_identity hi ON hi.star_id = ei.star_id
+        WHERE {goes_by}
+    ),
+    found AS (
+        -- The rows are picked in the join that finds them. Joined back to the set by its key, they
+        -- took two seconds for "kepler": the planner cannot know how many rows conflict, expects
+        -- one, and went through all the names again for each.
+        SELECT DISTINCT ON (x.eid) x.*, n.label AS found_as
+        FROM conflicted x
+        JOIN candidate_identity ci ON ci.candidate_id = x.eid
+        JOIN named n ON n.host_id = ci.host_id {same_planet}
+        WHERE {only}
+        ORDER BY x.eid, n.label
+    )"""
+
+
+def _conflict_page(
+    db: psycopg.Connection, cte: str, attr_level: str, columns: str, order: str,
+    params: dict[str, Any], q: str, only: str = "true",
+) -> tuple[list[dict], dict[str, Any]]:
+    """One page of the ``conflicted`` set that ``cte`` ends with, and what is said of the whole
+    list (``total``, ``unfiltered_total``, ``as_of``).
+
+    A single statement, because the set is the expensive part of it. A page past the end has no
+    rows and still says how long the list is."""
+    names = _names_typed(q)
+    found = _found_ctes(attr_level, only) if names else f""",
+    found AS (SELECT x.*, NULL::text AS found_as FROM conflicted x WHERE {only})"""
     with db.cursor() as cur:
-        cur.execute(_DISPO_CTE + "SELECT count(*) AS n FROM conflicted")
-        total = cur.fetchone()["n"]
         cur.execute(
-            _DISPO_CTE
-            + """
-            SELECT c.candidate_id, c.canonical_name AS target, c.disposition,
-                   s.canonical_name AS host, s.tic_id,
-                   x.dispositions, x.dramatic
-            FROM conflicted x
-            JOIN candidate c ON c.candidate_id = x.eid
-            JOIN star s ON s.star_id = c.star_id
-            ORDER BY x.dramatic DESC, c.canonical_name, c.candidate_id
-            LIMIT %(limit)s OFFSET %(offset)s
+            f"""
+            {cte}{found},
+            page AS (
+                SELECT c.candidate_id, c.canonical_name AS target, c.disposition,
+                       s.canonical_name AS host, s.tic_id, x.found_as, {columns},
+                       row_number() OVER (
+                           ORDER BY {order}, c.canonical_name, c.candidate_id) AS place
+                FROM found x
+                JOIN candidate c ON c.candidate_id = x.eid
+                JOIN star s ON s.star_id = c.star_id
+                ORDER BY place LIMIT %(limit)s OFFSET %(offset)s
+            )
+            SELECT whole.*, page.*
+            FROM (SELECT (SELECT count(*) FROM found) AS total,
+                         (SELECT count(*) FROM conflicted) AS unfiltered_total,
+                         (SELECT (created_at AT TIME ZONE 'UTC')::date FROM candidate
+                          ORDER BY candidate_id LIMIT 1) AS as_of) whole
+            LEFT JOIN page ON true
+            ORDER BY page.place
             """,
-            {"limit": limit, "offset": offset},
+            {**params, "within": [f"%{like_escape(name)}%" for name in names],
+             "from_start": f"{like_escape(names[0])}%" if names else None},
         )
-        page = cur.fetchall()
-        ids = [r["candidate_id"] for r in page]
-        who = _dispo_by_source(db, ids)
+        rows = cur.fetchall()
+    whole = rows[0]
+    page = [r for r in rows if r["candidate_id"] is not None]
+    for r in page:
+        # worth saying only where the names in the row do not show it
+        if any(name in _squash(r[shown]) for shown in ("target", "host") for name in names):
+            r["found_as"] = None
+    return page, {
+        "total": whole["total"],
+        "unfiltered_total": whole["unfiltered_total"],
+        "as_of": whole["as_of"].isoformat() if whole["as_of"] else None,
+    }
+
+
+def _list_disposition(
+    db: psycopg.Connection, limit: int | None, offset: int, q: str, dramatic: bool
+) -> tuple[list[dict], dict[str, Any]]:
+    page, counts = _conflict_page(
+        db, _DISPO_CTE, "candidate_id", "x.dispositions, x.dramatic", "x.dramatic DESC",
+        {"limit": limit, "offset": offset}, q, only="x.dramatic" if dramatic else "true",
+    )
+    ids = [r["candidate_id"] for r in page]
+    who = _dispo_by_source(db, ids)
 
     return [
         {
@@ -759,28 +1079,37 @@ def _list_disposition(db: psycopg.Connection, limit: int, offset: int) -> tuple[
             "resolved": r["disposition"],
             "dispositions": r["dispositions"],
             "dramatic": r["dramatic"],
+            "found_as": r["found_as"],
             "by_source": who.get(r["candidate_id"], []),
         }
         for r in page
-    ], total
+    ], counts
 
 
 def _dispo_by_source(db: psycopg.Connection, candidate_ids: list[int]) -> dict[int, list[dict]]:
-    """Per-source canonical dispositions for the page's rows, keyed by the row's candidate_id
-    (twin candidates pool; see ``_TWINS_CTE``)."""
+    """The per-source canonical dispositions that count, for the page's rows, keyed by the row's
+    candidate_id (twin candidates pool; see ``_TWINS_CTE``)."""
     if not candidate_ids:
         return {}
     with db.cursor() as cur:
         cur.execute(
             f"""
-            WITH {_identity_cte('candidate_id')}, {_TWINS_CTE['candidate_id']}
-            SELECT DISTINCT t.eid AS candidate_id, sa.source, dm.canonical_disposition AS canon
-            FROM twins t
-            JOIN source_assertion sa
-              ON sa.candidate_id = t.candidate_id AND sa.attribute = 'disposition'
-            JOIN disposition_mapping dm
-              ON dm.source = sa.source AND dm.source_value = sa.value
-            ORDER BY 1, 2
+            WITH {_identity_cte('candidate_id')}, {_TWINS_CTE['candidate_id']},
+            claimed AS (
+                SELECT DISTINCT t.eid AS candidate_id, sa.source,
+                       dm.canonical_disposition AS canon
+                FROM twins t
+                JOIN source_assertion sa
+                  ON sa.candidate_id = t.candidate_id AND sa.attribute = 'disposition'
+                JOIN disposition_mapping dm
+                  ON dm.source = sa.source AND dm.source_value = sa.value
+            )
+            SELECT candidate_id, source, canon FROM (
+                SELECT *, {label_set_aside('source', 'canon', 'candidate_id')} AS set_aside
+                FROM claimed
+            ) c
+            WHERE set_aside IS NULL
+            ORDER BY candidate_id, source, canon
             """,
             {"ids": candidate_ids},
         )
@@ -792,32 +1121,35 @@ def _dispo_by_source(db: psycopg.Connection, candidate_ids: list[int]) -> dict[i
     return out
 
 
+# How many of the shortest period the longest is, for a planet whose every period is a whole number
+# of the shortest, to 1% of it. TESS lists the time between two transits it saw far apart, and that
+# can be 58 orbits (HD 106315 c).
+_MULTIPLE_CTE = """, multiple AS MATERIALIZED (
+        SELECT x.eid, round(x.mx / x.mn) AS times
+        FROM conflicted x JOIN vals v ON v.eid = x.eid
+        GROUP BY x.eid, x.mn, x.mx
+        HAVING round(x.mx / x.mn) >= 2
+           AND bool_and(abs(v.v / x.mn - round(v.v / x.mn)) <= 0.01)
+    )"""
+
+
 def _list_numeric(
-    db: psycopg.Connection, ctype: str, limit: int, offset: int
-) -> tuple[list[dict], int]:
+    db: psycopg.Connection, ctype: str, limit: int | None, offset: int, q: str
+) -> tuple[list[dict], dict[str, Any]]:
     spec = CONFLICT_TYPES[ctype]
     attr = spec["attribute"]
     level = "candidate_id" if spec["level"] == "candidate" else "star_id"
     params = {"attr": attr, "numre": NUM_RE, "threshold": spec["threshold"],
               "limit": limit, "offset": offset}
     cte = _numeric_conflict_cte(level)
+    # the canonical columns are named after the attribute
+    columns = (f"x.mn, x.mx, x.spread, x.n_sources, "
+               f"{'c' if level == 'candidate_id' else 's'}.{attr} AS resolved_value")
+    if ctype == "period":
+        cte += _MULTIPLE_CTE
+        columns += ", (SELECT m.times FROM multiple m WHERE m.eid = x.eid) AS times"
 
-    with db.cursor() as cur:
-        cur.execute(cte + "SELECT count(*) AS n FROM conflicted", params)
-        total = cur.fetchone()["n"]
-
-        join = """
-            SELECT c.candidate_id, c.canonical_name AS target, c.disposition,
-                   s.canonical_name AS host, s.tic_id,
-                   x.mn, x.mx, x.spread, x.n_sources
-            FROM conflicted x
-            JOIN candidate c ON c.candidate_id = x.eid
-            JOIN star s ON s.star_id = c.star_id
-            ORDER BY x.spread DESC, c.canonical_name, c.candidate_id
-            LIMIT %(limit)s OFFSET %(offset)s
-            """
-        cur.execute(cte + join, params)
-        page = cur.fetchall()
+    page, counts = _conflict_page(db, cte, level, columns, "x.spread DESC", params, q)
 
     # per-source ranges for just this page, keyed by the row's candidate_id
     by_source = _numeric_by_source(db, attr, page, spec["level"])
@@ -831,22 +1163,26 @@ def _list_numeric(
             "attribute": attr,
             "unit": spec.get("unit"),
             "resolved": r["disposition"],
+            "resolved_value": _f(r["resolved_value"]),
             "min": _f(r["mn"]),
             "max": _f(r["mx"]),
             "spread_pct": round(float(r["spread"]) * 100, 1),
+            "times": int(r["times"]) if r.get("times") is not None else None,
             "n_sources": r["n_sources"],
+            "found_as": r["found_as"],
             "by_source": by_source.get(r["candidate_id"], []),
         }
         for r in page
     ]
-    return rows, total
+    return rows, counts
 
 
 def _numeric_by_source(
     db: psycopg.Connection, attr: str, page: list[dict], level_name: str
 ) -> dict[int, list[dict]]:
-    """Per-source min/max/claim-count for the page's targets, keyed by candidate_id (the row key
-    the web table renders). Twin rows pool (see ``_TWINS_CTE``), so ``n`` counts distinct claims
+    """Per-source min/max/count of the claims that count, for the page's targets, keyed by
+    candidate_id (the row key the web table renders). A source whose every claim is set aside is
+    left out. Twin rows pool (see ``_TWINS_CTE``), so ``n`` counts distinct claims
     (value + citation) rather than rows — the same Archive row attached to two twins is one
     claim."""
     if not page:
@@ -865,7 +1201,9 @@ def _numeric_by_source(
                 FROM twins t
                 JOIN source_assertion sa
                   ON sa.candidate_id = t.candidate_id AND sa.attribute = %(attr)s
-                WHERE sa.value ~ %(numre)s
+                 AND {_NO_ZERO_PERIOD}
+                WHERE sa.value ~ %(numre)s AND sa.qualifier IS NULL
+                  AND ({number_set_aside()}) IS NULL
                 GROUP BY t.eid, sa.source ORDER BY t.eid, sa.source
                 """,
                 {"attr": attr, "ids": ids, "numre": NUM_RE},
@@ -892,7 +1230,8 @@ def _numeric_by_source(
                    count(DISTINCT (sa.value, sa.source_ref)) AS n
             FROM twins t
             JOIN source_assertion sa ON sa.star_id = t.star_id AND sa.attribute = %(attr)s
-            WHERE sa.value ~ %(numre)s
+            WHERE sa.value ~ %(numre)s AND sa.qualifier IS NULL
+              AND ({number_set_aside()}) IS NULL
             GROUP BY t.eid, sa.source ORDER BY t.eid, sa.source
             """,
             {"attr": attr, "ids": star_ids, "numre": NUM_RE},
@@ -927,6 +1266,7 @@ def target_conflicts(db: psycopg.Connection, ident: str | int) -> dict[str, Any]
     ]
     return {
         "candidate_id": target["candidate"]["candidate_id"],
+        "preferred_id": target["candidate"]["preferred_id"],
         "target": target["candidate"]["name"],
         "host": target["star"]["name"],
         "has_conflict": len(conflicts) > 0,
@@ -940,24 +1280,20 @@ def target_conflicts(db: psycopg.Connection, ident: str | int) -> dict[str, Any]
 # ---------------------------------------------------------------------------------------------
 # Every identifier of a planet resolves to the same dossier (TOI, KOI, TIC, planet name, the
 # numeric id), so each page needs ONE canonical address, and it must name the same planet after
-# the nightly rebuild. The numeric candidate_id cannot be one: identity/build.py renumbers
-# candidates (TRUNCATE ... RESTART IDENTITY). The graph's canonical_name is the preferred
+# the nightly rebuild. The numeric candidate_id cannot be one: identity/build.py numbers the
+# candidates from 1 again every night. The graph's canonical_name is the preferred
 # designation (identity.normalize.canonical_candidate_name: published planet name > TOI > KOI >
 # CTOI) and is the address when _resolve_candidate_id brings it back to the same planet; failing
 # that, the planet's own TOI, KOI or CTOI designation is, under the same condition. A planet with
 # none of these (a second, unanchored "Kepler-9 b" with no designation of its own) has no stable
 # address: its pages canonicalise to themselves and it stays out of the sitemap.
 
-# The name lookup _resolve_candidate_id performs for a token, as a correlated expression over a
+# The first lookup _resolve_candidate_id performs for a token, as a correlated expression over a
 # name column: the lowest candidate whose canonical name or candidate-level identifier matches.
-_NAME_OWNER_SQL = """
-    (SELECT min(x.candidate_id) FROM (
-         SELECT c2.candidate_id FROM candidate c2
-         WHERE lower(c2.canonical_name) = lower({col})
-         UNION ALL
-         SELECT ei2.candidate_id FROM entity_identifier ei2
-         WHERE ei2.candidate_id IS NOT NULL AND lower(ei2.id_value) = lower({col})
-     ) x)"""
+# Through ``search_key``, whose index narrows it to a row or two before the names are compared.
+_NAME_OWNER_SQL = f"""
+    (SELECT min(x.candidate_id) FROM ({_NAMES}) x
+     WHERE x.search_key = translate(lower({{col}}), ' -', '') AND lower(x.name) = lower({{col}}))"""
 
 _FALLBACK_NAME = re.compile(r"^star \d+$")
 
@@ -999,6 +1335,71 @@ def preferred_target_id(
     return None
 
 
+def planets_of(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[str, Any]]:
+    """The planet that each candidate row stands for, keyed by the candidate_id asked for: its
+    representative's ``eid``, ``name``, ``disposition``, ``host`` and ``tic_id``, and the
+    ``preferred_id`` its page is linked by. One statement, whatever the number of rows, so that a
+    list can give every row a link that outlives the nightly rebuild."""
+    if not cids:
+        return {}
+    with db.cursor() as cur:
+        cur.execute(
+            f"""
+            WITH {_identity_cte('candidate_id')},
+            asked AS (
+                SELECT candidate_id, eid FROM candidate_identity WHERE candidate_id = ANY(%(ids)s)
+            ),
+            goes_by AS (
+                SELECT candidate_id AS eid, 'name' AS id_type, canonical_name AS id_value
+                FROM candidate WHERE candidate_id IN (SELECT eid FROM asked)
+                UNION
+                SELECT ci.eid, ei.id_type, ei.id_value
+                FROM candidate_identity ci
+                JOIN entity_identifier ei ON ei.candidate_id = ci.candidate_id
+                WHERE ci.eid IN (SELECT eid FROM asked) AND ei.id_type IN ('toi', 'koi', 'ctoi')
+            ),
+            owned AS (
+                SELECT g.*, {_NAME_OWNER_SQL.format(col='g.id_value')} AS owner FROM goes_by g
+            )
+            SELECT a.candidate_id AS asked, a.eid, rep.canonical_name AS name, rep.disposition,
+                   s.canonical_name AS host, s.tic_id,
+                   min(oi.eid) FILTER (WHERE o.id_type = 'name') AS name_owner_eid,
+                   json_agg(json_build_object('id_type', o.id_type, 'id_value', o.id_value,
+                                              'owner_eid', oi.eid)) AS designations
+            FROM asked a
+            JOIN candidate rep ON rep.candidate_id = a.eid
+            JOIN star s ON s.star_id = rep.star_id
+            JOIN owned o ON o.eid = a.eid
+            LEFT JOIN candidate_identity oi ON oi.candidate_id = o.owner
+            GROUP BY a.candidate_id, a.eid, rep.candidate_id, s.star_id
+            """,
+            {"ids": cids},
+        )
+        rows = cur.fetchall()
+    return {
+        r["asked"]: {
+            "eid": r["eid"],
+            "name": r["name"],
+            "disposition": r["disposition"],
+            "host": r["host"],
+            "tic_id": r["tic_id"],
+            "preferred_id": preferred_target_id(r["eid"], r["name"], r["name_owner_eid"],
+                                                r["designations"]),
+        }
+        for r in rows
+    }
+
+
+def with_preferred_ids(db: psycopg.Connection, rows: list[dict[str, Any]]) -> None:
+    """Give each row that names a planet by its ``candidate_id`` the ``preferred_id`` its page is
+    linked by. A row without a number (a TOI the graph no longer has) gets None, like a planet that
+    has no lasting address."""
+    planets = planets_of(db, [r["candidate_id"] for r in rows if r["candidate_id"] is not None])
+    for r in rows:
+        planet = planets.get(r["candidate_id"])
+        r["preferred_id"] = planet["preferred_id"] if planet else None
+
+
 def graph_stamp(db: psycopg.Connection) -> str | None:
     """What changes when the graph is rebuilt: the first candidate's insert time and the highest
     candidate_id (both read off the primary key). None for an empty graph."""
@@ -1027,12 +1428,12 @@ def head_facts_for(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[st
 
     Per planet it gathers the representative row and host, every claim on the planet and its
     host (the conflict flags come from the same ``_attribute_conflict`` the dossier uses, so the
-    head and the page agree), how many distinct publications the Archive's per-publication table
-    (ps) cites for each attribute, the crosswalk, the discovery facility, and the owner of its
+    head and the page agree), how many references the Archive's per-publication table (ps) cites
+    for each attribute's claims that count, the crosswalk, how it was found, and the owner of its
     canonical name and of each of its TOI, KOI and CTOI designations (for
     ``preferred_target_id``). Every lookup inside it goes through an index (candidate_id,
-    star_id, pl_name) except the owner lookups, which match case-insensitively exactly as the
-    resolver does."""
+    star_id) except the owner lookups, which match case-insensitively exactly as the resolver
+    does."""
     if not cids:
         return {}
     with db.cursor() as cur:
@@ -1044,37 +1445,50 @@ def head_facts_for(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[st
                 WHERE candidate_id = ANY(%(ids)s)
             )
             SELECT grp.asked, rep.candidate_id AS eid, rep.canonical_name AS name,
-                   rep.disposition, rep.period_days, rep.planet_radius_re,
-                   s.canonical_name AS host, s.tic_id, s.teff_k,
+                   rep.disposition, rep.period_days, rep.planet_radius_re, rep.planet_mass_me,
+                   rep.semi_major_axis_au, rep.discovery_method, rep.disc_year,
+                   rep.disc_facility, rep.qualifiers || s.qualifiers AS qualifiers,
+                   s.canonical_name AS host, s.tic_id, s.teff_k, s.distance_pc,
+                   {_own_host_sql('m.sids', 'rep.canonical_name')} AS own_host,
                    (SELECT coalesce(json_agg(json_build_object(
                                'attribute', attribute, 'source', source, 'value', value,
-                               'canonical_disposition', canonical_disposition)
+                               'qualifier', qualifier, 'set_aside', set_aside,
+                               'canonical_disposition', canonical_disposition,
+                               'references', papers)
                            ORDER BY attribute, source, value), '[]'::json)
+                    FROM (SELECT attribute, source, value, qualifier, set_aside,
+                                 canonical_disposition, json_agg(DISTINCT reference) AS papers
                     FROM (
-                        SELECT sa.attribute, sa.source, sa.value, dm.canonical_disposition
+                        SELECT sa.attribute, sa.source, sa.value, sa.qualifier,
+                               dm.canonical_disposition,
+                               {set_aside('dm.canonical_disposition')} AS set_aside,
+                               {REFERENCE} AS reference
                         FROM source_assertion sa
                         LEFT JOIN disposition_mapping dm
                           ON sa.attribute = 'disposition'
                          AND dm.source = sa.source AND dm.source_value = sa.value
                         WHERE sa.candidate_id = ANY(m.cids)
-                        UNION
-                        SELECT sa.attribute, sa.source, sa.value, NULL
+                        UNION ALL
+                        SELECT sa.attribute, sa.source, sa.value, sa.qualifier, NULL,
+                               {number_set_aside()}, {REFERENCE}
                         FROM source_assertion sa
                         WHERE sa.star_id = ANY(m.sids)
-                    ) claims) AS claims,
+                    ) every_claim GROUP BY 1, 2, 3, 4, 5, 6) claims) AS claims,
                    (SELECT coalesce(json_object_agg(attribute, n), '{{}}'::json)
                     FROM (
                         SELECT x.attribute, count(DISTINCT x.source_ref) AS n
                         FROM (
                             SELECT sa.attribute, sa.source_ref FROM source_assertion sa
                             WHERE sa.candidate_id = ANY(m.cids) AND sa.source = 'ps'
+                              AND {number_set_aside()} IS NULL
                             UNION ALL
                             SELECT sa.attribute, sa.source_ref FROM source_assertion sa
                             WHERE sa.star_id = ANY(m.sids) AND sa.source = 'ps'
+                              AND {number_set_aside()} IS NULL
                         ) x
                         WHERE x.source_ref IS NOT NULL
                         GROUP BY x.attribute
-                    ) pubs) AS ps_publications,
+                    ) refs) AS ps_references,
                    (SELECT coalesce(json_agg(json_build_object(
                                'id_type', id_type, 'id_value', id_value, 'owner', owner)
                            ORDER BY owner, id_type, id_value), '[]'::json)
@@ -1085,10 +1499,6 @@ def head_facts_for(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[st
                         SELECT id_type, id_value, 'star' FROM entity_identifier
                         WHERE star_id = ANY(m.sids)
                     ) ids) AS identifiers,
-                   (SELECT p.disc_facility FROM raw_pscomppars p
-                    WHERE p.pl_name = rep.canonical_name AND p.disc_facility IS NOT NULL
-                      AND p.disc_facility <> ''
-                    ORDER BY p.ingest_run_id DESC LIMIT 1) AS disc_facility,
                    (SELECT oi.eid FROM candidate_identity oi
                     WHERE oi.candidate_id = {_NAME_OWNER_SQL.format(col='rep.canonical_name')}
                    ) AS name_owner_eid,
@@ -1118,6 +1528,7 @@ def head_facts_for(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[st
 
 
 def _head_facts(row: dict[str, Any]) -> dict[str, Any]:
+    row = _with_own_host(row, "qualifiers")
     claims = row["claims"]
     by_attr: dict[str, list[dict]] = {}
     for c in claims:
@@ -1134,51 +1545,29 @@ def _head_facts(row: dict[str, Any]) -> dict[str, Any]:
         "disposition": row["disposition"],
         "period_days": _f(row["period_days"]),
         "planet_radius_re": _f(row["planet_radius_re"]),
+        "planet_mass_me": _f(row["planet_mass_me"]),
+        "semi_major_axis_au": _f(row["semi_major_axis_au"]),
+        "qualifiers": row["qualifiers"],
         "host": row["host"],
         "tic_id": str(row["tic_id"]) if row["tic_id"] is not None else None,
         "teff_k": _f(row["teff_k"]),
+        "distance_pc": _f(row["distance_pc"]),
+        "discovery_method": row["discovery_method"],
+        "disc_year": row["disc_year"],
         "disc_facility": row["disc_facility"],
         "claims": claims,
-        "ps_publications": row["ps_publications"],
+        "ps_references": row["ps_references"],
         "identifiers": row["identifiers"],
         "conflict_attributes": conflicts,
+        "not_in_planet_tables": _only_in_the_koi_table(claims),
     }
 
 
 def resolve_names(db: psycopg.Connection, names: list[str]) -> dict[str, int]:
-    """Each name's candidate_id as ``_resolve_candidate_id`` finds it, for a list of names at
-    once: one statement matches them all against candidate names and candidate-level
-    identifiers (the lowest candidate_id wins, as in the resolver); a name that matches neither
-    goes through the resolver itself (its numeric and host steps). Names that resolve to
-    nothing are absent."""
-    if not names:
-        return {}
-    with db.cursor() as cur:
-        cur.execute(
-            """
-            WITH n AS (
-                SELECT DISTINCT name, lower(trim(name)) AS key
-                FROM unnest(%(names)s::text[]) AS u(name)
-            ),
-            hits AS (
-                SELECT n.name, c.candidate_id FROM n
-                JOIN candidate c ON lower(c.canonical_name) = n.key
-                UNION ALL
-                SELECT n.name, ei.candidate_id FROM n
-                JOIN entity_identifier ei ON lower(ei.id_value) = n.key
-                WHERE ei.candidate_id IS NOT NULL
-            )
-            SELECT name, min(candidate_id) AS cid FROM hits GROUP BY name
-            """,
-            {"names": list(names)},
-        )
-        found = {r["name"]: r["cid"] for r in cur.fetchall()}
-    for name in names:
-        if name not in found:
-            cid = _resolve_candidate_id(db, name)
-            if cid is not None:
-                found[name] = cid
-    return found
+    """Each name's candidate_id as ``_resolve_candidate_id`` finds it, for a list of names. Names
+    that resolve to nothing are absent."""
+    found = {name: _resolve_candidate_id(db, name) for name in names}
+    return {name: cid for name, cid in found.items() if cid is not None}
 
 
 # Confirmed planets whose canonical name is a designation, not a name, stay out of the sitemap:
@@ -1192,7 +1581,7 @@ def sitemap_targets(db: psycopg.Connection) -> list[dict[str, Any]]:
     ``{"eid", "preferred_id", "name", "reason"}``, ordered by eid. A planet with no stable
     address (``preferred_target_id`` is None) is left out: its only address is renumbered.
 
-    Kept: named confirmed planets (CONFIRMED or KNOWN_PLANET), and every planet or host with at
+    Kept: named planets (CONFIRMED, KNOWN_PLANET or CONTROVERSIAL), and every planet or host with at
     least one recorded conflict (any attribute with a threshold in ``ATTRIBUTES``, counted on the
     same guarded identity as the corpus; a host's conflict lists its representative planet).
     Thin pages (an unconflicted candidate, a false positive nobody disputes) are left out. Full
@@ -1212,63 +1601,26 @@ def sitemap_targets(db: psycopg.Connection) -> list[dict[str, Any]]:
             conflicted.update(r["eid"] for r in cur.fetchall())
         cur.execute(
             f"""
-            WITH {_identity_cte()},
-            reps AS (SELECT DISTINCT eid FROM candidate_identity),
-            listed AS (
-                SELECT c.candidate_id AS eid, c.canonical_name AS name, c.disposition
-                FROM reps JOIN candidate c ON c.candidate_id = reps.eid
-                WHERE c.candidate_id = ANY(%(conflicted)s)
-                   OR c.disposition IN ('CONFIRMED', 'KNOWN_PLANET')
-            ),
-            designations AS (
-                SELECT ci.eid, ei.id_type, ei.id_value
-                FROM candidate_identity ci
-                JOIN entity_identifier ei ON ei.candidate_id = ci.candidate_id
-                WHERE ci.eid IN (SELECT eid FROM listed)
-                  AND ei.id_type IN ('toi', 'koi', 'ctoi')
-            ),
-            hits AS (
-                SELECT lower(canonical_name) AS k, candidate_id FROM candidate
-                UNION ALL
-                SELECT lower(id_value), candidate_id FROM entity_identifier
-                WHERE candidate_id IS NOT NULL
-            ),
-            owner AS (
-                SELECT k, min(candidate_id) AS candidate_id FROM hits
-                WHERE k IN (SELECT lower(name) FROM listed
-                            UNION SELECT lower(id_value) FROM designations)
-                GROUP BY k
-            )
-            SELECT l.eid, l.name, l.disposition, oi.eid AS name_owner_eid,
-                   (SELECT coalesce(json_agg(json_build_object(
-                               'id_type', d.id_type, 'id_value', d.id_value,
-                               'owner_eid', di.eid)), '[]'::json)
-                    FROM designations d
-                    LEFT JOIN owner o2 ON o2.k = lower(d.id_value)
-                    LEFT JOIN candidate_identity di ON di.candidate_id = o2.candidate_id
-                    WHERE d.eid = l.eid) AS designations
-            FROM listed l
-            LEFT JOIN owner o ON o.k = lower(l.name)
-            LEFT JOIN candidate_identity oi ON oi.candidate_id = o.candidate_id
-            ORDER BY l.eid
+            WITH {_identity_cte()}
+            SELECT candidate_id AS eid, canonical_name AS name
+            FROM candidate
+            WHERE candidate_id IN (SELECT eid FROM candidate_identity)
+              AND (candidate_id = ANY(%(conflicted)s) OR disposition IN {PLANET_VERDICTS})
+            ORDER BY candidate_id
             """,
             {"conflicted": sorted(conflicted)},
         )
-        rows = cur.fetchall()
+        # confirmed, but known only by a designation: a thin page
+        listed = [r["eid"] for r in cur.fetchall()
+                  if r["eid"] in conflicted or not _DESIGNATION.match(r["name"] or "")]
+    planets = planets_of(db, listed)
     out = []
-    for r in rows:
-        if r["eid"] in conflicted:
-            reason = "conflict"
-        elif not _DESIGNATION.match(r["name"] or ""):
-            reason = "confirmed"
-        else:
-            continue  # confirmed, but known only by a designation: a thin page
-        preferred = preferred_target_id(r["eid"], r["name"], r["name_owner_eid"],
-                                        r["designations"])
-        if preferred is None:
+    for eid in listed:
+        planet = planets[eid]
+        if planet["preferred_id"] is None:
             continue  # no address that survives the rebuild: nothing stable to list
-        out.append({"eid": r["eid"], "preferred_id": preferred, "name": r["name"],
-                    "reason": reason})
+        out.append({"eid": eid, "preferred_id": planet["preferred_id"], "name": planet["name"],
+                    "reason": "conflict" if eid in conflicted else "confirmed"})
     return out
 
 
@@ -1346,6 +1698,29 @@ def attribution() -> dict[str, Any]:
                 ),
             },
             {
+                # the mission's own wording, from
+                # https://roman-docs.stsci.edu/roman-acknowledgements-and-citation-guidelines
+                # (read 2026-12-22). Its last sentence is to name the programs and their ids: they
+                # grow with every night, so it points at the page that lists them.
+                "name": "Nancy Grace Roman Space Telescope",
+                "operator": "NASA, with the Space Telescope Science Institute (STScI) and "
+                            "Caltech/IPAC",
+                "used_for": "MAST's list of public Wide Field Instrument exposures and the sky "
+                            "outline of each detector, which tell the site which catalogued stars "
+                            "Roman has imaged, and in which observing program. No image is copied.",
+                "url": "https://science.nasa.gov/mission/roman-space-telescope/",
+                "citation": (
+                    "This work is based in part on observations made with the NASA Nancy Grace "
+                    "Roman Space Telescope. Roman is supported by NASA's Science Mission "
+                    "Directorate. The data were obtained from the Mikulski Archive for Space "
+                    "Telescopes at the Space Telescope Science Institute, which is operated by the "
+                    "Association of Universities for Research in Astronomy, Inc., under NASA "
+                    "contract NAS5-26555 for Roman. These observations are associated with the "
+                    "programs listed, with their program IDs, on this site's Roman Space "
+                    "Telescope page."
+                ),
+            },
+            {
                 # ExoDossier loads no satellite data itself: api/routers/twoskies.py reads the oei
                 # graph. CelesTrak publishes no acknowledgement wording of its own, so it is
                 # credited by name; GCAT's short citation is the one its page asks for
@@ -1368,11 +1743,11 @@ def attribution() -> dict[str, Any]:
         ],
         "notes": (
             "Disposition vocabularies are mapped to a canonical taxonomy (CONFIRMED, KNOWN_PLANET, "
-            "CANDIDATE, AMBIGUOUS, FALSE_POSITIVE) per db/migrations disposition_mapping. Conflict "
-            "counts are recomputed live from the identity graph, so they change as the catalogs "
-            "refresh and no longer match the figures in the frozen v0 conflict report of July 15, "
-            "2026. The live counts also count each planet or host once where the graph holds "
-            "duplicate rows, which that report did not do."
+            "CONTROVERSIAL, CANDIDATE, AMBIGUOUS, FALSE_POSITIVE) per db/migrations "
+            "disposition_mapping. Conflict counts are recomputed live from the identity graph, so "
+            "they change as the catalogs refresh and no longer match the figures in the frozen v0 "
+            "conflict report of July 15, 2026. That report also counted duplicate rows, the label "
+            "NASA gives each published set of values, and placeholder values."
         ),
     }
 
@@ -1406,3 +1781,29 @@ def _clean_ref(ref: str | None) -> str | None:
 
     text = html.unescape(re.sub(r"<[^>]+>", "", ref)).strip()
     return text or None
+
+
+# The places the Archive's references really lead to, counted in its tables: ADS and its successor
+# SciX for the papers, two journals for a few of their own, the Archive's and ExoFOP's pages for a
+# table.
+_REF_HOSTS = frozenset({
+    "ui.adsabs.harvard.edu", "scixplorer.org", "www.nature.com", "www.proceedings.bas.bg",
+    "exoplanetarchive.ipac.caltech.edu", "exofop.ipac.caltech.edu",
+})
+_REF_LINK = re.compile(r"""<a\b[^>]*?\shref\s*=\s*["']?([^"'\s>]+)""", re.IGNORECASE)
+
+
+def _ref_url(ref: str | None) -> str | None:
+    """Where the stored citation links to, beside ``_clean_ref``'s text: an https address on one of
+    ``_REF_HOSTS``, else None. The tag is somebody else's HTML, so an address is all that leaves it,
+    and only one a reader of the Archive would be sent to as well."""
+    link = _REF_LINK.search(ref or "")
+    if link is None:
+        return None
+    # the Archive writes the "&" of "2017A&A" raw today; HTML may just as well spell it out
+    url = link[1].replace("&amp;", "&")
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    return url if parts.scheme == "https" and parts.netloc in _REF_HOSTS else None
