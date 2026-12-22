@@ -26,9 +26,8 @@ describe("the sky over an observatory", () => {
       const where = `${r.site} ${r.utc}`;
       const sun = sunAltitude(site(r.site), at(r.utc));
       expect(Math.abs(sun - r.sun_alt_deg), `${where}: the Sun`).toBeLessThan(0.05);
-      // the catalog position is used without precession, 0.38 degrees by 2026
       const target = altitude(r, site(r.site), at(r.utc));
-      expect(Math.abs(target - r.target_alt_deg), `${where}: ${r.target}`).toBeLessThan(0.4);
+      expect(Math.abs(target - r.target_alt_deg), `${where}: ${r.target}`).toBeLessThan(0.02);
     }
   });
 
@@ -74,6 +73,21 @@ describe("the next dark window", () => {
     for (let m = 0; m <= 60; m++) expect(good(HD_189733, kitt, next + m * MINUTE)).toBe(true);
     // the five minutes before it were still twilight, so nothing earlier would have done
     expect(good(HD_189733, kitt, next - 5 * MINUTE)).toBe(false);
+  });
+
+  it("opens once the target itself is up, not its place of the year 2000", () => {
+    // each of these rises into a dark sky there, so its own height is what opens the window
+    const from = at("2026-12-22T18:00Z");
+    for (const [ra_deg, dec_deg, key] of [
+      [133.147, 28.33, "generic_north"],
+      [175.546, 26.706, "la_palma"],
+      [144.007, -21.661, "sutherland"],
+    ] as const) {
+      const [star, s] = [{ ra_deg, dec_deg }, site(key)];
+      const next = nextDarkWindow(star, s, from, 60)!;
+      expect(good(star, s, next), `${key} ${iso(next)}`).toBe(true);
+      expect(good(star, s, next - 5 * MINUTE)).toBe(false);
+    }
   });
 
   it("starts at once when the sky is good already", () => {
