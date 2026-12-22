@@ -64,7 +64,7 @@ def fresh_within(conn, source: str, endpoint: str, interval: dt.timedelta) -> bo
     with conn.cursor() as cur:
         cur.execute(
             "SELECT 1 FROM ingest_run WHERE source = %s AND endpoint = %s AND status = 'ok' "
-            "AND finished_at >= now() - %s LIMIT 1",
+            "AND finished_at > now() - %s LIMIT 1",
             (source, endpoint, interval),
         )
         return cur.fetchone() is not None

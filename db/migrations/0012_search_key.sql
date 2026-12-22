@@ -20,3 +20,6 @@ ALTER TABLE entity_identifier ADD COLUMN IF NOT EXISTS search_key TEXT COLLATE "
 CREATE INDEX IF NOT EXISTS star_search_key_idx ON star (search_key);
 CREATE INDEX IF NOT EXISTS candidate_search_key_idx ON candidate (search_key);
 CREATE INDEX IF NOT EXISTS entity_identifier_search_key_idx ON entity_identifier (search_key);
+
+-- and the planner learns what is in them now, not at the next rebuild
+ANALYZE star, candidate, entity_identifier;

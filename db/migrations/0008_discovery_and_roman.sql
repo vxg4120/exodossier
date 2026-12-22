@@ -52,6 +52,11 @@ ALTER TABLE star
     ADD COLUMN distance_pc        NUMERIC,
     ADD COLUMN qualifiers         JSONB NOT NULL DEFAULT '{}';
 
+-- The planner knows nothing about a new column until its table is analyzed, and guessed that one
+-- claim in two hundred has no qualifier, when all of them have none: until the next rebuild (which
+-- analyzes what it writes) the list of temperatures in dispute took 14 seconds, not half a second.
+ANALYZE star, candidate, source_assertion;
+
 -- 4. Roman's public imaging, as MAST (the Mikulski Archive for Space Telescopes) lists it.
 --    These tables are filled a little at a time and are never rebuilt, so they are not raw_*
 --    snapshots (scripts/prune_snapshots.py) and nothing in them points at the graph, which is
