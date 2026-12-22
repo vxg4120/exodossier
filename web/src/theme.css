@@ -2890,3 +2890,120 @@ button {
 .dtable .inline .inline {
   flex-wrap: nowrap;
 }
+
+/* =============================================================================
+   Print — ink on paper. Browsers drop dark backgrounds and keep the pale text that stood on them,
+   so every value came out light gray between black rules. Here the tokens change and the layout
+   stays; what only works on a screen goes.
+   ============================================================================= */
+@media print {
+  @page {
+    margin: 13mm 12mm;
+  }
+  :root {
+    --void: #fff;
+    --surface: #fff;
+    --surface-2: #fff;
+    --surface-3: #f1f4f7;
+    --rule: #d5dbe3;
+    --rule-2: #aab3bf;
+    --ink: #10151c;
+    --ink-dim: #333d4a;
+    --ink-faint: #54606f;
+    --ink-ghost: #8b95a3;
+    --signal: #0b5cad;
+    --signal-dim: #6f9fcf;
+    --signal-wash: transparent;
+    --disp-confirmed: #11763f;
+    --disp-known: #146f7f;
+    --disp-candidate: #0b5cad;
+    --disp-ambiguous: #7d5c10;
+    --disp-fp: #9a3f28;
+    --conflict: #8f5300;
+    --ok: #11763f;
+    --err: #a83222;
+    /* sizes for paper: about 8 pt for a value and 7 pt for a label */
+    --fs-micro: 9px;
+    --fs-xs: 10px;
+    --fs-sm: 10.5px;
+    --fs-base: 11px;
+    --fs-md: 13px;
+    --fs-lg: 16px;
+    --fs-xl: 22px;
+    --fs-hero: 30px;
+    --pad: 14px;
+    color-scheme: light;
+  }
+  /* the few fills left (status dots, bars, the maps) are data, so they print, and nothing moves,
+     glows or casts a shadow */
+  *,
+  *::before,
+  *::after {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    animation: none !important;
+    transition: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+  body::before,
+  .topbar,
+  .rail,
+  .btn,
+  .pager button,
+  .followup-link,
+  .sky__readout,
+  .hm-tip {
+    display: none !important;
+  }
+  .app {
+    display: block;
+  }
+  .main {
+    padding: 0;
+  }
+  /* a table is as wide as the paper: its cells wrap and nothing scrolls, but a name stays whole */
+  .table-wrap {
+    overflow: visible;
+    background: none;
+  }
+  .dtable tbody td,
+  .dtable thead th {
+    position: static;
+    padding: 5px 7px;
+    white-space: normal;
+  }
+  .dtable tbody td a {
+    white-space: nowrap;
+  }
+  .planets__range {
+    display: inline-block;
+    min-width: 14ch;
+  }
+  /* the two maps keep the size they had on the screen, a page each: side by side they share one */
+  .grid:has(> .sky) {
+    grid-template-columns: 1fr 1fr;
+  }
+  .sky__plot,
+  .sky__plot canvas,
+  .sky__marks {
+    width: 100% !important;
+    height: auto !important;
+    aspect-ratio: 1;
+  }
+  /* no row, tile or chart is cut in two by the end of a page, and no title is left behind on one */
+  tr,
+  .stat,
+  .assert-line,
+  .colophon,
+  .sky,
+  svg {
+    break-inside: avoid;
+  }
+  .panel__head,
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+  }
+}
