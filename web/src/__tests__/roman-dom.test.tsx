@@ -72,3 +72,21 @@ describe("the list of imaged stars", () => {
     expect([...row.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([first, first, second]);
   });
 });
+
+describe("the observing programs", () => {
+  const summary = (roman as unknown as { summary: RomanSummary }).summary;
+  const rows = () => [...host.querySelectorAll("tbody tr")].map((tr) => tr.textContent ?? "");
+
+  it("are named with their IDs, the largest first and every one on request", async () => {
+    vi.spyOn(client, "getRomanSky").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(client, "getRomanTargets").mockReturnValue(new Promise(() => {}));
+    await show(<RomanPage s={summary} />);
+    expect(rows()).toHaveLength(5);
+    await act(async () => button(/Show all/).click());
+    expect(rows()).toHaveLength(summary.programs.length);
+    summary.programs.forEach((p, i) => {
+      expect(rows()[i]).toContain(p.title);
+      expect(rows()[i]).toContain(String(p.program));
+    });
+  });
+});

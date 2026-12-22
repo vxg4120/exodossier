@@ -120,6 +120,14 @@ def test_its_head_and_its_place_in_the_sitemap(night):
 
 
 @pytest.mark.db
+def test_the_link_to_the_spacecraft_follows_the_sister_site(night, monkeypatch):
+    """The satellite app moves domains on its own schedule (test_attribution.py)."""
+    monkeypatch.setenv("ORBITAL_ORIGIN", "https://orbit.example/")
+    assert roman.summary(night)["spacecraft_url"] == (
+        f"https://orbit.example{roman.SPACECRAFT_PATH}")
+
+
+@pytest.mark.db
 def test_the_summary_counts_stars_planets_and_exposures(night):
     s = roman.summary(night)
     assert s["exposures"] == {"total": 3, "first_at": "2026-11-09T00:00:00+00:00",
@@ -308,6 +316,8 @@ def test_the_page_says_what_is_covered_in_plain_numbers():
     assert "No planet in the NASA Exoplanet Archive is credited to Roman yet." in text
     assert "Launch: August 30, 2026." in text
     assert "Science operations begin: January 1, 2027 (planned)." in text
+    dates = roman.page_body(SUMMARY, "h")["blocks"][-1]
+    assert dates["title"] == "Mission dates as of December 22, 2026"
 
 
 def test_the_first_discoveries_are_linked_to_their_pages():
@@ -361,7 +371,7 @@ def test_the_endpoints_answer_on_any_migrated_database(client):
     s = client.get("/api/roman")
     assert s.status_code == 200
     assert set(s.json()) == {"launched", "checked_at", "exposures", "coverage", "programs",
-                             "discoveries", "milestones", "milestones_as_of"}
+                             "discoveries", "milestones", "milestones_as_of", "spacecraft_url"}
     sky = client.get("/api/roman/sky").json()
     assert [f["key"] for f in sky["fields"]] == ["kepler", "bulge"]
     for kind in roman.KINDS:

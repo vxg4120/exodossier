@@ -129,9 +129,10 @@ dumps.** `data/` is gitignored. Each source keeps its own terms:
 - **ExoFOP-TESS** (the TESS Follow-up Observing Program working group archive) — TOI and CTOI lists.
   Attribution required; cite ExoFOP-TESS and the relevant TFOPWG. <https://exofop.ipac.caltech.edu/tess/>
 - **MAST** (the Mikulski Archive for Space Telescopes, STScI) — the list of the Roman Space Telescope's
-  public exposures and their detector outlines. Roman data are public at once, with no exclusive
-  period; see the mission's
-  [citation guidelines](https://roman-docs.stsci.edu/roman-acknowledgements-and-citation-guidelines).
+  public exposures and their detector outlines. Roman data are public as soon as they are processed.
+  The mission's
+  [citation guidelines](https://roman-docs.stsci.edu/roman-acknowledgements-and-citation-guidelines)
+  ask for the IDs of the observing programs; `/roman` lists them.
 
 ## Design notes
 

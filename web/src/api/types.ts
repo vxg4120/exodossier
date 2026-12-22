@@ -410,6 +410,8 @@ export interface RomanSummary {
   discoveries: { name: string; method: string | null; year: number | null }[];
   milestones: RomanMilestone[];
   milestones_as_of: string;
+  /** The spacecraft's own record on the sister site, which follows satellites. */
+  spacecraft_url?: string;
 }
 
 /** [name, arcminutes east, arcminutes north, public Roman exposures] */

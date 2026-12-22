@@ -15,6 +15,7 @@ import {
   mastFileHref,
   milestoneWhen,
   overlapSentence,
+  programName,
   share,
 } from "../lib/roman";
 import { RomanPage } from "../views/Roman";
@@ -118,6 +119,11 @@ describe("Roman wording", () => {
     expect(share(0, 0)).toBe("0%");
   });
 
+  it("names a program with the ID the mission asks to be cited by", () => {
+    expect(programName(1007, "WFI Bandpass Uniformity")).toBe("WFI Bandpass Uniformity, ID 1007");
+    expect(programName(1007, null)).toBe("ID 1007");
+  });
+
   it("says how a planet was found from whatever is on record", () => {
     expect(discoveredLine({ facility: "OGLE", year: 2005, method: "Microlensing" })).toBe(
       "Discovered by OGLE in 2005 (microlensing)",
@@ -157,6 +163,25 @@ describe("the page", () => {
     expect(html).toContain('href="/target/ROMAN-2027-BLG-0001L%20b"');
     expect(html).toContain("Microlensing, 2027");
     expect(html).not.toContain("none in the NASA Exoplanet Archive yet");
+  });
+
+  it("lists Roman's planets even while there is no list of its images", () => {
+    const first = { name: "ROMAN-2027-BLG-0001L b", method: "Microlensing", year: 2027 };
+    const html = page({
+      ...summary,
+      exposures: { total: 0, first_at: null, last_at: null },
+      programs: [],
+      discoveries: [first],
+    });
+    expect(html).toContain("No Roman images on file yet");
+    expect(html).toContain('href="/target/ROMAN-2027-BLG-0001L%20b"');
+  });
+
+  it("links the spacecraft to the sister site the server names, or leaves it out", () => {
+    expect(page({ ...summary, spacecraft_url: "https://orbit.example/resolver/1" })).toContain(
+      'href="https://orbit.example/resolver/1"',
+    );
+    expect(page({ ...summary, spacecraft_url: undefined })).not.toContain("The spacecraft itself");
   });
 
   it("marks only the dates still ahead as planned, and links each to its source", () => {

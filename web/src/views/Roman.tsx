@@ -25,12 +25,12 @@ const LIMIT = 25;
 const PLANETS_SHOWN = 3;
 /** Filters named in a star's row before they become a count. */
 const FILTERS_SHOWN = 3;
+/** Observing programs listed before "show all". */
+const PROGRAMS_SHOWN = 5;
 
 const COMMISSIONING = "https://roman-docs.stsci.edu/roman-news-hub/roman-commissioning-datasets";
 const BULGE_SURVEY =
   "https://roman-docs.stsci.edu/roman-community-defined-surveys/galactic-bulge-time-domain-survey";
-/** The spacecraft's own record on the sister site, which tracks it as a satellite. */
-const SPACECRAFT = "https://orbital.vibcreates.com/resolver/13181526";
 
 /** What the Roman Space Telescope has to do with this catalog: which of its stars it has imaged
     so far, what happens next, and how the planets it finds will arrive. */
@@ -74,35 +74,33 @@ export function RomanPage({ s }: { s: RomanSummary }) {
           message="The first list arrives with the next nightly refresh."
         />
       ) : (
-        <>
-          <div className="grid grid--stats">
-            <StatTile
-              lead
-              hero
-              label="Stars imaged"
-              value={c.stars_imaged}
-              sub={`${share(c.stars_imaged, c.stars)} of the stars in this catalog`}
-            />
-            <StatTile
-              label="Planet hosts imaged"
-              value={c.hosts_imaged}
-              sub={`with ${fmtInt(c.planets_imaged)} confirmed planets between them`}
-            />
-            <StatTile label="Public exposures" value={total} sub={dateSpan(first_at, last_at)} />
-            <StatTile
-              label="Planets found by Roman"
-              value={s.discoveries.length}
-              sub={
-                s.discoveries.length === 0
-                  ? "none in the NASA Exoplanet Archive yet"
-                  : "in the NASA Exoplanet Archive"
-              }
-            />
-          </div>
-          {s.discoveries.length > 0 ? <Discoveries s={s} /> : null}
-          <SkyPanel s={s} />
-        </>
+        <div className="grid grid--stats">
+          <StatTile
+            lead
+            hero
+            label="Stars imaged"
+            value={c.stars_imaged}
+            sub={`${share(c.stars_imaged, c.stars)} of the stars in this catalog`}
+          />
+          <StatTile
+            label="Planet hosts imaged"
+            value={c.hosts_imaged}
+            sub={`with ${fmtInt(c.planets_imaged)} confirmed planets between them`}
+          />
+          <StatTile label="Public exposures" value={total} sub={dateSpan(first_at, last_at)} />
+          <StatTile
+            label="Planets found by Roman"
+            value={s.discoveries.length}
+            sub={
+              s.discoveries.length === 0
+                ? "none in the NASA Exoplanet Archive yet"
+                : "in the NASA Exoplanet Archive"
+            }
+          />
+        </div>
       )}
+      {s.discoveries.length > 0 ? <Discoveries s={s} /> : null}
+      {total > 0 ? <SkyPanel s={s} /> : null}
 
       <div className="grid grid--2">
         <Dates milestones={s.milestones} asOf={s.milestones_as_of} />
@@ -157,7 +155,7 @@ function SkyPanel({ s }: { s: RomanSummary }) {
               {fields.some((f) => f.outlines.length > 0) ? (
                 <li>
                   <span className="sky-legend__box" aria-hidden="true" />
-                  sky its detectors covered
+                  sky its detectors covered (bulge only)
                 </li>
               ) : null}
             </ul>
@@ -181,7 +179,11 @@ function mapNote(fields: RomanField[]): string {
     "drawn, each at its own position. The blocks in the Kepler field are Kepler's own detectors: " +
     "that telescope stared at this one patch for four years, so its planets line up with them. " +
     "Toward the galactic bulge the catalog is thin, because planets that far away are found almost " +
-    "only by microlensing. That is where Roman's own planet survey will look."
+    "only by microlensing. Roman's own planet survey is aimed there." +
+    (fields.some((f) => f.outlines.length > 0)
+      ? " The shading there covers the detectors that came near one of these stars, not all the " +
+        "sky Roman has seen."
+      : "")
   );
 }
 
@@ -216,17 +218,17 @@ function HowPlanetsArrive({ s }: { s: RomanSummary }) {
     <Panel title="How its planets will get here">
       <div className="prose">
         <p>
-          Roman&rsquo;s own planet survey watches crowded star fields near the center of the galaxy
-          for microlensing. When one star passes in front of another, its gravity briefly brightens
-          the light behind it, and a planet adds a blip of its own. That finds cold planets far from
-          their stars, which other methods miss. It weighs a planet but does not measure its size,
-          so a planet found this way has a mass, an orbit size, a host mass and a distance here, and
-          a radius only as an estimate.
+          Roman&rsquo;s own planet survey is a search for microlensing in crowded star fields near
+          the center of the galaxy. When one star passes in front of another, its gravity briefly
+          brightens the light behind it, and a planet adds a blip of its own. That finds cold
+          planets far from their stars, which other methods rarely can. It weighs a planet but does
+          not measure its size, so a planet found this way usually has a mass, an orbit size, a host
+          mass and a distance here, and a radius only as an estimate.
         </p>
         <p>
-          This catalog holds {plural(microlensing, "planet", "planets")} found by microlensing from
-          the ground, and {fmtInt(microlensing_imaged)} of them already lie inside a public Roman
-          image. The{" "}
+          This catalog holds {plural(microlensing, "planet", "planets")} found by microlensing so
+          far, and {fmtInt(microlensing_imaged)} of them already lie inside a public Roman image.
+          The{" "}
           <a href={BULGE_SURVEY} target="_blank" rel="noreferrer noopener">
             survey
           </a>{" "}
@@ -234,8 +236,8 @@ function HowPlanetsArrive({ s }: { s: RomanSummary }) {
         </p>
         <p>
           The night after the NASA Exoplanet Archive lists a planet that Roman found, it appears
-          here with every published value next to its source. A list of candidates from the mission
-          itself, like the ones Kepler and TESS published, would be a new source to add.
+          here with its published values and the source of each. A list of candidates from the
+          mission itself, like the ones Kepler and TESS published, would be a new source to add.
         </p>
       </div>
     </Panel>
@@ -254,12 +256,12 @@ const KINDS: { key: RomanKind; label: string; headline: string }[] = [
     label: "Microlensing",
     headline:
       "Hosts of planets found by microlensing. A new image years after the event can show the " +
-      "lens and the star behind it moving apart, which pins down how heavy both are.",
+      "host and the star behind it moving apart, which helps to weigh the host and its planet.",
   },
   {
     key: "candidates",
     label: "Candidates",
-    headline: "Stars with at least one candidate that nobody has confirmed or ruled out.",
+    headline: "Stars with at least one possible planet still listed as a candidate.",
   },
   { key: "all", label: "All", headline: "Every star of this catalog inside a public exposure." },
 ];
@@ -376,33 +378,52 @@ function SmallPrint({ s }: { s: RomanSummary }) {
           public, calibrated exposure by Roman&rsquo;s wide-field camera. It may still be saturated,
           blended with a neighbor or lost in a detector&rsquo;s edge.
         </Note>
-        <Note lead="Most of these are test images.">
-          Until science operations begin, the telescope is being checked out. The Space Telescope
-          Science Institute recommends its{" "}
+        <Note lead="The early images are tests.">
+          They were taken while the telescope was being checked out, and their quality varies. The
+          Space Telescope Science Institute has picked{" "}
           <a href={COMMISSIONING} target="_blank" rel="noreferrer noopener">
-            curated commissioning sets
+            sets of them
           </a>{" "}
-          for research and advises against using the other early observations.
+          for getting to know the data, and does not recommend using the rest.
         </Note>
         <Note lead="The coronagraph is left out.">
           Roman also carries an instrument that blocks a star&rsquo;s light to photograph the planets
-          around it. Its public files so far show calibration stars, not planet hosts.
+          around it. Its files are not counted here, though some of its first observations were of{" "}
+          <Link to={targetHref("11 UMi b")}>11 UMi</Link>, a star with a planet in this catalog.
         </Note>
-        <Note lead="The spacecraft itself">
-          is a satellite like any other to the people who track them:{" "}
-          <a href={SPACECRAFT} target="_blank" rel="noreferrer noopener">
-            its orbit and catalog numbers
-          </a>{" "}
-          are on the sister site.
-        </Note>
+        {s.spacecraft_url ? (
+          <Note lead="The spacecraft itself">
+            is numbered in the satellite catalogs like any other.{" "}
+            <a href={s.spacecraft_url} target="_blank" rel="noreferrer noopener">
+              Its record
+            </a>{" "}
+            is on the sister site.
+          </Note>
+        ) : null}
       </div>
-      {s.programs.length > 0 ? (
-        <>
-          <h3 className="story__subhead roman-programs">The programs behind these images</h3>
-          <DataTable columns={PROGRAM_COLUMNS} rows={s.programs} rowKey={(p) => p.program} stickyFirst />
-        </>
-      ) : null}
+      {s.programs.length > 0 ? <Programs programs={s.programs} /> : null}
     </Panel>
+  );
+}
+
+function Programs({ programs }: { programs: RomanProgram[] }) {
+  const [showAll, setShowAll] = useState(false);
+  return (
+    <>
+      <h3 className="story__subhead roman-programs">The programs behind these images</h3>
+      <div className="stack">
+        <DataTable
+          columns={PROGRAM_COLUMNS}
+          rows={showAll ? programs : programs.slice(0, PROGRAMS_SHOWN)}
+          rowKey={(p) => p.program}
+        />
+        {programs.length > PROGRAMS_SHOWN ? (
+          <button type="button" className="btn story-more" onClick={() => setShowAll((v) => !v)}>
+            {showAll ? `Show the first ${PROGRAMS_SHOWN}` : `Show all ${fmtInt(programs.length)} programs`}
+          </button>
+        ) : null}
+      </div>
+    </>
   );
 }
 
@@ -415,10 +436,11 @@ function Note({ lead, children }: { lead: string; children: ReactNode }) {
 }
 
 const PROGRAM_COLUMNS: Column<RomanProgram>[] = [
+  { key: "id", header: "ID", num: true, render: (p) => p.program },
   {
     key: "title",
     header: "Observing program",
-    render: (p) => <span className="mono-hi">{p.title ?? `Program ${p.program}`}</span>,
+    render: (p) => <span className="mono-hi">{p.title ?? DASH}</span>,
   },
   { key: "stars", header: "Stars from this catalog", num: true, render: (p) => fmtInt(p.stars) },
   { key: "exposures", header: "Exposures", num: true, render: (p) => fmtInt(p.exposures) },

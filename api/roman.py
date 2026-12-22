@@ -23,13 +23,22 @@ import psycopg
 from api import graph_stamp
 from api.cache import RefreshingCache
 from api.entity_head import AUTHOR_ID, target_path
-from api.queries import _f, _identity_cte, _identity_group, _resolve_candidate_id
+from api.queries import (
+    _f,
+    _identity_cte,
+    _identity_group,
+    _resolve_candidate_id,
+    orbital_origin,
+)
 
 log = logging.getLogger("api.roman")
 
 PATH = "/roman"
 
 LAUNCHED = "2026-08-30"
+
+# the spacecraft's own record on the sister site, which follows satellites
+SPACECRAFT_PATH = "/resolver/13181526"
 
 # The mission's own dates, from the pages named beside them, read on MILESTONES_AS_OF. A planned
 # date that has passed stays "planned" until somebody checks that it happened and edits this list.
@@ -179,6 +188,7 @@ def summary(db: psycopg.Connection) -> dict[str, Any]:
         "discoveries": discoveries,
         "milestones": [dict(m) for m in MILESTONES],
         "milestones_as_of": MILESTONES_AS_OF,
+        "spacecraft_url": f"{orbital_origin()}{SPACECRAFT_PATH}",
     }
 
 
@@ -444,11 +454,13 @@ def page_body(data: dict[str, Any], heading: str) -> dict[str, Any]:
     else:
         blocks.append({"type": "p", "text": (
             "No planet in the NASA Exoplanet Archive is credited to Roman yet. The first ones will "
-            "appear here, with their mass, orbit and distance, the night after the Archive lists "
-            "them."
+            "appear here, with their published values and the source of each, the night after the "
+            "Archive lists them."
         )})
-    blocks.append({"type": "list", "title": "Mission dates", "items": [
-        {"text": f"{m['title']}: {_when(m)}."} for m in data["milestones"]]})
+    # dated, because the page may be read long after somebody last checked the plans
+    blocks.append({"type": "list",
+                   "title": f"Mission dates as of {_date(data['milestones_as_of'])}",
+                   "items": [{"text": f"{m['title']}: {_when(m)}."} for m in data["milestones"]]})
     return {"heading": heading, "blocks": blocks}
 
 
