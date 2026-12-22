@@ -65,11 +65,11 @@ beforeEach(() => {
   host = document.body.appendChild(document.createElement("div"));
   asked = [];
   counts = stats;
-  // a list of 472, of which the filters leave three
+  // a list of 197, of which the filters leave three
   answer = (query) => ({
     rows: verdicts.rows.slice(0, query.has("q") || query.has("dramatic") ? 3 : 40),
-    total: query.has("q") || query.has("dramatic") ? 3 : 472,
-    unfiltered_total: 472,
+    total: query.has("q") || query.has("dramatic") ? 3 : 197,
+    unfiltered_total: 197,
     as_of: "2026-12-22",
   });
   vi.stubGlobal("fetch", async (url: string) => {
@@ -93,15 +93,15 @@ afterEach(async () => {
 describe("the filters of a conflict list", () => {
   it("find a planet, from the first page on, and live in the address", async () => {
     await open("/conflicts?page=3");
-    expect(count()).toBe("472 candidates");
+    expect(count()).toBe("197 candidates");
     await type("toi-1836 ");
     expect(address).toBe("/conflicts?q=toi-1836+");
     expect(lastAsked()).toBe("?type=disposition&q=toi-1836&limit=40&offset=0");
-    expect(count()).toBe("3 of 472 candidates");
+    expect(count()).toBe("3 of 197 candidates");
     // whoever is sent the link gets the same rows, and the field says why there are so few
     await act(async () => root.unmount());
     await open(address);
-    expect([field().value, count()]).toEqual(["toi-1836 ", "3 of 472 candidates"]);
+    expect([field().value, count()]).toEqual(["toi-1836 ", "3 of 197 candidates"]);
   });
 
   it("keep the false positives that another catalog confirms, and Back takes the switch back", async () => {
@@ -109,7 +109,7 @@ describe("the filters of a conflict list", () => {
     await act(async () => only()!.click());
     expect(address).toBe("/conflicts?dramatic=true");
     expect(lastAsked()).toBe("?type=disposition&dramatic=true&limit=40&offset=0");
-    expect([only()!.checked, count()]).toEqual([true, "3 of 472 candidates"]);
+    expect([only()!.checked, count()]).toEqual([true, "3 of 197 candidates"]);
     await navigate(-1);
     expect([address, only()!.checked]).toEqual(["/conflicts?page=2", false]);
   });
@@ -122,13 +122,13 @@ describe("the filters of a conflict list", () => {
     // the API refuses it for the other lists, so an address that asks for both must not pass it on
     await navigate("/conflicts?tab=radius&dramatic=true");
     expect(lastAsked()).toBe("?type=radius&limit=40&offset=0");
-    expect(count()).toBe("472 planets");
+    expect(count()).toBe("197 planets");
   });
 
   it("send a name that the list does not have to the search", async () => {
-    answer = () => ({ rows: [], total: 0, unfiltered_total: 472, as_of: "2026-12-22" });
+    answer = () => ({ rows: [], total: 0, unfiltered_total: 197, as_of: "2026-12-22" });
     await open("/conflicts?q=TOI-700%20d");
-    expect(count()).toBe("0 of 472 candidates");
+    expect(count()).toBe("0 of 197 candidates");
     expect(host.querySelector(".state__title")!.textContent).toBe("Nothing in this list for TOI-700 d");
     expect(host.querySelector(".state a")!.getAttribute("href")).toBe("/search?q=TOI-700%20d");
     expect(host.querySelector(".pager")).toBeNull();
@@ -136,16 +136,16 @@ describe("the filters of a conflict list", () => {
   });
 
   it("say by which name a row was found when it is not one of those it shows", async () => {
-    answer = () => ({ rows: [{ ...verdicts.rows[0], found_as: "KOI K03728.01" }], total: 1, unfiltered_total: 472 });
+    answer = () => ({ rows: [{ ...verdicts.rows[0], found_as: "KOI K03728.01" }], total: 1, unfiltered_total: 197 });
     await open("/conflicts?q=koi-3728");
     expect(row("Kepler-1517 b")[0]).toBe("Kepler-1517 bKOI K03728.01");
   });
 
   // the new page can meet the old API for a moment during a deploy
   it("are not said to have worked when an API without them answers with the whole list", async () => {
-    answer = () => ({ rows: verdicts.rows, total: 472 });
+    answer = () => ({ rows: verdicts.rows, total: 197 });
     await open("/conflicts?q=kepler");
-    expect(count()).toBe("472 candidates");
+    expect(count()).toBe("197 candidates");
     expect(host.querySelector(".listline")!.textContent).toContain("The filter does not work at the moment");
     expect(file()).toBeUndefined();
   });
@@ -155,13 +155,13 @@ describe("the CSV file", () => {
   it("has the rows on the page and the pages after it: its filters, and their number", async () => {
     await open("/conflicts?page=2");
     expect(file()!.getAttribute("href")).toBe("/api/conflicts.csv?type=disposition");
-    expect(file()!.textContent).toBe("Download CSV (472 rows)");
+    expect(file()!.textContent).toBe("Download CSV (197 rows)");
     await navigate("/conflicts?q=55+Cnc&dramatic=true");
     expect(file()!.getAttribute("href")).toBe("/api/conflicts.csv?type=disposition&q=55+Cnc&dramatic=true");
     expect(file()!.textContent).toBe("Download CSV (3 rows)");
     // CSV has no place for a note, so the page says how old it is and whose data it holds
     expect(host.querySelector(".listline p")!.textContent).toBe(
-      "3 of 472 candidates as of 2026-12-22, from the NASA Exoplanet Archive and ExoFOP",
+      "3 of 197 candidates as of 2026-12-22, from the NASA Exoplanet Archive and ExoFOP",
     );
   });
 });
@@ -171,7 +171,7 @@ describe("the list of periods", () => {
     answer = () => period;
     await open("/conflicts?tab=period");
     expect([...host.querySelectorAll(".tab")].map((t) => t.textContent)).toEqual([
-      "Disposition472", "Planet radius3,218", "Period371", "Host Teff768",
+      "Disposition197", "Planet radius3,218", "Period371", "Host Teff768",
     ]);
     expect(asked).toEqual(["?type=period&limit=40&offset=0"]);
     expect([...host.querySelectorAll("th")].map((h) => h.textContent)).toEqual([
@@ -195,7 +195,7 @@ describe("the landing page", () => {
     await open("/");
     expect(host.textContent).toContain("3,218 planet radii, 371 orbital periods and 768 host star");
     expect(links()).toEqual([
-      ["/conflicts?tab=disposition", "472"],
+      ["/conflicts?tab=disposition", "197"],
       ["/conflicts?tab=radius", "3,218"],
       ["/conflicts?tab=period", "371"],
       ["/conflicts?tab=teff", "768"],

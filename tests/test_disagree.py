@@ -24,6 +24,7 @@ PLANET = {**HOST, "pl_name": "Test-1 b", "pl_orbper": "4"}
 CONFIRMED = {**PLANET, "soltype": "Published Confirmed", "default_flag": "1", "pl_refname": DOE}
 TOI = {"toi": "9001.01", "tid": "990000001", "ra": "10", "dec": "20", "pl_orbper": "4"}
 KOI = {"kepoi_name": "K09001.01", "kepid": "9900001", "ra": "10", "dec": "20", "koi_period": "4"}
+CTOI = {"CTOI": "990000001.01", "TIC ID": "990000001", "Period (days)": "4"}
 
 
 @pytest.fixture
@@ -111,6 +112,33 @@ def test_a_planet_that_ps_only_calls_a_candidate_is_a_candidate_to_it(built, wor
     assert _disputed(conn, "disposition")
     assert _said(queries.resolve_target(conn, "Test-1 b"), "disposition") == {
         ("ps", word, None), ("nea_toi", "FP", None)}
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("others, ident", [
+    ({"ps": CONFIRMED}, "Test-1 b"),
+    ({"toi": {**TOI, "tfopwg_disp": "FP"}}, "TOI 9001.01"),
+    ({"toi": {**TOI, "tfopwg_disp": "APC"}}, "TOI 9001.01"),
+], ids=["confirmed", "ruled-out", "ambiguous"])
+def test_a_report_in_the_community_list_is_no_verdict(built, others, ident):
+    """A member of the community reports a signal, and the list calls it a candidate from then on.
+    274 of the 473 disputes on the live site were such a report and what became of it."""
+    conn, _ = built(exofop_ctoi={**CTOI, "User Disposition": "PC"}, **others)
+    assert not _disputed(conn, "disposition", ident)
+    said = _said(queries.resolve_target(conn, ident), "disposition")
+    assert ("exofop_ctoi", "PC", "community_report") in said and len(said) == 2
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("report, tess, disputed", [("PC", "PC", False), ("FP", "PC", True)])
+def test_a_report_counts_while_no_list_says_more(built, report, tess, disputed):
+    """Beside another "candidate" it is no less of one, and a member who rules a signal out has
+    judged it."""
+    conn, _ = built(exofop_ctoi={**CTOI, "User Disposition": report},
+                    toi={**TOI, "tfopwg_disp": tess})
+    assert _disputed(conn, "disposition", "TOI 9001.01") is disputed
+    assert _said(queries.resolve_target(conn, "TOI 9001.01"), "disposition") == {
+        ("exofop_ctoi", report, None), ("nea_toi", tess, None)}
 
 
 @pytest.mark.db

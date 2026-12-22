@@ -72,7 +72,8 @@ export function About() {
             published papers have questioned it. The Archive&rsquo;s per-publication table also
             labels every set of values it holds, many of them as a candidate&rsquo;s. Such a label
             describes the values and not the planet, so it does not count when the same table has a
-            confirmed row for the planet.
+            confirmed row for the planet. ExoFOP&rsquo;s community list holds signals as its members
+            reported them, so a candidate there does not count either once any list says more.
           </p>
           <h3>Numeric conflicts (radius, period, host Teff)</h3>
           <p>

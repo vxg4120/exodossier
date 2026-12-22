@@ -401,7 +401,11 @@ made in groups and reviewed again. The findings are named by their numbers in th
 - [ ] After the first nightly, /roman counts about 296 planets found by microlensing. If it says 0,
       the pull of NASA's composite table failed: run `scripts/ingest_all.py` and
       `scripts/build_graph.py` again in the container.
-- [ ] Is a community member's "candidate" a second opinion about a planet? Of the 473 verdict rows
+- [x] Is a community member's "candidate" a second opinion about a planet? Of the 473 verdict rows
       that the live data of 2026-12-22 give, 274 rest on ExoFOP's community list alone: 201 are
       planets for everybody else (HAT-P-25 b, Kepler-12 b, HD 110067 b), and 72 the TESS working
-      group has ruled out or calls ambiguous. Without them the list has 199 rows.
+      group has ruled out or calls ambiguous. No: 298 of that list's 299 entries among the live
+      site's rows say "candidate", which is the report itself. It stays on the page and does not
+      count once any list says more (`community_report` in `identity/disagree.py`), which leaves 199
+      rows, and 197 once two KOIs no longer share a planet. Before the deploy the site says 3,437,
+      so the number falls once.
