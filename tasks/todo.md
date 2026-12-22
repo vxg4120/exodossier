@@ -383,3 +383,23 @@ made in groups and reviewed again. The findings are named by their numbers in th
 - [ ] K above stays open: the lowest candidate_id still owns a name that two records share.
 - [ ] After the deploy, open a few saved numeric addresses and one spelling such as
       /target/Kepler-452b in production.
+
+# The merge and the first night, rehearsed, 2026-12-22
+
+- [x] The whole deploy on a copy of the evening before it: the image's start command, the pages on the
+      migrated graph, the first night, a second one, one with the Archive's rows in another order
+      (the same graph, to the last id), one without a network, a rebuild killed half way, a deploy
+      while the old release held the tables, the old release put back on the new database, and an
+      open tab of each version on the other's API. No page failed but those the README names.
+- [x] Four things came out of it and are repaired. The list of temperatures took 14 s until the first
+      rebuild. A filtered list ran into its time limit while that rebuild was running. The evening
+      refresh took the morning's pull for fresh, though it lacked the columns this version asks for,
+      so /roman would have counted no microlensing planet until the next morning. And every deploy
+      met an open tab with "Catalog fault" on the first page it had not shown before.
+- [ ] After the first nightly, /roman counts about 296 planets found by microlensing. If it says 0,
+      the pull of NASA's composite table failed: run `scripts/ingest_all.py` and
+      `scripts/build_graph.py` again in the container.
+- [ ] Is a community member's "candidate" a second opinion about a planet? Of the 473 verdict rows
+      that the live data of 2026-12-22 give, 274 rest on ExoFOP's community list alone: 201 are
+      planets for everybody else (HAT-P-25 b, Kepler-12 b, HD 110067 b), and 72 the TESS working
+      group has ruled out or calls ambiguous. Without them the list has 199 rows.
