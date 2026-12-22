@@ -20,7 +20,7 @@ TESTS_DIR = Path(__file__).resolve().parent
 
 # Fixtures that open a connection, directly or through one that does.
 _DB_FIXTURES = {"db_conn", "clean_graph", "client", "planted", "lc_db", "synthetic_tic",
-                "empty_catalog", "night", "sky", "scratch", "own_schema"}
+                "empty_catalog", "night", "sky", "scratch", "own_schema", "snapshots"}
 # Calls that reach the database through the API layer: building a TestClient inside the test, or
 # a request on the module-level `client = TestClient(app)` the API test modules share. A module
 # that merely imports the app for its pure helpers (the stories cache tests) is not evidence.

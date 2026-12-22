@@ -2,7 +2,7 @@
    them, so copy changes never need an API deploy. Every number in a sentence comes from the
    payload; nothing here invents or rounds a count. */
 
-import type { Stories, TfopwgCode, VerdictTransition } from "../api/types";
+import type { NewPlanet, Stories, TfopwgCode, VerdictTransition } from "../api/types";
 import { dispositionMeta, type DispositionMeta } from "./dispositions";
 import { fmtInt } from "./format";
 
@@ -118,10 +118,33 @@ export function plural(n: number, one: string, many: string): string {
   return `${fmtInt(n)} ${n === 1 ? one : many}`;
 }
 
-/** "Transiting Exoplanet Survey Satellite (TESS)" -> "TESS"; the full name stays in a title. */
+/** "Transiting Exoplanet Survey Satellite (TESS)" -> "TESS", and "European Space Agency (ESA) Gaia
+    Satellite" -> "Gaia"; the full name stays in a title. */
 export function shortFacility(name: string): string {
-  const m = /\(([A-Za-z0-9 .-]+)\)\s*$/.exec(name);
+  const m = /\(([A-Za-z0-9 .-]+)\)\s*$/.exec(name) ?? /\(ESA\) (\S+) Satellite$/.exec(name);
   return m ? m[1] : name;
+}
+
+/* ---- the newest planets ------------------------------------------------------------------ */
+/** The day NASA released a new planet, with its year when that is not the year of the figures. When
+    the day is not known, the two snapshots the planet arrived between. */
+export function releaseDay(p: NewPlanet, asOf: string | null): string {
+  if (p.released) {
+    const year = p.released.slice(0, 4);
+    const day = fmtDayShort(p.released);
+    return asOf && year !== asOf.slice(0, 4) ? `${day}, ${year}` : day;
+  }
+  const seen = fmtDayShort(p.first_seen);
+  return p.last_absent ? `${fmtDayShort(p.last_absent)} to ${seen}` : `by ${seen}`;
+}
+
+/** What stands under the list when it was cut inside one day, or null. */
+export function moreReleased(newest: NewPlanet[], more: number | undefined): string | null {
+  const last = newest[newest.length - 1];
+  if (!more || !last) return null;
+  return last.released
+    ? `${plural(more, "more planet was", "more planets were")} released on ${fmtDay(last.released)}.`
+    : `${plural(more, "more planet", "more planets")} arrived between ${fmtDay(last.last_absent)} and ${fmtDay(last.first_seen)}.`;
 }
 
 /* ---- the dispatch ------------------------------------------------------------------------ */

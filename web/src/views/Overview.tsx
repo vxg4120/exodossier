@@ -15,9 +15,11 @@ import {
   fmtDayShort,
   fmtMonth,
   MIX_ORDER,
+  moreReleased,
   NO_RADIUS,
   pct,
   plural,
+  releaseDay,
   ruledOutFromCandidates,
   shortFacility,
   SIZE_HINT,
@@ -285,6 +287,7 @@ function ConfirmedPanel({ s }: { s: Stories }) {
   const first = c.series[0];
   const last = c.series[c.series.length - 1];
   const net = last.count - first.count;
+  const more = moreReleased(c.newest, c.newest_more);
   const headline =
     net === 0
       ? `NASA's confirmed list holds ${fmtInt(last.count)} planets, the same count as on ${fmtDay(first.date)}.`
@@ -303,8 +306,15 @@ function ConfirmedPanel({ s }: { s: Stories }) {
     {
       key: "facility",
       header: "Found by",
+      // wraps, or an observatory's full name pushes the dates off a tablet's screen
       render: (p) =>
-        p.facility ? <span title={p.facility}>{shortFacility(p.facility)}</span> : <span className="dash">{DASH}</span>,
+        p.facility ? (
+          <span className="wrap-cell" title={p.facility}>
+            {shortFacility(p.facility)}
+          </span>
+        ) : (
+          <span className="dash">{DASH}</span>
+        ),
     },
     {
       key: "radius",
@@ -317,7 +327,7 @@ function ConfirmedPanel({ s }: { s: Stories }) {
       ),
     },
     { key: "period", header: "Period (d)", num: true, render: (p) => <span className="num">{fmtNum(p.period_days)}</span> },
-    { key: "seen", header: "First seen", num: true, render: (p) => <span className="num">{fmtDayShort(p.first_seen)}</span> },
+    { key: "released", header: "Released by NASA", num: true, render: (p) => <span className="num">{releaseDay(p, s.as_of)}</span> },
   ];
 
   return (
@@ -336,9 +346,12 @@ function ConfirmedPanel({ s }: { s: Stories }) {
           Each point counts the planets in one retained snapshot of the archive&rsquo;s confirmed
           table. The oldest kept snapshot is the {fmtDay(first.date)} baseline; after it come the
           first pull of each month and the newest three pulls. Nothing is known between points,
-          so the line steps. &ldquo;First seen&rdquo; is the first snapshot that lists a planet;
-          arrivals inside one snapshot are in name order. A renamed planet shows up as one
-          arrival and one departure.
+          so the line steps. &ldquo;Released by NASA&rdquo; is the day the archive released the
+          planet as confirmed, by its own record; planets of one day are in name order.
+          {c.newest.some((p) => !p.released)
+            ? " Where that day is not known, two dates name the snapshots before and after the planet arrived."
+            : null}{" "}
+          A renamed planet shows up as one arrival and one departure.
         </>
       }
     >
@@ -358,6 +371,7 @@ function ConfirmedPanel({ s }: { s: Stories }) {
           ) : null}
       <h3 className="story__subhead">Newest arrivals</h3>
       <DataTable columns={columns} rows={c.newest} rowKey={(p) => p.pl_name} />
+      {more ? <p className="hint">{more}</p> : null}
     </Story>
   );
 }
@@ -625,7 +639,8 @@ function QueuePanel({ s }: { s: Stories }) {
       headline={`${plural(waiting, "TESS candidate is", "TESS candidates are")} still waiting for a verdict, ${pct(waiting, total)} of the TOI list.`}
       how={
         <>
-          Dispositions in the {fmtDay(s.as_of)} snapshot of ExoFOP&rsquo;s TOI list. Alerts are
+          Dispositions in the {fmtDay(s.toi_verdicts.to_date ?? s.as_of)} snapshot of
+          ExoFOP&rsquo;s TOI list. Alerts are
           counted by each TOI&rsquo;s alert date on that list; months with no alerts show 0
           {partial ? `, and ${fmtMonth(partial.month)} is still in progress` : ""}.
         </>

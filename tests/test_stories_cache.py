@@ -323,6 +323,51 @@ def test_diff_names_counts_a_departure_as_removed_not_hidden():
 def test_first_seen_is_the_earliest_snapshot_date():
     dates = {6: "2026-07-15", 1111: "2026-08-01", 1849: "2026-10-01", 2017: "2026-10-15"}
     assert st.first_seen([1849, 2017], dates) == "2026-10-01"
+    assert st.last_absent("2026-10-01", dates) == "2026-08-01"
+
+
+def _arrival(name, released, first_seen="2026-12-20"):
+    return {"pl_name": name, "released": released, "first_seen": first_seen}
+
+
+def test_a_release_date_counts_when_the_snapshots_agree_with_it():
+    """Real cases: KOI-319 b joined on August 20, 2026, ten years after a paper on it was entered,
+    and TOI-4499 b joined on October 8 and has had a December date since a correction."""
+    assert st.release_day(["2016-07-28", "2026-08-20"], "2026-08-01", "2026-09-01") == "2026-08-20"
+    assert st.release_day(["2026-12-03"], "2026-10-01", "2026-11-01") is None
+    # the archive releases later in the day than the nightly pull runs
+    assert st.release_day(["2026-12-17"], "2026-12-17", "2026-12-18") == "2026-12-17"
+    assert st.release_day([], "2026-12-17", "2026-12-18") is None
+
+
+def test_newest_arrivals_go_by_the_release_and_count_what_a_day_loses_to_the_cut():
+    names = [f"TOI-{n} b" for n in range(1001, 1017)]
+    tied = [_arrival(n, "2026-12-17") for n in reversed(names)]
+    older = [_arrival("HD 1 b", "2026-12-03"), _arrival("HD 2 b", "2026-12-10")]
+    shown, more = st.newest_arrivals(older + tied)
+    assert [r["pl_name"] for r in shown] == names[:12] and more == 4
+
+    shown, more = st.newest_arrivals(older + tied[:11])
+    assert [r["pl_name"] for r in shown][-2:] == ["TOI-1016 b", "HD 2 b"]
+    assert more == 0  # the one left out is of another day
+
+
+def test_newest_arrivals_fall_back_to_the_snapshots_without_a_release_date():
+    shown, _ = st.newest_arrivals([
+        _arrival("A b", None, "2026-12-01"), _arrival("C b", None), _arrival("B b", "2026-12-18")])
+    assert [r["pl_name"] for r in shown] == ["C b", "B b", "A b"]
+    assert st.newest_arrivals([]) == ([], 0)
+
+
+def test_the_page_is_as_old_as_the_older_of_its_two_sources(monkeypatch):
+    """With ExoFOP down for a month the figures still said they were tonight's."""
+    monkeypatch.setattr(st, "_snapshots", lambda cur: {
+        "pscomppars": [{"run": 9, "date": "2026-12-22"}],
+        "toi": [{"run": 5, "date": "2026-11-20"}],
+    })
+    monkeypatch.setattr(st, "_confirmed", lambda cur, snaps: {})
+    monkeypatch.setattr(st, "_toi", lambda cur, snaps: {})
+    assert st.catalog_stories(_FakeConn(_FakeCursor([])))["as_of"] == "2026-11-20"
 
 
 ROWS = [

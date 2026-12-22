@@ -60,7 +60,8 @@ that no nightly reader reads. This applies the policy that has bounded the satel
   `raw_exofop_toi` across every retained OK run. Its baseline is the oldest kept run (the
   July 15 first pull), each month's first OK run is a point on its confirmed-list series and the
   start of its "this month" window, and the newest run is compared with the one before it on the
-  morning of the 1st. So it depends on the monthly keepers and on at least two recent runs. The
+  morning of the 1st. So it depends on the monthly keepers and on at least two recent runs. Since
+  2026-12-22 it also takes the new planets' release dates from the newest OK run of `raw_ps`. The
   web app and `mcp/` read none of them. No view and no foreign key depends on a raw table.
 - space `deploy/nightly-refresh.sh`: `exo_prune_snapshots` runs
   `python scripts/prune_snapshots.py --apply` in the `exo-api` container, as the last exo

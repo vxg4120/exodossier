@@ -64,7 +64,7 @@ NEA_QUERIES = {
         "pl_trandur,pl_trandurlim,pl_tranmid,st_teff,st_tefflim,st_logg,st_logglim,"
         "st_rad,st_radlim,sy_vmag,sy_tmag,ra,dec,disc_facility,pl_refname,st_refname,pl_pubdate,"
         "discoverymethod,disc_year,pl_bmasse,pl_bmasselim,pl_bmassprov,pl_orbsmax,pl_orbsmaxlim,"
-        "st_mass,st_masslim,sy_dist,sy_refname from ps"
+        "st_mass,st_masslim,sy_dist,sy_refname,releasedate from ps"
     ),
     # The composite takes each value from whichever publication (or calculation) the Archive
     # prefers, and says which in that value's *_reflink column.

@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
+import type { NewPlanet } from "../api/types";
 import stories from "../api/fixtures/stories.json";
-import { NO_RADIUS, SIZE_HINT, sizesHeadline } from "../lib/stories";
+import {
+  moreReleased,
+  NO_RADIUS,
+  releaseDay,
+  shortFacility,
+  SIZE_HINT,
+  sizesHeadline,
+} from "../lib/stories";
 
 const bins = (counts: Record<string, number>) =>
   ["Earth-size", "Super-Earth", "Sub-Neptune", "Neptune-size", "Giant", NO_RADIUS].map((bin) => ({
@@ -34,6 +42,53 @@ describe("sizesHeadline", () => {
   it("knows every bin the API serves", () => {
     for (const { bin } of stories.confirmed.sizes) {
       expect(bin === NO_RADIUS || bin in SIZE_HINT).toBe(true);
+    }
+  });
+});
+
+const planet = (dates: Partial<NewPlanet>): NewPlanet => ({
+  pl_name: "TOI-2079 b", host: "TOI-2079", facility: null, radius_re: 1.32, period_days: 1.49,
+  first_seen: "2026-12-20", ...dates,
+});
+/** The dates are printed with a no-break space, which nobody wants to read in a test. */
+const plain = (s: string | null) => s?.replace(/\u00a0/g, " ");
+
+describe("shortFacility", () => {
+  it("uses the name people know when the archive's own is a whole line", () => {
+    expect(shortFacility("Transiting Exoplanet Survey Satellite (TESS)")).toBe("TESS");
+    expect(shortFacility("European Space Agency (ESA) Gaia Satellite")).toBe("Gaia");
+    expect(shortFacility("W. M. Keck Observatory")).toBe("W. M. Keck Observatory");
+  });
+});
+
+/** The day beside a new planet is NASA's; the snapshots only say what the kept pulls can. */
+describe("the newest planets", () => {
+  it("show the day NASA released them, with the year when it is another one", () => {
+    const p = planet({ released: "2026-12-17", last_absent: "2026-12-01" });
+    expect(plain(releaseDay(p, "2026-12-22"))).toBe("Dec 17");
+    expect(plain(releaseDay(p, "2027-01-02"))).toBe("Dec 17, 2026");
+  });
+  it("show what the snapshots leave open when the day is not known", () => {
+    const p = planet({ released: null, last_absent: "2026-12-01" });
+    expect(plain(releaseDay(p, "2026-12-22"))).toBe("Dec 1 to Dec 20");
+    // an API from before the release dates sends the first snapshot alone
+    expect(plain(releaseDay(planet({}), "2026-12-22"))).toBe("by Dec 20");
+  });
+  it("say how many of the last day are not listed", () => {
+    const dated = [planet({ released: "2026-12-17" }), planet({ released: "2026-12-10" })];
+    expect(plain(moreReleased(dated, 1))).toBe("1 more planet was released on December 10.");
+    expect(plain(moreReleased([planet({ released: null, last_absent: "2026-12-01" })], 4))).toBe(
+      "4 more planets arrived between December 1 and December 20.",
+    );
+    expect(moreReleased(dated, 0)).toBeNull();
+    expect(moreReleased(dated, undefined)).toBeNull(); // an older API
+    expect(moreReleased([], 3)).toBeNull();
+  });
+  it("come newest first in the fixture, each released between its two snapshots", () => {
+    const days = stories.confirmed.newest.map((p) => p.released);
+    expect(days).toEqual([...days].sort().reverse());
+    for (const p of stories.confirmed.newest) {
+      expect(p.last_absent <= p.released && p.released <= p.first_seen).toBe(true);
     }
   });
 });
