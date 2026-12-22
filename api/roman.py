@@ -95,10 +95,12 @@ _PUBLIC = "e.calibrated AND e.access = 'PUBLIC'"
 def summary(db: psycopg.Connection) -> dict[str, Any]:
     """The page's numbers: exposures held, catalogued stars inside them, planets Roman found."""
     with db.cursor() as cur:
+        # Without one detector outline no star has been looked for in them: the night the list came
+        # and the outlines did not. The page then says that it has nothing yet, not "0 stars".
         cur.execute(
             f"""
             SELECT count(*) AS n, min(started_at) AS first_at, max(started_at) AS last_at
-            FROM roman_exposure e WHERE {_PUBLIC}
+            FROM roman_exposure e WHERE {_PUBLIC} AND EXISTS (SELECT 1 FROM roman_footprint)
             """
         )
         exposures = cur.fetchone()
