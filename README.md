@@ -119,8 +119,10 @@ server runs.
 
 The image brings the database up to date before it serves (`python scripts/migrate.py --wait 60`),
 so `docker compose up -d --build` is the whole deploy. The first nightly refresh after it fills any
-new tables. A database that cannot be migrated does not keep the site down: it is served anyway,
-most pages fail until the schema is there, and the container tries again every five minutes.
+new tables, and pulls an Archive table again, however recent its last pull is, when the new version
+asks for more of its columns. A database that cannot be migrated does not keep the site down: it is
+served anyway, most pages fail until the schema is there, and the container tries again every five
+minutes.
 `/api/health` does not look at the database, so after a deploy check that
 `docker compose logs exo-api | grep '!!'` prints nothing.
 

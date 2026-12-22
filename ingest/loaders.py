@@ -18,11 +18,15 @@ last good pull. The ledger then says 'error', so the graph keeps the previous sn
 run asks again. A table that really shrank by that much has to be accepted once, by its endpoint's
 name in the ledger: ``EXO_ACCEPT_SHRINK=tap_ps python scripts/ingest_all.py``. From then on its new
 size is the one that counts.
+
+A landing made before this file asked for a column is not fresh, however recent it is: the first run
+after such a change asks the Archive again.
 """
 
 from __future__ import annotations
 
 import csv
+import datetime as dt
 import io
 import logging
 import os
@@ -324,12 +328,12 @@ def _check_size(conn, source: str, endpoint: str, rows: int) -> None:
     )
 
 
-def _run(conn, source, endpoint, url, table, colmap) -> int:
+def _run(conn, source, endpoint, url, table, colmap, min_interval=MIN_INTERVAL) -> int:
     """Pull one source, land it verbatim, and close the ledger row. Returns rows landed (0 if the
     pull was skipped as fresh)."""
-    resp = runlog.polite_get(conn, source, endpoint, url, MIN_INTERVAL)
+    resp = runlog.polite_get(conn, source, endpoint, url, min_interval)
     if resp is None:
-        logger.info("%s/%s: skipped, fresh run within %s", source, endpoint, MIN_INTERVAL)
+        logger.info("%s/%s: skipped, fresh run within %s", source, endpoint, min_interval)
         return 0
     try:
         rows = parse_rows(resp.text, colmap)
@@ -352,6 +356,34 @@ def _tap_url(table: str) -> str:
     return f"{NEA_TAP_URL}?{q}"
 
 
+def _not_landed(conn, table: str, query: str) -> set[str]:
+    """The columns ``query`` asks for that the last good landing in ``table`` does not have."""
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT extra FROM {table} WHERE ingest_run_id = (SELECT max(r.ingest_run_id) "
+            f"FROM {table} r JOIN ingest_run i USING (ingest_run_id) WHERE i.status = 'ok') LIMIT 1"
+        )
+        landed = cur.fetchone()
+    if landed is None:
+        return set()
+    return set(query.removeprefix("select ").partition(" from ")[0].split(",")) - set(landed[0])
+
+
+def _run_tap(conn, name: str, table: str, colmap) -> int:
+    """Pull one of the Archive's tables by the ``name`` it has there.
+
+    The server deploys between two nightlies. With the morning's pull taken for fresh, the first
+    rebuild of a version that reads more columns did without them until the next morning: 1,557
+    radii that NASA had calculated stood as measured, and no planet had been found by
+    microlensing."""
+    missing = _not_landed(conn, table, NEA_QUERIES[name])
+    if missing:
+        logger.info("nea/tap_%s: asked for again, the last landing has no %s", name,
+                    ", ".join(sorted(missing)))
+    return _run(conn, "nea", f"tap_{name}", _tap_url(name), table, colmap,
+                dt.timedelta(0) if missing else MIN_INTERVAL)
+
+
 def run_exofop_toi(conn) -> int:
     return _run(conn, "exofop", "toi_csv", EXOFOP_TOI_URL, "raw_exofop_toi", _EXOFOP_TOI_COLS)
 
@@ -361,22 +393,19 @@ def run_exofop_ctoi(conn) -> int:
 
 
 def run_nea_toi(conn) -> int:
-    return _run(conn, "nea", "tap_toi", _tap_url("toi"), "raw_nea_toi", _NEA_TOI_COLS)
+    return _run_tap(conn, "toi", "raw_nea_toi", _NEA_TOI_COLS)
 
 
 def run_koi_cumulative(conn) -> int:
-    return _run(
-        conn, "nea", "tap_cumulative", _tap_url("cumulative"), "raw_koi_cumulative", _KOI_COLS
-    )
+    return _run_tap(conn, "cumulative", "raw_koi_cumulative", _KOI_COLS)
 
 
 def run_ps(conn) -> int:
-    return _run(conn, "nea", "tap_ps", _tap_url("ps"), "raw_ps", _PS_COLS)
+    return _run_tap(conn, "ps", "raw_ps", _PS_COLS)
 
 
 def run_pscomppars(conn) -> int:
-    return _run(conn, "nea", "tap_pscomppars", _tap_url("pscomppars"), "raw_pscomppars",
-                _PSCOMPPARS_COLS)
+    return _run_tap(conn, "pscomppars", "raw_pscomppars", _PSCOMPPARS_COLS)
 
 
 ALL_LOADERS = [
