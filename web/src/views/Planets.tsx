@@ -4,6 +4,7 @@ import type { FamousPlanet, FamousPlanetsResponse } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { attributeLabel } from "../lib/attributes";
 import { DASH, fmtNum } from "../lib/format";
+import { shortFacility } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { DataTable, type Column } from "../components/DataTable";
 import { DispositionBadge } from "../components/DispositionBadge";
@@ -61,7 +62,6 @@ export function RadiusCell({ planet }: { planet: FamousPlanet }) {
       </span>
       {range ? (
         <span className="hint planets__range">
-          {" "}
           claims span {range[0]} to {range[1]}
         </span>
       ) : null}
@@ -78,34 +78,49 @@ export function rangeText([lo, hi]: [number, number]): [string, string] {
   return a !== b ? [a, b] : [String(lo), String(hi)];
 }
 
+/** Attribute names as one phrase that breaks between them, never inside one ("Host / Teff"). */
+function disagreeText(attributes: string[]): string {
+  return attributes.map((a) => attributeLabel(a).replace(/ /g, "\u00a0")).join(", ");
+}
+
+// What the page is about stands next to the planet's name: with the disagreements in the last of
+// nine columns the table was 1,900 px wide, and a laptop showed everything but them. The host has
+// no column, because it is the planet's own name without the letter.
 const COLUMNS: Column<FamousPlanet>[] = [
   {
     key: "name",
     header: "Planet",
     render: (p) => (
-      <Link to={p.path} className="mono-hi">
-        {p.name}
-      </Link>
+      <>
+        <Link to={p.path} className="mono-hi">
+          {p.name}
+        </Link>
+        {/* the spellings people search for */}
+        {p.aliases.length > 0 ? (
+          <span className="hint planets__aka">{p.aliases.join(", ")}</span>
+        ) : null}
+      </>
     ),
   },
-  // the spellings people search for sit in a column of their own: the pinned first column is
-  // clipped on phones (theme.css), and these are the words a reader came looking for
   {
-    key: "aliases",
-    header: "Also written",
-    render: (p) => (p.aliases.length > 0 ? <span className="hint">{p.aliases.join(", ")}</span> : DASH),
+    key: "conflicts",
+    header: "Sources disagree on",
+    render: (p) =>
+      p.conflicts.length > 0 ? (
+        <span className="disagree">{disagreeText(p.conflicts)}</span>
+      ) : (
+        <span className="muted">nothing</span>
+      ),
   },
-  { key: "host", header: "Host", render: (p) => p.host ?? DASH },
-  { key: "disposition", header: "Disposition", render: (p) => <DispositionBadge disposition={p.disposition} /> },
   { key: "radius", header: "Radius (R⊕)", num: true, render: (p) => <RadiusCell planet={p} /> },
   { key: "period", header: "Period (d)", num: true, render: (p) => fmtNum(p.period_days) },
-  { key: "facility", header: "Discovered by", render: (p) => p.disc_facility ?? DASH },
+  { key: "disposition", header: "Disposition", render: (p) => <DispositionBadge disposition={p.disposition} /> },
   {
     key: "sources",
     header: "Archives",
     render: (p) =>
       p.sources.length > 0 ? (
-        <span className="inline">
+        <span className="inline planets__archives">
           {p.sources.map((s) => (
             <SourceBadge key={s} source={s} />
           ))}
@@ -115,16 +130,15 @@ const COLUMNS: Column<FamousPlanet>[] = [
       ),
   },
   {
-    key: "conflicts",
-    header: "Sources disagree on",
+    key: "facility",
+    header: "Discovered by",
     render: (p) =>
-      p.conflicts.length > 0 ? (
-        <span className="badge badge--conflict">
-          <span className="badge__glyph" aria-hidden="true" />
-          {p.conflicts.map(attributeLabel).join(", ")}
+      p.disc_facility ? (
+        <span className="planets__found" title={p.disc_facility}>
+          {shortFacility(p.disc_facility)}
         </span>
       ) : (
-        <span className="muted">nothing</span>
+        DASH
       ),
   },
 ];

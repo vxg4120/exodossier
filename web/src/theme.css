@@ -911,6 +911,34 @@ button {
   display: block;
   margin-top: 3px;
 }
+/* the famous planets: every cell that can run long wraps, so that a laptop shows the whole table.
+   What the sources disagree on is words in the conflict colour, not a chip: six attributes in one
+   chip are as wide as a phone and a half */
+.disagree,
+.planets__found {
+  display: inline-block;
+  width: max-content;
+  max-width: 34ch;
+  white-space: normal;
+}
+.disagree {
+  color: var(--conflict);
+}
+.planets__found {
+  max-width: 20ch;
+}
+/* the other spellings under the name, and the range of a radius under the radius */
+.planets__aka,
+.planets__range {
+  display: block;
+}
+.planets__aka {
+  max-width: 26ch;
+  white-space: normal;
+}
+.planets__archives {
+  flex-wrap: nowrap;
+}
 
 /* =============================================================================
    Search + results
@@ -1672,6 +1700,10 @@ button {
      to one line, like the chips, and every row is as tall as the pinned name says */
   .dtable .wrap-cell {
     white-space: nowrap;
+  }
+  /* what is left of a phone beside the pinned name */
+  .disagree {
+    max-width: 24ch;
   }
   /* the light-curve note stands beside that name, on screen, and wraps to the room left there */
   .dtable .result-note {
