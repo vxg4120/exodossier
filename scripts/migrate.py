@@ -74,6 +74,8 @@ def migrate(wait_s: float = 0.0) -> None:
             _again(lambda p=path: _apply(conn, p), deadline, locked,
                    f"{path.name}: a table it changes is in use")
             print(f"apply {path.name}")
+        if any(path.name not in applied for path in migration_files):
+            _analyze(conn)
     finally:
         conn.close()
 
@@ -82,6 +84,20 @@ def _apply(conn: psycopg.Connection, path: pathlib.Path) -> None:
     with conn.transaction():
         conn.execute(path.read_text())
         conn.execute("INSERT INTO schema_migrations (filename) VALUES (%s)", (path.name,))
+
+
+def _analyze(conn: psycopg.Connection) -> None:
+    """Tell the planner about the new columns. It has no statistics of them until the next rebuild
+    analyzes the tables, and guesses: it took "qualifier IS NULL", which is true of nearly every
+    claim, to keep a single row, and the file of host temperatures took 11 s instead of 0.4.
+
+    A table in use is passed over, and a failure is no reason to call the schema unmigrated."""
+    try:
+        tables = [row[0] for row in conn.execute(
+            "SELECT quote_ident(tablename) FROM pg_tables WHERE schemaname = current_schema()")]
+        conn.execute(f"ANALYZE (SKIP_LOCKED) {', '.join(tables)}")
+    except psycopg.Error as exc:
+        print(f"note  the tables were not analyzed: {exc}")
 
 
 def main() -> None:
