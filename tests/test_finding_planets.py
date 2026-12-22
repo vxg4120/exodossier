@@ -75,6 +75,7 @@ def _plant(db) -> None:
     _planet(db, _star(db, "51 Peg"), "51 Peg b")
     _planet(db, _star(db, "Gaia-4"), "Gaia-4 b")
     _planet(db, _star(db, "HD 209458"), "HD 209458 b", also="HD 209458 Ab")
+    _planet(db, _star(db, "BD+20 2457"), "BD+20 2457 b")
 
 
 def _opens(db, address: str) -> str | None:
@@ -115,6 +116,9 @@ def _finds(db, text: str, limit: int = 50) -> list[str]:
     ("KOI-752", "Kepler-227 b"),
     ("Kepler-90", "KOI-351 b"),
     ("kepler-90c", "KOI-351 c"),
+    ("BD+20 2457", "BD+20 2457 b"),
+    ("BD 20 2457 b", "BD+20 2457 b"),  # as a link to ?q=BD+20 2457 b arrives
+    ("bd 20 2457", "BD+20 2457 b"),
 ])
 def test_a_planet_is_found_and_opened_however_its_name_is_written(graph, typed, planet):
     _plant(graph)

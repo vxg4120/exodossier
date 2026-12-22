@@ -49,6 +49,14 @@ def test_the_text_as_typed_is_tried_first(typed):
     ("Gliese 581 c", "GJ 581 c"),
     ("Gl 581 c", "GJ 581 c"),
     ("GJ 86 b", "Gl 86 b"),
+    ("PSR B1257 12 c", "PSR B1257+12 c"),  # a blank for the plus sign
+    ("PSR 1257+12 c", "PSR B1257+12 c"),
+    ("PSR 1257 12", "PSR B1257+12"),
+    ("bd 20 2457", "BD+20 2457"),
+    ("BD 05 4868 A b", "BD+05 4868 A b"),
+    ("2MASS J03590986 2009361", "2MASS J03590986+2009361"),
+    ("WD 1856 b", "WD 1856+534 b"),
+    ("WD1856", "WD 1856+534"),
 ])
 def test_a_name_is_read_the_way_the_catalogs_write_it(typed, stored):
     assert squash(stored) in _names(typed)

@@ -425,8 +425,9 @@ made in groups and reviewed again. The findings are named by their numbers in th
       deploy.
 - [ ] TESS names are written "TOI-4462.01" in two places and "TOI 7858.01" in titles, pages and
       addresses. The literature has the hyphen; names, shared links and the sitemap would change.
-- [ ] "WD 1856 b", "PSR B1257 12 b" and "BD 20 2457" are found only with their plus sign. The rule
-      stands twice, in api/spellings.py and in migration 0012's generated columns.
+- [x] "WD 1856 b", "PSR B1257 12 b" and "BD 20 2457" were found only with their plus sign. A blank
+      between two numbers, or after BD, is now also read as one (api/spellings.py). Migration 0012's
+      columns stay as they are: they keep the sign, which tells BD+08 from BD-08.
 - [x] On a phone the caveats stood before the forecast form as a screen of text. Each now folds out from
       its point, and the form begins 580 px higher. A conflict list still begins 780 px down.
 - [ ] On a slow phone line (1.6 Mbit/s) the page stays black for about 1.8 s, although its text has
