@@ -3,9 +3,10 @@
 For each candidate/star and attribute the resolver applies the per-attribute source precedence and
 writes the winner to the canonical column; losing assertions stay queryable in source_assertion
 ("disagreements are data, not errors"). A value a source gives outright beats one the Archive
-calculated, and either beats a limit, whichever source each came from; the row's `qualifiers` says
-which kind won. (Outright does not always mean measured: a published radius of a planet that never
-crosses its star comes from its light and a model.) A claim that does not count as a disagreement
+calculated, and either beats a limit, whichever source each came from, unless the limit is of a
+source that comes first and rules the value out; the row's `qualifiers` says which kind won.
+(Outright does not always mean measured: a published radius of a planet that never crosses its star
+comes from its light and a model.) A claim that does not count as a disagreement
 (identity/disagree.py: a replaced table, a placeholder, a failed fit) wins only when there is no
 other. Disposition resolves through the disposition_mapping table (per-source vocabulary ->
 canonical taxonomy). No commit — the caller owns the transaction. Ported in shape from the
@@ -73,10 +74,27 @@ def _claims(conn, entity_col: str, attribute: str) -> dict[int, dict[str, tuple]
     return out
 
 
+def _rules_out(limit: tuple, claim: tuple) -> bool:
+    """Whether ``limit`` is a published limit that leaves no room for ``claim``. A minimum mass
+    under a lower limit fits: the planet can be heavier than both."""
+    if limit[1] not in ("upper_limit", "lower_limit"):
+        return False
+    try:
+        bound, value = float(limit[0]), float(claim[0])
+    except (TypeError, ValueError):
+        return False
+    return value > bound if limit[1] == "upper_limit" else value < bound and claim[1] != "msini"
+
+
 def _pick(by_source: dict[str, tuple], order: list[str]) -> tuple | None:
-    """The winning claim: the nearest to a measurement, then the precedence order."""
+    """The winning claim: the nearest to a measurement, then the precedence order. A limit of a
+    source ahead of the winner takes its place when it rules the winner out: the page of
+    Kepler-323 b, a planet of 1.4 Earth radii, opened with the 684 Earth masses of a 2014 paper,
+    and NASA's composite table says less than 3.9."""
     ranked = [by_source[src] for src in order if src in by_source]
-    return min(ranked, key=lambda claim: claim[2], default=None)
+    best = min(ranked, key=lambda claim: claim[2], default=None)
+    ahead = ranked[:ranked.index(best)] if best is not None else []
+    return next((claim for claim in ahead if _rules_out(claim, best)), best)
 
 
 def _resolve_numeric(conn, entity_col, table, id_col, attribute, order, qualifiers) -> int:

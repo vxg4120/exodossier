@@ -84,6 +84,49 @@ def test_with_nothing_measured_the_estimate_is_kept_and_says_so(empty_catalog):
 
 @pytest.mark.db
 @pytest.mark.parametrize(
+    ("in_a_paper", "in_the_composite", "shown"),
+    [
+        # Kepler-323 b, 1.4 Earth radii: 684 Earth masses in 2014, less than 3.9 by now
+        ({"pl_bmasse": "684.4"}, {"pl_bmasse": "3.9", "pl_bmasselim": "1"}, (3.9, "upper_limit")),
+        ({"pl_bmasse": "1.1"}, {"pl_bmasse": "8.7", "pl_bmasselim": "1"}, (1.1, None)),
+        # a planet of at least 398 Earth masses can have more than 447
+        ({"pl_bmasse": "398.2", "pl_bmassprov": "Msini"},
+         {"pl_bmasse": "447", "pl_bmasselim": "-1"}, (398.2, "msini")),
+        ({"pl_bmasse": "10.2", "pl_bmassprov": "Msini"},
+         {"pl_bmasse": "8.2", "pl_bmasselim": "1"}, (8.2, "upper_limit")),
+    ],
+    ids=["ruled-out", "inside-the-limit", "minimum-under-a-lower-limit", "minimum-over-the-limit"],
+)
+def test_a_value_the_composites_limit_rules_out_is_not_shown_first(
+        empty_catalog, in_a_paper, in_the_composite, shown):
+    mass = {"pl_bmassprov": "Mass", "pl_bmasselim": "0", "pl_bmasse_reflink": DOE}
+    land(empty_catalog, "ps", {
+        **PLANET, "pl_bmassprov": "Mass", "pl_bmasselim": "0", "pl_refname": ROE, **in_a_paper})
+    land(empty_catalog, "pscomppars", {**PLANET, **mass, **in_the_composite})
+    _build(empty_catalog)
+    value, kind = empty_catalog.execute(
+        "SELECT planet_mass_me::float8, qualifiers->>'planet_mass_me' FROM candidate").fetchone()
+    assert (value, kind) == shown
+
+
+@pytest.mark.db
+def test_a_radius_from_the_tess_list_gives_way_to_the_composites_lower_limit(empty_catalog):
+    """TOI-3807 b: 10.1 Earth radii in the TESS list, more than 18.5 in the paper that NASA's
+    composite table quotes."""
+    land(empty_catalog, "toi", {"toi": "9001.01", "tid": "990000001", "tfopwg_disp": "CP",
+                                "pl_orbper": "2.9", "pl_rade": "10.0928"})
+    land(empty_catalog, "pscomppars", {
+        **PLANET, "pl_orbper": "2.9", "pl_orbper_reflink": DOE,
+        "pl_rade": "18.49", "pl_radelim": "-1", "pl_rade_reflink": DOE})
+    _build(empty_catalog)
+    assert empty_catalog.execute(
+        "SELECT planet_radius_re::float8, qualifiers FROM candidate "
+        "WHERE canonical_name = 'Test-1 b'").fetchone() == (
+            18.49, {"planet_radius_re": "lower_limit"})
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
     ("row", "qualifier"),
     [
         ({"pl_bmassprov": "Mass"}, None),

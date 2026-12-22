@@ -3,8 +3,8 @@
 # to the canonical star/candidate columns; every losing assertion stays queryable in
 # source_assertion. Order = highest precedence first. Tokens are the source_assertion.source
 # values used by identity/assertions.py. A measured value beats a calculated one and either beats
-# a limit whatever this order says, and all of them beat a claim that identity/disagree.py sets
-# aside (identity/resolve.py).
+# a limit whatever this order says (unless a limit of a source further ahead rules it out), and all
+# of them beat a claim that identity/disagree.py sets aside (identity/resolve.py).
 
 # --- candidate (planet) attributes ---
 # Confirmed-planet composite + per-publication planet params beat the candidate lists; among the

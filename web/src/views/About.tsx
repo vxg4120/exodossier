@@ -35,13 +35,15 @@ export function About() {
           <p>
             <strong>It surfaces disagreement; it does not adjudicate or confirm.</strong> When a row
             is marked &ldquo;Resolved,&rdquo; that is the value this site shows first: a measured one
-            before an estimate or a limit, then the sources in a fixed order. It does not say that the
-            other sources are wrong. Confirming a planet is a telescope problem, not a software one,
-            and we never pretend otherwise. Today ExoDossier is a read-only catalog and API, an
-            independent light-curve check on a fixed slice of TOIs, and a tool that shows which
-            satellites cross a candidate&rsquo;s line of sight during a ground-based follow-up window.
-            The agent tools, an MCP server, are in the open-source repository. AI-orchestrated dossiers
-            that weigh the evidence come later, and even then a human adjudicates.
+            before an estimate or a limit, then the sources in a fixed order. A limit comes before a
+            measured value only where NASA&rsquo;s composite table gives one that rules the value out.
+            Coming first does not mean that the other sources are wrong. Confirming a planet is a
+            telescope problem, not a software one, and we never pretend otherwise. Today ExoDossier is
+            a read-only catalog and API, an independent light-curve check on a fixed slice of TOIs, and
+            a tool that shows which satellites cross a candidate&rsquo;s line of sight during a
+            ground-based follow-up window. The agent tools, an MCP server, are in the open-source
+            repository. AI-orchestrated dossiers that weigh the evidence come later, and even then a
+            human adjudicates.
           </p>
           <p>
             For the exoplanets people search for by name, the{" "}
