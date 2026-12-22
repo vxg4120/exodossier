@@ -2,15 +2,16 @@
 the archives answer some failures with status 200, and such an answer must not pass for a snapshot.
 """
 
-import runpy
-from types import SimpleNamespace
+import pathlib
+import subprocess
+import sys
 
 import pytest
 import responses
 
-import common.db
 from ingest import loaders
-from scripts import ingest_all
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 _TOI_CSV = (
     "TIC ID,TOI,TFOPWG Disposition,Period (days),Planet Radius (R_Earth),Stellar Eff Temp (K)\n"
@@ -142,32 +143,38 @@ def test_a_pull_far_shorter_than_the_last_is_refused_until_the_owner_accepts_it(
     assert pull(_koi_csv(41)) == 41  # once: the accepted table is what the next is compared with
 
 
-def test_a_feed_that_fails_does_not_stop_the_others_and_fails_the_step(monkeypatch, capsys):
-    """The nightly on the server tells the owner about a step only when it exits non-zero."""
-    ran = []
+_NIGHT = """
+import runpy, sys
+from unittest.mock import MagicMock
+import common.db
+from ingest import loaders
 
-    def first(conn):
-        ran.append("first")
-        return 7
+def first(conn):
+    return 7
 
-    def broken(conn):
-        raise OSError("connection refused")
+def broken(conn):
+    raise OSError("connection refused")
 
-    def last(conn):
-        ran.append("last")
-        return 0  # skipped as fresh, which is not a failure
+def last(conn):
+    return 0  # skipped as fresh, which is not a failure
 
-    def exit_code(*feeds):
-        monkeypatch.setattr(loaders, "ALL_LOADERS", feeds)
-        with pytest.raises(SystemExit) as end:
-            runpy.run_path(ingest_all.__file__, run_name="__main__")
-        return end.value.code
+common.db.get_conn = MagicMock
+loaders.ALL_LOADERS = [globals()[name] for name in sys.argv[1:]]
+runpy.run_path("scripts/ingest_all.py", run_name="__main__")
+"""
 
-    monkeypatch.setattr(common.db, "get_conn", lambda: SimpleNamespace(close=lambda: None))
-    assert exit_code(first, broken, last) == 1
-    assert ran == ["first", "last"]
-    assert "first: 7\nbroken: ERROR: connection refused\nlast: 0\n" in capsys.readouterr().out
-    assert exit_code(first, last) == 0
+
+def test_a_feed_that_fails_does_not_stop_the_others_and_fails_the_step():
+    """The nightly on the server tells the owner about a step only when it exits non-zero, so this
+    runs the script as the nightly does, with other feeds in the place of the real ones."""
+    def night(*feeds):
+        return subprocess.run([sys.executable, "-c", _NIGHT, *feeds], cwd=ROOT, timeout=60,
+                              capture_output=True, text=True)
+
+    ended = night("first", "broken", "last")
+    assert "first: 7\nbroken: ERROR: connection refused\nlast: 0\n" in ended.stdout
+    assert ended.returncode == 1
+    assert night("first", "last").returncode == 0
 
 
 _TOI_SEXAGESIMAL_CSV = (
