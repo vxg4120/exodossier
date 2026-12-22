@@ -52,7 +52,7 @@ export function CongestionHeatmap({ bins, maxAltKm = 2000, cellW: maxCellW = 13,
   const mL = 46;
   const mT = 6;
   const mB = 36;
-  const mR = 8;
+  const mR = 14; // half of the last label, "180", hangs over the plot's edge
   // sized from the panel, as the story charts are, so a phone column holds the whole axis
   // instead of hiding a third of it behind an undiscoverable drag: the designed cell width is
   // the ceiling, 6px the floor, and a plot that still overflows marks its scroller for the

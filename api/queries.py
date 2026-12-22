@@ -439,8 +439,9 @@ def search_targets(db: psycopg.Connection, q: str, limit: int = 50) -> list[dict
 
     First what the text means exactly, in any of its spellings (``api.spellings.readings``, the
     list the resolver goes down). Then the names that begin with it, those that contain it, and
-    those that contain it but for blanks and hyphens. Ties break on name. A host match (star name
-    or a star-level identifier like a TIC) expands to every candidate of its guarded host group.
+    those that contain it but for blanks and hyphens. Among equals the planets come before what
+    is not one, or not yet, and then the names decide. A host match (star name or a star-level
+    identifier like a TIC) expands to every candidate of its guarded host group.
     """
     meanings = readings(q)
     if not meanings:
@@ -488,7 +489,8 @@ def search_targets(db: psycopg.Connection, q: str, limit: int = 50) -> list[dict
     best AS (SELECT cid, min(rank) AS rank FROM matches GROUP BY cid)
     SELECT b.cid, b.rank
     FROM best b JOIN candidate c ON c.candidate_id = b.cid
-    ORDER BY b.rank, c.canonical_name, c.candidate_id
+    ORDER BY b.rank, c.disposition IN {PLANET_VERDICTS} DESC NULLS LAST, c.canonical_name,
+             c.candidate_id
     LIMIT %(limit)s
     """
     with db.cursor() as cur:
@@ -1750,11 +1752,11 @@ def attribution() -> dict[str, Any]:
         ],
         "notes": (
             "Disposition vocabularies are mapped to a canonical taxonomy (CONFIRMED, KNOWN_PLANET, "
-            "CONTROVERSIAL, CANDIDATE, AMBIGUOUS, FALSE_POSITIVE) per db/migrations "
-            "disposition_mapping. Conflict counts are recomputed live from the identity graph, so "
-            "they change as the catalogs refresh and no longer match the figures in the frozen v0 "
-            "conflict report of July 15, 2026. That report also counted duplicate rows, the label "
-            "NASA gives each published set of values, and placeholder values."
+            "CONTROVERSIAL, CANDIDATE, AMBIGUOUS, FALSE_POSITIVE). Conflict counts are recomputed "
+            "live from the identity graph, so they change as the catalogs refresh and no longer "
+            "match the figures in the frozen v0 conflict report of July 15, 2026. That report also "
+            "counted duplicate rows, the label NASA gives each published set of values, and "
+            "placeholder values."
         ),
     }
 

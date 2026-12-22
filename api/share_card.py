@@ -225,6 +225,7 @@ def alt(card: Card) -> str:
     """What the picture says, for a reader who cannot see it."""
     numbers = ", ".join(f"{f.label.lower()} {f.value} {f.unit}" for f in card.facts)
     numbers = numbers.replace("est. ", "estimated ").replace("min. ", "minimum ")
+    numbers = numbers.replace("year ", "a year of ", 1)  # not "year 465 years"
     about = ", ".join(filter(None, (card.status.lower(), *card.line.split(" · "))))
     return ". ".join(filter(None, (f"{card.title}: {about}",
                                    numbers[:1].upper() + numbers[1:], card.note))) + "."

@@ -259,8 +259,10 @@ closed port all passed; `pnpm build` clean.
       outlines in 463 s (two errors of MAST's own on the way, each cured by the second attempt),
       then the rebuild.
 - [ ] After the first deploy: `docker compose logs exo-api | grep '!!'` prints nothing.
-- [ ] Should a value outside a published limit count as a disagreement? TOI-2796 b shows 15.08 Earth
-      radii against "more than 17.26", TOI-3807 b 10.09 against "more than 18.49".
+- [ ] Should a value outside a published limit count as a disagreement? TOI-2796 b has 15.08 Earth
+      radii in the TESS list against "more than 17.26" in its paper, TOI-3807 b 10.09 against "more
+      than 18.49". (Twelve planets opened with the value that the limit in NASA's composite table
+      rules out, Kepler-323 b with 684 Earth masses; they open with the limit now.)
 - [ ] Should `/api/health` name a missing migration? It never looks at the database today.
 
 # A share card per planet, 2026-12-22 (docs/specs/share-cards.md)

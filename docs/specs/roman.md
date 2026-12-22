@@ -26,7 +26,9 @@ published already.
   cites it "Calculated Value". 1,557 of the composite table's 6,438 radii are that. A claim now
   carries a `qualifier`: `calculated`, `msini` (a minimum mass), `upper_limit` or `lower_limit`.
   The resolver prefers a measurement to an estimate and an estimate to a limit, whatever the
-  source; the conflict counts ignore all four; the site says which it is showing.
+  source, unless a limit of a source that comes first rules the number out (Kepler-323 b: 684 Earth
+  masses in 2014, less than 3.9 in NASA's composite table); the conflict counts ignore all four; the
+  site says which it is showing.
 - **Mass, orbit size, stellar mass, distance and how a planet was found are columns now.** They are
   what a microlensing planet is known by. They are shown, not flagged as conflicts: one event often
   fits more than one solution, and those can lie a factor of two or more apart.

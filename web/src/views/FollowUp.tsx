@@ -5,12 +5,13 @@ import {
   getPasses,
   getTargets,
   SITES,
+  type CongestionAstronomy,
   type PassesResponse,
   type SatPass,
   type SiteOption,
   type TwoSkyTarget,
 } from "../api/twoskies";
-import { useApi } from "../hooks/useApi";
+import { useApi, type AsyncState } from "../hooks/useApi";
 import { dispositionMeta } from "../lib/dispositions";
 import { compact, fmtDateTime, fmtInt } from "../lib/format";
 import { planetPath } from "../lib/planetLink";
@@ -226,7 +227,7 @@ export function FollowUp() {
       tic_id: null,
       ra_deg: ra,
       dec_deg: dec,
-      disposition: "from candidate page",
+      disposition: "", // the link does not carry it
       has_conflict: params.get("conflict") === "1",
       n_candidates: 1,
       category: "custom",
@@ -330,8 +331,9 @@ export function FollowUp() {
     [current, site, start, windowMin, passes.data, from],
   );
 
+  const optName = (t: TwoSkyTarget) => `${t.host}${t.has_conflict ? "  ⚠ disputed" : ""}`;
   const optLabel = (t: TwoSkyTarget) =>
-    `${t.host}${t.has_conflict ? "  ⚠ disputed" : ""}  ·  ${dispositionMeta(t.disposition).label.toLowerCase()}`;
+    `${optName(t)}  ·  ${dispositionMeta(t.disposition).label.toLowerCase()}`;
 
   return (
     <div className="view fadein">
@@ -348,118 +350,15 @@ export function FollowUp() {
         </div>
       </header>
 
-      {/* ---------------- Panel A: the sky is getting crowded ---------------- */}
-      <Panel title="The sky is getting crowded" meta="megaconstellations × astronomy">
-        <p className="ts-lede">
-          Ground-based follow-up and wide-field surveys now share the sky with an exploding LEO
-          population. A single low-orbit shell can hold thousands of objects; sunlit satellites leave
-          streaks across exposures and confuse difference-imaging pipelines. The{" "}
-          <strong>IAU Centre for the Protection of the Dark and Quiet Sky from Satellite
-          Constellation Interference (CPS)</strong>{" "}
-          coordinates the community response. The density below is a catalog-density proxy, not
-          conjunction data.
-        </p>
+      {/* A visitor handed over from a planet's page came for the forecast, so it is the first thing
+          here for them: it stood one screen down, three on a phone, and nothing above it named the
+          planet. */}
+      {prefill ? null : <CrowdedSky congestion={congestion} />}
 
-        <Async state={congestion} loadingLabel="Loading congestion field">
-          {(c) => {
-            const spacex = c.top_operators.find((o) => /spacex/i.test(o.operator));
-            // on-orbit payloads against the active satellites in LEO: a share, so never over 100
-            const spacexPct =
-              spacex && c.leo_objects > 0
-                ? Math.min(100, Math.round((100 * spacex.payloads) / c.leo_objects))
-                : null;
-            const shellMax = Math.max(1, ...c.shells.map((s) => s.objects));
-            return (
-              <>
-                <div className="grid grid--stats">
-                  <StatTile
-                    lead
-                    hero
-                    label="Active satellites in LEO"
-                    value={c.leo_objects}
-                    sub={
-                      <>
-                        peak shell{" "}
-                        <span className="num">{fmtInt(c.peak_bin.object_count)}</span> in one 50 km×5°
-                        bin
-                      </>
-                    }
-                  />
-                  <StatTile
-                    label="Payloads launched"
-                    value={c.payloads_launched_1y}
-                    sub={
-                      <>
-                        last year · <span className="num">{fmtInt(c.payloads_launched_30d)}</span> in 30
-                        days
-                      </>
-                    }
-                  />
-                  <StatTile
-                    label="Largest operator"
-                    value={spacex ? spacex.payloads : "—"}
-                    sub={
-                      spacexPct !== null ? (
-                        <>
-                          SpaceX payloads on orbit, about <span className="num">{spacexPct}%</span>{" "}
-                          of the active satellites in LEO
-                        </>
-                      ) : (
-                        "payloads on orbit"
-                      )
-                    }
-                  />
-                  <StatTile
-                    label="Catalog objects"
-                    value={c.catalog_objects}
-                    sub={
-                      <>
-                        <span className="num" title={fmtInt(c.tracked_with_elements)}>
-                          {compact(c.tracked_with_elements)}
-                        </span> with live
-                        elements
-                      </>
-                    }
-                  />
-                </div>
-
-                <div className="grid grid--2" style={{ marginTop: "var(--pad)" }}>
-                  <div>
-                    <span className="label">LEO shell occupancy</span>
-                    <div className="ts-shells">
-                      {c.shells
-                        .filter((s) => s.alt_lo_km < 1400)
-                        .map((s) => (
-                          <div className="ts-shell" key={s.alt_lo_km}>
-                            <span className="ts-shell__k num">
-                              {s.alt_lo_km}–{s.alt_hi_km}
-                            </span>
-                            <span
-                              className="ts-shell__bar"
-                              style={{ width: `${(100 * s.objects) / shellMax}%` }}
-                            />
-                            <span className="ts-shell__v num">{fmtInt(s.objects)}</span>
-                          </div>
-                        ))}
-                    </div>
-                    <p className="hint">
-                      Active satellites per ~200 km altitude band. The occupied shells are where
-                      follow-up exposures collect streaks.
-                    </p>
-                  </div>
-                  <div>
-                    <span className="label">Density by altitude × inclination</span>
-                    <CongestionHeatmap bins={c.bins} maxAltKm={1250} cellW={12} cellH={8} />
-                  </div>
-                </div>
-              </>
-            );
-          }}
-        </Async>
-      </Panel>
-
-      {/* ---------------- Panel B: line of sight forecaster ---------------- */}
-      <Panel title="Line of sight" meta="illustrative · ground-based follow-up">
+      <Panel
+        title={prefill && current ? `Line of sight to ${current.host}` : "Line of sight"}
+        meta="illustrative · ground-based follow-up"
+      >
         <div className="ts-caveat">
           <span className="ts-caveat__title">Read this first — honest caveats</span>
           <ul>
@@ -507,8 +406,8 @@ export function FollowUp() {
                     onChange={(e) => setSelected(Number(e.target.value))}
                   >
                     {prefill ? (
-                      <optgroup label="From candidate page">
-                        <option value={0}>{optLabel(prefill)}</option>
+                      <optgroup label="From the target page">
+                        <option value={0}>{optName(prefill)}</option>
                       </optgroup>
                     ) : null}
                     <optgroup label="Famous systems">
@@ -704,7 +603,124 @@ export function FollowUp() {
           )}
         </Async>
       </Panel>
+
+      {prefill ? <CrowdedSky congestion={congestion} /> : null}
     </div>
+  );
+}
+
+/** How many satellites share the sky with an observer, and where they are. */
+function CrowdedSky({ congestion }: { congestion: AsyncState<CongestionAstronomy> }) {
+  return (
+    <Panel title="The sky is getting crowded" meta="megaconstellations × astronomy">
+      <p className="ts-lede">
+        Ground-based follow-up and wide-field surveys now share the sky with an exploding population
+        of satellites in low Earth orbit (LEO). A single low-orbit shell can hold thousands of
+        objects; sunlit satellites leave streaks across exposures and confuse difference-imaging
+        pipelines. The{" "}
+        <strong>IAU Centre for the Protection of the Dark and Quiet Sky from Satellite
+        Constellation Interference (CPS)</strong>{" "}
+        coordinates the community response. The density below is a catalog-density proxy, not
+        conjunction data.
+      </p>
+
+      <Async state={congestion} loadingLabel="Loading congestion field">
+        {(c) => {
+          const spacex = c.top_operators.find((o) => /spacex/i.test(o.operator));
+          // on-orbit payloads against the active satellites in LEO: a share, so never over 100
+          const spacexPct =
+            spacex && c.leo_objects > 0
+              ? Math.min(100, Math.round((100 * spacex.payloads) / c.leo_objects))
+              : null;
+          const shellMax = Math.max(1, ...c.shells.map((s) => s.objects));
+          return (
+            <>
+              <div className="grid grid--stats">
+                <StatTile
+                  lead
+                  hero
+                  label="Active satellites in LEO"
+                  value={c.leo_objects}
+                  sub={
+                    <>
+                      peak shell{" "}
+                      <span className="num">{fmtInt(c.peak_bin.object_count)}</span> in one 50 km×5°
+                      bin
+                    </>
+                  }
+                />
+                <StatTile
+                  label="Payloads launched"
+                  value={c.payloads_launched_1y}
+                  sub={
+                    <>
+                      last year · <span className="num">{fmtInt(c.payloads_launched_30d)}</span> in 30
+                      days
+                    </>
+                  }
+                />
+                <StatTile
+                  label="Largest operator"
+                  value={spacex ? spacex.payloads : "—"}
+                  sub={
+                    spacexPct !== null ? (
+                      <>
+                        SpaceX payloads on orbit, about <span className="num">{spacexPct}%</span>{" "}
+                        of the active satellites in LEO
+                      </>
+                    ) : (
+                      `${spacex ? "SpaceX payloads" : "payloads"} on orbit`
+                    )
+                  }
+                />
+                <StatTile
+                  label="Catalog objects"
+                  value={c.catalog_objects}
+                  sub={
+                    <>
+                      <span className="num" title={fmtInt(c.tracked_with_elements)}>
+                        {compact(c.tracked_with_elements)}
+                      </span> with live
+                      elements
+                    </>
+                  }
+                />
+              </div>
+
+              <div className="grid grid--2" style={{ marginTop: "var(--pad)" }}>
+                <div>
+                  <span className="label">LEO shell occupancy by altitude (km)</span>
+                  <div className="ts-shells">
+                    {c.shells
+                      .filter((s) => s.alt_lo_km < 1400)
+                      .map((s) => (
+                        <div className="ts-shell" key={s.alt_lo_km}>
+                          <span className="ts-shell__k num">
+                            {s.alt_lo_km}–{s.alt_hi_km}
+                          </span>
+                          <span
+                            className="ts-shell__bar"
+                            style={{ width: `${(100 * s.objects) / shellMax}%` }}
+                          />
+                          <span className="ts-shell__v num">{fmtInt(s.objects)}</span>
+                        </div>
+                      ))}
+                  </div>
+                  <p className="hint">
+                    Active satellites per ~200 km altitude band. The occupied shells are where
+                    follow-up exposures collect streaks.
+                  </p>
+                </div>
+                <div>
+                  <span className="label">Density by altitude × inclination</span>
+                  <CongestionHeatmap bins={c.bins} maxAltKm={1250} cellW={12} cellH={8} />
+                </div>
+              </div>
+            </>
+          );
+        }}
+      </Async>
+    </Panel>
   );
 }
 

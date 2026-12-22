@@ -165,7 +165,7 @@ function mockTarget(id: string): TargetDetail {
     (named
       ? targets[String(aliases[named])]
       : Object.values(targets).find((t) => t.star.tic_id === stripCatalogPrefix(id)));
-  if (!found) throw new ApiError(`No target resolves for ${id} (mock)`, 404);
+  if (!found) throw new ApiError(`404 No target resolves for ${id}`, 404);
   return found;
 }
 

@@ -122,6 +122,47 @@ describe("the start field", () => {
   });
 });
 
+describe("the order of the page", () => {
+  const titles = () => [...host.querySelectorAll(".panel__title")].map((t) => t.textContent);
+
+  it("starts with the sky, and with the forecast for a planet handed over", async () => {
+    await open();
+    expect(titles()).toEqual(["The sky is getting crowded", "Line of sight"]);
+    act(() => root.unmount());
+    root = createRoot(host);
+    await open(HD_189733);
+    expect(titles()).toEqual(["Line of sight to HD 189733", "The sky is getting crowded"]);
+    // where it came from is the group's name: behind the planet's it did not fit in the field
+    expect(text("#ts-target optgroup option")).toBe("HD 189733");
+    // the title follows the target that the visitor picks next
+    await set("target", "1");
+    expect(titles()[0]).toBe(`Line of sight to ${fixture.targets.targets[0].host}`);
+  });
+});
+
+describe("the crowded sky", () => {
+  it("names the largest operator when no element set is recent enough to count by", async () => {
+    vi.stubGlobal("fetch", async (url: string) => {
+      const answer = await fetchStub(url);
+      if (!url.includes("/congestion")) return answer;
+      return { ...answer, json: async () => ({ ...fixture.congestion, leo_objects: 0 }) };
+    });
+    await open();
+    const tile = [...host.querySelectorAll(".stat")].find((t) =>
+      t.textContent!.startsWith("Largest operator"),
+    );
+    expect(tile?.textContent).toMatch(/SpaceX payloads on orbit$/);
+  });
+
+  it("draws the last label of its map inside the picture", async () => {
+    await open();
+    const label = [...host.querySelectorAll(".hm-axis-label")].find((t) => t.textContent === "180")!;
+    const width = Number(label.closest("svg")!.getAttribute("width"));
+    // three digits of 10px type, centred on the edge of the plot
+    expect(width - Number(label.getAttribute("x"))).toBeGreaterThanOrEqual(11);
+  });
+});
+
 describe("the list of targets", () => {
   it("names a verdict as the rest of the site does, not by the graph's code", async () => {
     const [first, ...rest] = fixture.targets.targets;
