@@ -290,6 +290,18 @@ def test_a_migrated_database_with_no_roman_data_yet_answers_with_zeros(empty_cat
     assert "So far" not in text and "launched on August 30, 2026" in text
 
 
+@pytest.mark.db
+def test_a_list_without_outlines_is_no_answer_yet(night):
+    """The first night can bring the exposures and fail on the outlines. "0 of 5 stars imaged"
+    would be false: nobody has looked."""
+    night.execute("DELETE FROM star_roman")
+    night.execute("DELETE FROM roman_footprint")
+    s = roman.summary(night)
+    assert s["exposures"] == {"total": 0, "first_at": None, "last_at": None}
+    text = " ".join(b.get("text", "") for b in roman.page_body(s, "Roman telescope")["blocks"])
+    assert "So far" not in text
+
+
 # ---- the page's head and text ----------------------------------------------------------------
 
 
