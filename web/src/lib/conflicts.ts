@@ -20,20 +20,23 @@ export const CONFLICT_TABS: ConflictTab[] = [
     cardSub: "is it even a planet?",
     statsKey: "disposition",
     headline:
-      "Candidates whose canonical disposition disagrees across catalogs. The dramatic kind — one " +
-      "archive calls it a FALSE POSITIVE while another says CONFIRMED or KNOWN PLANET — is listed " +
-      "first. Disagreements are data, not errors; this surfaces them, it does not adjudicate.",
+      "Candidates that the catalogs judge differently: a planet (confirmed or known), " +
+      "controversial, ambiguous, a candidate or a false positive. The dramatic kind, a FALSE " +
+      "POSITIVE in one catalog and a CONFIRMED or KNOWN PLANET in another, is listed first. Most " +
+      "of the rest are planets that NASA's tables confirm and a candidate list still has as a " +
+      "candidate. Disagreements are data, not errors; this surfaces them, it does not adjudicate.",
   },
   {
     key: "radius",
     tabLabel: "Planet radius",
     cardLabel: "Radius conflicts",
-    cardSub: "rocky vs sub-Neptune flips",
+    cardSub: "can turn rocky into sub-Neptune",
     statsKey: "radius",
     headline:
-      "Same candidate, planet radius disagreeing by more than 10% across sources. Gaia parallax " +
-      "revisions propagate into stellar and planet radii — this is where rocky-vs-sub-Neptune " +
-      "classification flips. Sorted by the widest disagreement first.",
+      "The same planet, its radius more than 10% apart between sources, the widest gap first. At " +
+      "the top are fits that went wrong in automatic catalogs: one gives Kepler-444 e, half the " +
+      "size of Earth, 86.5 Earth radii. In about half of the list the gap is the star's: a transit " +
+      "measures the planet against its star, and the sources give the star different sizes.",
   },
   {
     key: "teff",
@@ -44,7 +47,8 @@ export const CONFLICT_TABS: ConflictTab[] = [
     headline:
       "Host stars whose effective temperature disagrees by more than 5% across catalogs. Kane 2014: " +
       "a ~5% Teff error shifts the habitable-zone boundary ~10%, so HZ membership can depend on which " +
-      "catalog you trust. Each row deep-links to a planet of that host.",
+      "catalog you trust. The 5,780 K that the TESS lists give a star nobody measured does not count. " +
+      "Each row deep-links to a planet of that host.",
   },
 ];
 

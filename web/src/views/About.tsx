@@ -57,19 +57,30 @@ export function About() {
         <div className="prose">
           <h3>Disposition conflicts</h3>
           <p>
-            Each source&rsquo;s raw disposition is mapped to a canonical taxonomy —{" "}
-            <code>CONFIRMED</code>, <code>KNOWN_PLANET</code>, <code>CANDIDATE</code>,{" "}
-            <code>AMBIGUOUS</code>, <code>FALSE_POSITIVE</code>. A candidate is in conflict when its
-            sources map to two or more distinct canonical dispositions. The <em>dramatic</em> kind
-            pairs a FALSE&nbsp;POSITIVE with a CONFIRMED or KNOWN&nbsp;PLANET.
+            Each source&rsquo;s raw disposition is mapped to a canonical one:{" "}
+            <code>CONFIRMED</code>, <code>KNOWN_PLANET</code>, <code>CONTROVERSIAL</code>,{" "}
+            <code>CANDIDATE</code>, <code>AMBIGUOUS</code> or <code>FALSE_POSITIVE</code>. A
+            candidate is in conflict when its sources do not agree on one of these. The TESS lists
+            say KNOWN&nbsp;PLANET of a planet that was confirmed before TESS, so beside a CONFIRMED
+            it is the same answer. The <em>dramatic</em> kind pairs a FALSE&nbsp;POSITIVE with a
+            CONFIRMED or KNOWN&nbsp;PLANET.
+          </p>
+          <p>
+            CONTROVERSIAL is NASA&rsquo;s own mark: the Archive lists the planet and flags that
+            published papers have questioned it. The Archive&rsquo;s per-publication table also
+            labels every set of values it holds, many of them as a candidate&rsquo;s. Such a label
+            describes the values and not the planet, so it does not count when the same table has a
+            confirmed row for the planet.
           </p>
           <h3>Numeric conflicts (radius, host Teff)</h3>
           <p>
             A numeric attribute is in conflict when at least two <em>distinct sources</em> report
             values whose relative spread, <code>(max − min) / max</code>, exceeds a threshold: 10% for
             planet radius, 5% for host effective temperature (Kane 2014 — a ~5% Teff error shifts the
-            habitable-zone boundary ~10%, so HZ membership can flip). Within-source per-publication
-            ranges are preserved so a Gaia radius revision reads as the real revision it is.
+            habitable-zone boundary ~10%, so HZ membership can flip). A source that holds several
+            publications keeps their full range. A transit measures a planet against its star, so a
+            new size for the star moves the planet&rsquo;s radius too, and in about half of the
+            radius conflicts that explains most of the gap.
           </p>
           <p>
             Only values somebody measured take part. Where nobody has measured a planet&rsquo;s radius
@@ -79,6 +90,12 @@ export function About() {
             host mass and distance are listed with their sources but not checked for conflicts:
             a planet found by microlensing often has several published solutions far apart, which is
             one measurement with more than one reading, not two archives at odds.
+          </p>
+          <p>
+            Three kinds of value are shown and do not count either: one that the Archive copied from
+            a Kepler table it has since replaced, the 5,780&nbsp;K that the TESS lists give a star
+            nobody has measured (the temperature of the Sun), and a planet radius larger than the
+            Sun&rsquo;s, which no planet has.
           </p>
           <p>
             Counts are recomputed live from the graph, so they drift as the catalogs refresh
@@ -91,8 +108,9 @@ export function About() {
               </>
             ) : null}
             . The frozen v0 conflict report (generated 2026-07-15) recorded 3,274 disposition
-            conflicts (3 dramatic), 1,083 host Teff and 3,614 radius conflicts; those figures are
-            that snapshot&rsquo;s baseline, not the live count.
+            conflicts (3 dramatic), 1,083 host Teff and 3,614 radius conflicts. It also counted the
+            labels and the values that do not count today, and some planets twice, so its figures do
+            not compare with the live ones.
           </p>
         </div>
       </Panel>
@@ -128,11 +146,10 @@ export function About() {
           </p>
           <p>
             This is an open, early-stage project and contributors are welcome: new catalog sources,
-            better conflict heuristics, a sanity-flag layer that separates genuine parameter revisions
-            from obvious placeholders (a solar-default 5780&nbsp;K on a cool dwarf, a 1&nbsp;R☉
-            white-dwarf default), and researchers who want to point the agent tools at their own
-            follow-up questions. The whole point is to make cross-catalog disagreement legible — if
-            you find a conflict we surface wrongly, that is a bug worth filing.
+            better conflict heuristics (the TESS lists give a white dwarf the radius of the Sun, and
+            that still counts as a value), and researchers who want to point the agent tools at
+            their own follow-up questions. The whole point is to make cross-catalog disagreement
+            legible — if you find a conflict we surface wrongly, that is a bug worth filing.
           </p>
         </div>
       </Panel>
