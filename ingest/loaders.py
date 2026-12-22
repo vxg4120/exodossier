@@ -56,7 +56,7 @@ NEA_QUERIES = {
     # The composite takes each value from whichever publication (or calculation) the Archive
     # prefers, and says which in that value's *_reflink column.
     "pscomppars": (
-        "select pl_name,hostname,tic_id,gaia_dr3_id,hd_name,hip_name,"
+        "select pl_name,hostname,tic_id,gaia_dr3_id,hd_name,hip_name,pl_controv_flag,"
         "pl_orbper,pl_orbperlim,pl_orbper_reflink,pl_rade,pl_radelim,pl_rade_reflink,"
         "pl_trandep,pl_trandeplim,pl_trandep_reflink,pl_trandur,pl_trandurlim,pl_trandur_reflink,"
         "pl_tranmid,pl_tranmid_reflink,st_teff,st_tefflim,st_teff_reflink,"

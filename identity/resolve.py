@@ -4,9 +4,10 @@ For each candidate/star and attribute the resolver applies the per-attribute sou
 writes the winner to the canonical column; losing assertions stay queryable in source_assertion
 ("disagreements are data, not errors"). A value somebody measured beats one the Archive calculated,
 and either beats a limit, whichever source each came from; the row's `qualifiers` says which kind
-won. Disposition resolves through the disposition_mapping table (per-source vocabulary -> canonical
-taxonomy). No commit — the caller owns the transaction. Ported in shape from the satellite
-platform's identity/resolve.py.
+won. A claim that does not count as a disagreement (identity/disagree.py: a replaced table, a
+placeholder, a failed fit) wins only when there is no other. Disposition resolves through the
+disposition_mapping table (per-source vocabulary -> canonical taxonomy). No commit — the caller
+owns the transaction. Ported in shape from the satellite platform's identity/resolve.py.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from pathlib import Path
 import yaml
 from psycopg.types.json import Jsonb
 
+from identity.disagree import label_set_aside, number_set_aside
+
 _PRECEDENCE_DEFAULT = Path(__file__).with_name("precedence.yml")
 
 _CANDIDATE_NUM = ["period_days", "planet_radius_re", "planet_mass_me", "semi_major_axis_au"]
@@ -25,6 +28,7 @@ _STAR_NUM = ["teff_k", "logg", "rstar_rsun", "mstar_msun", "distance_pc"]
 # How far each kind of claim (source_assertion.qualifier) is from a measurement, nearest first. A
 # minimum mass is measured; it is only the tilt of the orbit that is unknown.
 _RANK = {None: 0, "msini": 0, "calculated": 1, "lower_limit": 2, "upper_limit": 2}
+_LAST_RESORT = 3  # a claim that identity/disagree.py sets aside
 
 
 def load_precedence(path=None) -> dict:
@@ -32,29 +36,45 @@ def load_precedence(path=None) -> dict:
         return yaml.safe_load(fh)
 
 
+# Among one source's equal claims the last in this order is kept, so the winner depends on what the
+# claims say and not on the order NASA sent its rows in. A star takes the row of its first planet by
+# name (its other planets' pages show their own rows: api/queries.py). A candidate takes the CTOI it
+# is named after, the last. assertion_id is the order identity/assertions.py writes one object's
+# claims in: by content, NASA's default solution last.
+_ORDER = {"candidate_id": "source_key, assertion_id", "star_id": "source_key DESC, assertion_id"}
+
+
 def _claims(conn, entity_col: str, attribute: str) -> dict[int, dict[str, tuple]]:
-    """{entity_id: {source: (value, qualifier)}} for one attribute: each source's claim that is
-    nearest to a measurement, and among equals its last one (a stable ORDER BY, matching the
-    satellite resolver's tiebreak discipline)."""
+    """{entity_id: {source: (value, qualifier, rank)}} for one attribute: each source's claim that
+    is nearest to a measurement, and among equals the last in ``_ORDER``. A disposition's value is
+    its canonical one; a label without a mapping has none and cannot win."""
+    value, joined, why = "sa.value", "", number_set_aside("sa")
+    if attribute == "disposition":
+        value = "dm.canonical_disposition"
+        joined = ("JOIN disposition_mapping dm "
+                  "ON dm.source = sa.source AND dm.source_value = sa.value")
+        why = label_set_aside("sa.source", value, f"sa.{entity_col}")
     out: dict[int, dict[str, tuple]] = defaultdict(dict)
     with conn.cursor() as cur:
         cur.execute(
-            f"SELECT {entity_col}, source, value, qualifier FROM source_assertion "
-            f"WHERE attribute = %s AND {entity_col} IS NOT NULL "
-            "ORDER BY observed_at, ingest_run_id, source_key, assertion_id",
+            f"SELECT sa.{entity_col}, sa.source, {value}, sa.qualifier, {why} "
+            f"FROM source_assertion sa {joined} "
+            f"WHERE sa.attribute = %s AND sa.{entity_col} IS NOT NULL "
+            f"ORDER BY {_ORDER[entity_col]}",
             (attribute,),
         )
-        for eid, source, value, qualifier in cur.fetchall():
+        for eid, source, claimed, qualifier, set_aside in cur.fetchall():
+            rank = _RANK[qualifier] if set_aside is None else _LAST_RESORT
             held = out[eid].get(source)
-            if held is None or _RANK[qualifier] <= _RANK[held[1]]:
-                out[eid][source] = (value, qualifier)
+            if held is None or rank <= held[2]:
+                out[eid][source] = (claimed, qualifier, rank)
     return out
 
 
 def _pick(by_source: dict[str, tuple], order: list[str]) -> tuple | None:
-    """The winning (value, qualifier): the nearest to a measurement, then the precedence order."""
+    """The winning claim: the nearest to a measurement, then the precedence order."""
     ranked = [by_source[src] for src in order if src in by_source]
-    return min(ranked, key=lambda claim: _RANK[claim[1]], default=None)
+    return min(ranked, key=lambda claim: claim[2], default=None)
 
 
 def _resolve_numeric(conn, entity_col, table, id_col, attribute, order, qualifiers) -> int:
@@ -117,41 +137,35 @@ def _resolve_discovery(conn) -> int:
         return cur.rowcount
 
 
-def _disposition_map(conn) -> dict[tuple[str, str], str]:
+def _unmapped_dispositions(conn) -> list[tuple[str, str]]:
+    """Every (source, value) that disposition_mapping has no word for: such a claim has no verdict
+    and no vote. Read from the claims themselves, because a planet's verdict is settled by its
+    first source: NASA's six 'Kepler Project Candidate (...)' labels went unnoticed behind it."""
     with conn.cursor() as cur:
-        cur.execute("SELECT source, source_value, canonical_disposition FROM disposition_mapping")
-        return {(s, v): c for s, v, c in cur.fetchall()}
+        cur.execute(
+            "SELECT DISTINCT sa.source, sa.value FROM source_assertion sa "
+            "WHERE sa.attribute = 'disposition' AND NOT EXISTS ("
+            "    SELECT 1 FROM disposition_mapping dm "
+            "    WHERE dm.source = sa.source AND dm.source_value = sa.value) ORDER BY 1, 2"
+        )
+        return [(source, value) for source, value in cur.fetchall()]
 
 
 def _resolve_disposition(conn, order, stats) -> None:
-    """Map each source's raw disposition to the canonical taxonomy, then pick by precedence.
-    Unmapped source values are skipped (and counted) rather than guessed."""
-    mapping = _disposition_map(conn)
-    data = _claims(conn, "candidate_id", "disposition")
-    unmapped: set[tuple[str, str]] = set()
-    resolved = 0
+    """The canonical verdict of each candidate's first source by precedence. A value without a
+    mapping is reported rather than guessed."""
+    winners = []
+    for cand_id, by_source in _claims(conn, "candidate_id", "disposition").items():
+        picked = _pick(by_source, order)
+        if picked is not None:
+            winners.append((picked[0], cand_id))
     with conn.cursor() as cur:
-        for cand_id, by_source in data.items():
-            winner = None
-            for src in order:
-                if src not in by_source:
-                    continue
-                raw = by_source[src][0]
-                canonical = mapping.get((src, raw))
-                if canonical is None:
-                    unmapped.add((src, raw))
-                    continue
-                winner = canonical
-                break
-            if winner is None:
-                continue
-            cur.execute(
-                "UPDATE candidate SET disposition = %s, updated_at = now() WHERE candidate_id = %s",
-                (winner, cand_id),
-            )
-            resolved += 1
-    stats["disposition_resolved"] = resolved
-    stats["unmapped_dispositions"] = sorted(unmapped)
+        cur.executemany(
+            "UPDATE candidate SET disposition = %s, updated_at = now() WHERE candidate_id = %s",
+            winners,
+        )
+    stats["disposition_resolved"] = len(winners)
+    stats["unmapped_dispositions"] = _unmapped_dispositions(conn)
 
 
 def resolve(conn, precedence_path=None) -> dict:
