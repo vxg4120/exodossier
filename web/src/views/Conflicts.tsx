@@ -16,6 +16,7 @@ import { plural } from "../lib/stories";
 import { CONFLICT_TABS, dramaticCounterpart, type ConflictTab } from "../lib/conflicts";
 import { dispositionMeta } from "../lib/dispositions";
 import { planetPath } from "../lib/planetLink";
+import { revealActive } from "../lib/revealFocus";
 import { Panel } from "../components/Panel";
 import { DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
 import { DispositionBadge } from "../components/DispositionBadge";
@@ -47,15 +48,8 @@ export function Conflicts() {
   const counts = stats.data?.conflicts;
   const open = (r: ConflictRow) => navigate(planetPath(r, r.target));
 
-  // on a phone the strip of tabs scrolls, and a link can open one that stands past its edge
   const strip = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const box = strip.current!;
-    const { left, right } = box.getBoundingClientRect();
-    const at = box.querySelector(".is-active")!.getBoundingClientRect();
-    // 32px is the fade over the strip's right end (theme.css)
-    box.scrollLeft += Math.min(0, at.left - left) + Math.max(0, at.right + 32 - right);
-  }, [tab, counts]);
+  useLayoutEffect(() => revealActive(strip.current!, 32), [tab, counts]);
 
   return (
     <div className="view fadein">

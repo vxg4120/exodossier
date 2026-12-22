@@ -761,6 +761,9 @@ button {
 .pager__spacer {
   flex: 1;
 }
+.pager .btn {
+  white-space: nowrap; /* beside a long line on a phone the line wraps, not "Prev" */
+}
 .btn {
   padding: 4px 10px;
   border: 1px solid var(--rule-2);
@@ -829,7 +832,8 @@ button {
 }
 .conflict-row {
   display: grid;
-  grid-template-columns: minmax(64px, max-content) 1fr auto;
+  /* each row is a grid of its own: the column holds four digits, or the labels do not line up */
+  grid-template-columns: minmax(74px, max-content) 1fr auto;
   align-items: center;
   gap: 12px;
   padding: 12px 2px;
@@ -1788,6 +1792,15 @@ button {
   .tabs .tab:last-child {
     margin-right: 32px;
   }
+  /* and over the figures in the top bar, which run into the clock below about 1010px: the last one
+     in sight was cut flush there */
+  .topbar__tele {
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
+  }
+  .tele:last-child {
+    padding-right: 36px;
+  }
 }
 @media (max-width: 900px) {
   .app {
@@ -1969,19 +1982,12 @@ button {
     min-width: 0;
     min-height: 32px;
     border-top: 1px solid var(--rule);
-    /* right-edge fade: the strip scrolls, and says so */
-    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
-    mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
   }
   .tele {
     flex-direction: row;
     align-items: center;
     justify-content: flex-start;
     gap: 6px;
-  }
-  .tele:last-child {
-    /* room to scroll the last chip out from under the fade */
-    padding-right: 36px;
   }
   /* by-source chips stay on one line: wrapped, the off-screen "Who says what" column made
      every conflicts row 150-180px tall for a reason the visitor could not see. The planets of an

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { getStats, MOCK } from "./api/client";
 import { useApi } from "./hooks/useApi";
@@ -9,7 +9,7 @@ import { RouteMeta } from "./components/RouteMeta";
 import { SourceBadge } from "./components/SourceBadge";
 import { Loading } from "./components/States";
 import { endTour, maybeAutoStartTour, startTour } from "./lib/tour";
-import { revealFocus } from "./lib/revealFocus";
+import { revealActive, revealFocus } from "./lib/revealFocus";
 
 const Overview = lazy(() => import("./views/Overview").then((m) => ({ default: m.Overview })));
 const Search = lazy(() => import("./views/Search").then((m) => ({ default: m.Search })));
@@ -82,6 +82,8 @@ export default function App() {
   useRouteScroll();
   useEffect(() => maybeAutoStartTour(), []);
   useEffect(() => revealFocus(), []);
+  const rail = useRef<HTMLElement>(null);
+  useLayoutEffect(() => revealActive(rail.current!, 40), [location.pathname]);
 
   return (
     <div className="app">
@@ -110,7 +112,7 @@ export default function App() {
         </button>
       </header>
 
-      <nav className="rail" aria-label="Views">
+      <nav className="rail" aria-label="Views" ref={rail}>
         <div className="rail__nav" data-tour="nav">
           {NAV.map((n) => (
             <NavLink
