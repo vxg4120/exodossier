@@ -26,7 +26,8 @@ Rows are keyed by TOI and TIC, which the nightly graph rebuild does not change (
 removed the foreign key that let the rebuild's TRUNCATE ... CASCADE empty these tables). The
 rebuild does renumber candidates, so each row's candidate is resolved at read time from its TOI
 through ``entity_identifier``; ``target.candidate_id`` is a stale-able hint and is never used for
-links. A TOI that no longer resolves is returned with ``candidate_id: null`` and no link.
+links. A TOI that no longer resolves is returned with ``candidate_id: null`` and no link; any other
+row links by ``preferred_id``, which outlives the rebuild.
 
 With no targets at all the endpoints answer with zero counts and ``state: "empty"``.
 """
@@ -40,6 +41,7 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.deps import get_db
+from api.queries import with_preferred_ids
 from quality.recovery_report import (
     PERIOD_TOL,
     SNR_MIN,
@@ -268,6 +270,7 @@ def _load(db: psycopg.Connection, cohort: str | None = None) -> list[dict[str, A
                 **g,
             }
         )
+    with_preferred_ids(db, rows)
     rows.sort(key=lambda r: (list(COHORTS).index(r["cohort"]) if r["cohort"] in COHORTS else 99,
                              _toi_key(r["toi"])))
     return rows
@@ -372,7 +375,7 @@ def get_results(
     sort: Annotated[Literal["cohort", "toi", "snr", "period"], Query()] = "cohort",
     cohort: Annotated[str | None, Query(description="gold_planet | gold_fp | discovery")] = None,
 ):
-    """One graded row per selected target, each deep-linking to /target/{candidate_id}."""
+    """One graded row per selected target, each linking to /target/{preferred_id}."""
     if cohort is not None and cohort not in COHORTS:
         raise HTTPException(
             status_code=422,

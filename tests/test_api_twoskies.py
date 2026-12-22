@@ -155,7 +155,9 @@ def _host(star_id, host, ids, names, disps):
             "dispositions": disps}
 
 
-def test_the_flag_and_the_slice_come_from_the_disposition_conflict_corpus():
+def test_the_flag_and_the_slice_come_from_the_disposition_conflict_corpus(monkeypatch):
+    # the lookup of the links has its own test on a planted graph (test_finding_planets.py)
+    monkeypatch.setattr(twoskies, "with_preferred_ids", lambda db, rows: None)
     # the same CTE /conflicts and /api/stats count, expanded to every twin candidate row
     assert twoskies._CONFLICTED_CANDIDATES_SQL.startswith(twoskies._DISPO_CTE)
     corpus = [{"candidate_id": 2, "dramatic": False}, {"candidate_id": 5, "dramatic": True},

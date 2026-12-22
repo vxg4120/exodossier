@@ -181,6 +181,8 @@ def test_the_list_is_by_exposures_and_filtered_by_what_the_star_hosts(night):
     assert (row["n_exposures"], row["exposure_s"], row["n_programs"]) == (2, 109.4, 1)
     assert [(c["name"], c["disposition"], c["method"]) for c in row["candidates"]] == [
         ("TEST-2027-BLG-1L b", "CONFIRMED", "Microlensing")]
+    # the page links by this, because the rebuild numbers the candidates again
+    assert [c["preferred_id"] for c in row["candidates"]] == ["TEST-2027-BLG-1L b"]
 
 
 @pytest.mark.db

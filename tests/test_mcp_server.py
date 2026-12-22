@@ -46,21 +46,28 @@ async def _call(tool: str, args: dict) -> dict:
             return json.loads(result.content[0].text)
 
 
-async def _list_tools() -> set[str]:
+async def _list_tools() -> dict[str, str]:
+    """Every tool's name and description, as an agent reads them."""
     async with stdio_client(_SPAWN) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
             listing = await session.list_tools()
-            return {t.name for t in listing.tools}
+            return {t.name: t.description for t in listing.tools}
 
 
 def test_server_advertises_all_tools():
     tools = anyio.run(_list_tools)
-    assert tools == {
+    assert set(tools) == {
         "catalog_stats", "search_targets", "resolve_target",
         "target_conflicts", "list_conflicts",
         "roman_coverage", "roman_targets", "roman_exposures",
     }
+
+
+def test_a_tool_that_mentions_the_number_of_a_row_names_the_id_that_lasts():
+    """The description is all an agent knows of a tool, and the rebuild reassigns the number."""
+    for tool, description in anyio.run(_list_tools).items():
+        assert "candidate_id" not in description or "preferred_id" in description, tool
 
 
 def test_a_tool_reads_one_graph_from_start_to_end():
@@ -100,6 +107,24 @@ def test_resolve_target_tool_who_says_what():
     assert data["star"]["name"] == "Kepler-1517"
     assert "disposition" in data["conflict_attributes"]
     assert any(a["attribute"] == "disposition" for a in data["attributes"])
+
+
+@pytest.mark.parametrize("tool", ["resolve_target", "target_conflicts", "roman_exposures"])
+def test_an_id_can_be_given_as_a_number(tool):
+    """search_targets answers with a candidate_id that is a number, and the tools refused it."""
+    assert anyio.run(_call, tool, {"id": 2_000_000_001})["error"] == "not_found"
+
+
+@pytest.mark.graph
+def test_what_one_tool_finds_the_others_take():
+    found = anyio.run(_call, "search_targets", {"query": "TIC 278892590"})["results"][0]
+    assert found["preferred_id"] == "TRAPPIST-1 b"
+    for id in (found["preferred_id"], found["candidate_id"], str(found["candidate_id"]),
+               "TIC 278892590", "TRAPPIST-1b"):
+        for tool in ("resolve_target", "target_conflicts"):
+            who = anyio.run(_call, tool, {"id": id})
+            planet = who["candidate"] if tool == "resolve_target" else who
+            assert planet["preferred_id"] == "TRAPPIST-1 b", (tool, id)
 
 
 @pytest.mark.graph

@@ -52,7 +52,7 @@ from sgp4.api import WGS72, Satrec, SatrecArray
 
 from api.cache import RefreshingCache
 from api.deps import get_db, get_oei_db
-from api.queries import _DISPO_CTE
+from api.queries import _DISPO_CTE, with_preferred_ids
 
 router = APIRouter(prefix="/twoskies", tags=["twoskies"])
 log = logging.getLogger("twoskies")
@@ -230,6 +230,7 @@ def targets(
     ]
 
     targets = famous + conflict
+    with_preferred_ids(db, targets)
     return {
         "targets": targets,
         "n_famous": len(famous),

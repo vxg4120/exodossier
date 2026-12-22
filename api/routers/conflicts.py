@@ -1,6 +1,6 @@
 """GET /api/conflicts?type=disposition|radius|period|teff -- the browsable "nobody agrees" corpus.
 
-Paginated (limit/offset + total). Every row deep-links to a target via its candidate_id. ``q``
+Paginated (limit/offset + total). Every row deep-links to a target via its preferred_id. ``q``
 narrows a list to the planets and hosts that go by what was typed, and ``dramatic`` the disposition
 list to the false positives that another catalog confirms. GET /api/conflicts.csv is the same list
 as a file, whole.

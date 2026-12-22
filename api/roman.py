@@ -29,6 +29,7 @@ from api.queries import (
     _identity_group,
     _resolve_candidate_id,
     orbital_origin,
+    with_preferred_ids,
 )
 
 log = logging.getLogger("api.roman")
@@ -354,6 +355,7 @@ def targets(db: psycopg.Connection, kind: str, limit: int, offset: int) -> dict[
              "exposure_s": _f(r["exposure_s"])}
             for r in cur.fetchall()
         ]
+    with_preferred_ids(db, [c for r in rows for c in r["candidates"]])
     return {"kind": kind, "rows": rows, "total": total, "limit": limit, "offset": offset}
 
 

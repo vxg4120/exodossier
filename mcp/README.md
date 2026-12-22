@@ -13,7 +13,7 @@ with the provenance of each value, and it **does not adjudicate or confirm**.
 | Tool | Arguments | Returns |
 | --- | --- | --- |
 | `catalog_stats` | – | Graph totals + cross-source conflict counts + ingestion ledger |
-| `search_targets` | `query`, `limit=25` | Resolve TIC/TOI/CTOI/KOI/name/host → candidate targets |
+| `search_targets` | `query`, `limit=25` | The planets and candidates a TIC/TOI/CTOI/KOI number, a planet name or a host name finds, one row each |
 | `resolve_target` | `id` | Identity + full crosswalk + who-says-what table + conflict flags |
 | `target_conflicts` | `id` | Just the attributes that disagree across sources, with per-source claims |
 | `list_conflicts` | `type=disposition\|radius\|period\|teff`, `limit=25`, `offset=0`, `q`, `dramatic` | A page of the conflict corpus; `q` narrows it to a planet, a host or a catalog number, `dramatic` to the false positives that another catalog confirms |
@@ -21,8 +21,15 @@ with the provenance of each value, and it **does not adjudicate or confirm**.
 | `roman_targets` | `kind=planets\|microlensing\|candidates\|all`, `limit=25`, `offset=0` | The catalogued stars it has imaged, most exposures first |
 | `roman_exposures` | `id`, `limit=25`, `offset=0` | The public Roman files a target's host star falls in |
 
-`id` accepts a `candidate_id` **or** any identifier (a TOI/CTOI/KOI number, a planet name, a TIC, or
-a host name — a host resolves to its first candidate).
+`id` accepts any identifier, written the way people write it: a planet name (`TOI-700 d`,
+`Kepler-452b`, `51 Pegasi b`), a TOI, CTOI, KOI, TIC or KIC number (`TOI-700.02`, `KOI-752.01`,
+`TIC 278892590`) or a host name, which opens the star's first candidate.
+
+**Which id to keep.** Every row that names a planet carries `preferred_id` and `candidate_id`. Keep
+`preferred_id`: it is the planet's own name, or its TOI, KOI or CTOI number, and it opens the same
+planet tomorrow. `candidate_id` is the number of the row in tonight's graph. `id` takes it too, as a
+number or as text, but the nightly rebuild numbers the rows again, and the same number can then open
+another planet. `preferred_id` is null when a planet has no name or number of its own.
 
 Each tool returns a single JSON object. `resolve_target`, `target_conflicts` and `roman_exposures`
 return `{"error": "not_found", ...}` for an unresolvable id rather than raising.

@@ -30,6 +30,9 @@ tables hold nothing.
   target's TIC if a TOI were ever held twice); the stored `target.candidate_id` is never used
   for a link. A TOI that no longer resolves comes back with `candidate_id: null`, named
   `TOI-<toi>`, and the row does not open anything.
+  Since 2026-12-22 rows link by `preferred_id`, the planet's name or its own TOI, KOI or CTOI
+  number: a `candidate_id` is right on the day it is read, but a saved link opened another planet
+  after the next rebuild.
 - 2026-10-16 (Vib via coordinator, Claude implemented): **Results survive the nightly graph
   rebuild.** Migration `0007_target_stable_key.sql` drops `target_candidate_id_fkey` and
   `target_candidate_id_key`, makes `candidate_id` a nullable cached hint, backfills `toi`/`tic_id`
@@ -72,8 +75,8 @@ tables hold nothing.
   `last_fetch_at`, `rules{period_tolerance,snr_min,statement}`, `verdicts{code:label}`.
 - `GET /api/lightcurves/results?limit=1..200&offset>=0&sort=cohort|toi|snr|period&cohort=`:
   `{rows,total,limit,offset,sort,cohort}`; an unknown cohort is a 400, an unknown sort a 422.
-  Each row: candidate_id, name, host, tic_id, toi, cohort, stratum, tfopwg_disp (the answer key,
-  frozen at selection), tfopwg_disp_now (today's exofop_toi claim, display only), the catalog
+  Each row: candidate_id, preferred_id, name, host, tic_id, toi, cohort, stratum, tfopwg_disp (the
+  answer key, frozen at selection), tfopwg_disp_now (today's exofop_toi claim, display only), the catalog
   period/depth, the latest run's status and timing, `verdict`, `match` (period ratio), 
   `phase_offset`, `reason`, `best` (the matching or strongest BLS/TLS detection) and
   `single_event`.

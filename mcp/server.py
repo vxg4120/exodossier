@@ -7,13 +7,16 @@ confirm.
 
 Tools (all read-only):
   * catalog_stats()                    -> graph totals + cross-source conflict counts
-  * search_targets(query)              -> resolve TIC/TOI/CTOI/KOI/name/host to candidate targets
+  * search_targets(query)              -> the planets a TIC/TOI/CTOI/KOI/name/host finds
   * resolve_target(id)                 -> identity + full crosswalk + who-says-what + conflict flags
   * target_conflicts(id)               -> just the conflicting attributes for one target
   * list_conflicts(type, limit, q)     -> a page of the disposition|radius|period|teff conflicts
   * roman_coverage()                   -> what the Roman Space Telescope has imaged of the catalog
   * roman_targets(kind, limit)         -> the catalogued stars it has imaged, most exposures first
   * roman_exposures(id, limit)         -> the public Roman files one target's host star falls in
+
+A row that names a planet carries two ids. ``preferred_id`` ("TOI-700 d") is the one to keep:
+``candidate_id`` is the row's number, which the nightly rebuild hands to another planet.
 
 Run (stdio transport):  .venv/bin/python mcp/server.py
 See mcp/README.md for client wiring and a sample agent query.
@@ -88,8 +91,11 @@ def _bad_page(limit: Any, offset: Any) -> dict[str, Any] | None:
 
 @mcp.tool()
 def search_targets(query: str, limit: int = 25) -> dict[str, Any]:
-    """Resolve any TIC / TOI / CTOI / KOI / planet name / host name to candidate targets. A host
-    match expands to every candidate of that star. Returns ``{query, count, results}``."""
+    """The planets and candidates that a TIC / TOI / CTOI / KOI number, a planet name or a host name
+    finds, one row each, exact matches first. Names and numbers are read the way people write them
+    ("Kepler-452b", "TOI-700.01", "KOI-752.01", "51 Pegasi b"). A star finds every candidate it
+    hosts. ``preferred_id`` is the id to keep and to pass on. Returns
+    ``{query, count, results}``."""
     if not isinstance(limit, int) or not 1 <= limit <= MAX_LIMIT:
         return _bad_argument("limit", limit, f"an integer from 1 to {MAX_LIMIT}")
     with _ro_db() as db:
@@ -98,7 +104,7 @@ def search_targets(query: str, limit: int = 25) -> dict[str, Any]:
 
 
 @mcp.tool()
-def resolve_target(id: str) -> dict[str, Any]:
+def resolve_target(id: str | int) -> dict[str, Any]:
     """The full target dossier for one candidate: canonical identity, the complete
     TIC/TOI/CTOI/KOI/Gaia crosswalk, every source assertion grouped by attribute (the who-says-what
     table), which attributes disagree across sources, and the resolved/canonical value where the
@@ -114,8 +120,11 @@ def resolve_target(id: str) -> dict[str, Any]:
     mass), ``upper_limit`` or ``lower_limit``; such a claim never counts as a disagreement.
     ``candidate.qualifiers`` and ``star.qualifiers`` say the same of the resolved values, by
     attribute: a value listed there is not a measurement. ``roman`` is what the Roman Space
-    Telescope has imaged of the host, or null. ``id`` is a candidate_id or any identifier
-    (TOI/CTOI/KOI/name/TIC/host)."""
+    Telescope has imaged of the host, or null.
+
+    ``id`` is a preferred_id or any other identifier, as people write it (a planet name, TOI, CTOI,
+    KOI, TIC or KIC number, or a host name, which opens the star's first candidate). A candidate_id
+    works too, as a number or as text, but only until the next nightly rebuild."""
     with _ro_db() as db:
         target = queries.resolve_target(db, id)
     if target is None:
@@ -124,9 +133,9 @@ def resolve_target(id: str) -> dict[str, Any]:
 
 
 @mcp.tool()
-def target_conflicts(id: str) -> dict[str, Any]:
+def target_conflicts(id: str | int) -> dict[str, Any]:
     """Answer 'does anyone disagree about this target?' — just the conflicting attributes for one
-    target, each with the per-source claims. ``id`` is a candidate_id or any identifier."""
+    target, each with the per-source claims. ``id`` is what ``resolve_target`` takes."""
     with _ro_db() as db:
         result = queries.target_conflicts(db, id)
     if result is None:
@@ -142,7 +151,7 @@ def list_conflicts(
     teff. A disposition conflict is a candidate the catalogs judge differently: CONFIRMED or
     KNOWN_PLANET (one verdict, two names), CONTROVERSIAL (NASA lists it, and marks that papers have
     questioned it), CANDIDATE, AMBIGUOUS or FALSE_POSITIVE. Each row deep-links to a target via its
-    candidate_id. Returns ``{type, rows, total, limit, offset}``.
+    preferred_id. Returns ``{type, rows, total, limit, offset}``.
     ``q`` keeps the planets and hosts that go by it: any part of a name, or the beginning of a TOI,
     CTOI, KOI, TIC, KIC, HD, HIP or Gaia number. ``dramatic`` keeps the disposition rows where a
     false positive in one catalog is a confirmed or known planet in another. ``total`` counts the
@@ -192,15 +201,15 @@ def roman_targets(kind: str = "planets", limit: int = 25, offset: int = 0) -> di
 
 
 @mcp.tool()
-def roman_exposures(id: str, limit: int = 25, offset: int = 0) -> dict[str, Any]:
+def roman_exposures(id: str | int, limit: int = 25, offset: int = 0) -> dict[str, Any]:
     """The public Roman files whose detector contains one target's host star, newest first: the
     file set to ask MAST for, the detector, filter, start time, exposure time and program. ``id``
-    is a candidate_id or any identifier; ``total`` is 0 for a star Roman has not imaged."""
+    is what ``resolve_target`` takes; ``total`` is 0 for a star Roman has not imaged."""
     refused = _bad_page(limit, offset)
     if refused:
         return refused
     with _ro_db() as db:
-        found = roman.exposures(db, id, limit, offset)
+        found = roman.exposures(db, str(id), limit, offset)
     if found is None:
         return {"error": "not_found", "message": f"No target resolves for {id!r}"}
     return found

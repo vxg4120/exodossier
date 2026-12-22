@@ -8,6 +8,7 @@ from psycopg.rows import dict_row
 
 from api import queries, roman
 from api.deps import bounded_db
+from api.routers import lightcurves, twoskies
 from api.spellings import squash
 from identity import assertions, build, resolve
 from tests.archive_rows import land
@@ -202,6 +203,94 @@ def test_the_old_name_of_a_joined_record_opens_the_planet(empty_catalog, table, 
     for typed in old_names:
         assert _opens(empty_catalog, typed) == "Test-1 b", typed
         assert _finds(empty_catalog, typed) == ["Test-1 b"], typed
+
+
+# ---- links that outlive the rebuild -----------------------------------------------------------
+
+
+def _claim(db, run: int, column: str, owner: int, attribute: str, value: str, source: str) -> None:
+    db.execute(
+        f"INSERT INTO source_assertion ({column}, source_key, attribute, value, source, "
+        "observed_at, ingest_run_id) VALUES (%s, 'k', %s, %s, %s, now(), %s)",
+        (owner, attribute, value, source, run))
+
+
+def _plant_disputes(db) -> None:
+    """One planet on every list of the site: disputed in its verdict, its size, its period and its
+    star's temperature, with a sibling, with its signal listed again on the star next to it, and
+    picked for the light-curve check."""
+    run = db.execute(
+        "INSERT INTO ingest_run (source, endpoint, started_at, status) "
+        "VALUES ('t', 't', now(), 'ok') RETURNING ingest_run_id").fetchone()["ingest_run_id"]
+    star = _star(db, "Test-1", tic=990000001, ra=10, dec=20)
+    b = _planet(db, star, "Test-1 b", period=5.5, toi="9001.01")
+    _planet(db, star, "Test-1 c")
+    _planet(db, _star(db, "TIC 990000002", tic=990000002, ra=10.0001, dec=20), "TOI 9002.01",
+            "FALSE_POSITIVE", period=5.5, toi="9002.01")
+    for attribute, archive, tess in (("disposition", "CONFIRMED", "FP"),
+                                     ("planet_radius_re", "1.0", "2.0"),
+                                     ("period_days", "5.5", "11.0")):
+        _claim(db, run, "candidate_id", b, attribute, archive, "pscomppars")
+        _claim(db, run, "candidate_id", b, attribute, tess, "nea_toi")
+    _claim(db, run, "star_id", star, "teff_k", "5000", "pscomppars")
+    _claim(db, run, "star_id", star, "teff_k", "6500", "nea_toi")
+
+
+def _links(db) -> list[tuple[str, str, str | None]]:
+    """(list, planet, address) of every row that names a planet."""
+    dossier = queries.resolve_target(db, "Test-1 b")
+    planet = dossier["candidate"]
+    lists = {
+        **{kind: queries.list_conflicts(db, kind)["rows"] for kind in queries.CONFLICT_TYPES},
+        "search": queries.search_targets(db, "Test-1"),
+        "dossier": [planet],
+        "siblings": dossier["sibling_candidates"],
+        "same signal": dossier["same_signal"],
+        "conflicts of one": [queries.target_conflicts(db, "Test-1 b")],
+        "light curves": lightcurves._load(db),
+        "follow-up": twoskies.targets(db, 24)["targets"],
+    }
+    assert all(lists.values()), "a list without a row proves nothing"
+    return [(where, r.get("target") or r.get("name") or r.get("candidate"), r["preferred_id"])
+            for where, rows in lists.items() for r in rows]
+
+
+def test_every_list_links_to_an_address_that_outlives_the_rebuild(graph):
+    graph.execute("DELETE FROM pipeline_run")
+    graph.execute("DELETE FROM target")
+    graph.execute("INSERT INTO target (tic_id, toi, cohort, stratum, select_rule) "
+                  "VALUES (990000001, '9001.01', 'gold_planet', 'test', 'test')")
+    _plant_disputes(graph)
+    before = _links(graph)
+    number = queries._resolve_candidate_id(graph, "Test-1 b")
+    # the nightly rebuild: every table filled again from its first row, and tonight one more
+    # planet comes first, so each number now stands for another planet than yesterday
+    graph.execute("TRUNCATE merge_log, source_assertion, entity_identifier, candidate, star "
+                  "RESTART IDENTITY CASCADE")
+    for n in range(number):
+        _planet(graph, _star(graph, f"New-{n}"), f"New-{n} b")
+    _plant_disputes(graph)
+    assert _opens(graph, str(number)) != "Test-1 b"
+    assert {where for where, _planet_name, _address in before} == {
+        *queries.CONFLICT_TYPES, "search", "dossier", "siblings", "same signal",
+        "conflicts of one", "light curves", "follow-up"}
+    for where, planet, address in before:
+        assert _opens(graph, address) == planet, where
+    assert _links(graph) == before
+
+
+def test_a_planet_without_an_address_of_its_own_says_so(graph):
+    """Three stars called Kepler-9 with nothing to tell them apart, and a planet b on each: the
+    name opens the first, the second has its KOI number, and the third only its row's number."""
+    ids = [_planet(graph, _star(graph, "Kepler-9"), "Kepler-9 b", **own)
+           for own in ({}, {"koi": "K00377.01"}, {})]
+    rows = [{"candidate_id": i} for i in (*ids, None, ids[0])]
+    queries.with_preferred_ids(graph, rows)
+    assert [r["preferred_id"] for r in rows] == [
+        "Kepler-9 b", "K00377.01", None, None, "Kepler-9 b"]
+    # the page's canonical is the same address
+    for i, row in zip(ids, rows, strict=False):
+        assert queries.target_head_facts(graph, str(i))["preferred_id"] == row["preferred_id"]
 
 
 def test_a_request_does_not_wait_for_postgres_to_compile_its_queries():

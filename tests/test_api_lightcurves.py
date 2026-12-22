@@ -293,8 +293,10 @@ def test_results_pagination_sort_and_links(planted):
     first = r["rows"][0]
     assert first["toi"] == "9001.01" and first["verdict"] == "recovered"
     assert first["name"] == "LC-TEST-1 b" and first["tic_id"] == "990100001"
-    # the row links to the target page by candidate_id, which the target endpoint resolves
-    assert client.get(f"/api/target/{first['candidate_id']}").status_code == 200
+    # the row links to its planet by an address that the rebuild does not change
+    assert first["preferred_id"] == "LC-TEST-1 b"
+    linked = client.get(f"/api/target/{first['preferred_id']}").json()
+    assert linked["candidate"]["candidate_id"] == first["candidate_id"]
 
     by_snr = client.get("/api/lightcurves/results", params={"sort": "snr"}).json()["rows"]
     assert by_snr[0]["candidate_id"] == planted["fp"]

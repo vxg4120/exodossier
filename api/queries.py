@@ -692,7 +692,7 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
     attributes = _group_assertions(raw_assertions, c)
     conflict_attributes = [a["attribute"] for a in attributes if a["conflict"]]
 
-    return {
+    dossier = {
         "candidate": {
             "candidate_id": c["candidate_id"],
             "name": c["canonical_name"],
@@ -738,6 +738,8 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
         ],
         "same_signal": same_signal,
     }
+    with_preferred_ids(db, [dossier["candidate"], *dossier["sibling_candidates"], *same_signal])
+    return dossier
 
 
 def _own_host_sql(sids: str, name: str) -> str:
@@ -928,6 +930,7 @@ def list_conflicts(
         raise ValueError("only the disposition list has a dramatic kind")
     else:
         rows, counts = _list_numeric(db, ctype, limit, offset, q)
+    with_preferred_ids(db, rows)
     return {"type": ctype, "rows": rows, **counts, "limit": limit, "offset": offset}
 
 
@@ -1251,6 +1254,7 @@ def target_conflicts(db: psycopg.Connection, ident: str | int) -> dict[str, Any]
     ]
     return {
         "candidate_id": target["candidate"]["candidate_id"],
+        "preferred_id": target["candidate"]["preferred_id"],
         "target": target["candidate"]["name"],
         "host": target["star"]["name"],
         "has_conflict": len(conflicts) > 0,
@@ -1372,6 +1376,16 @@ def planets_of(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[str, A
         }
         for r in rows
     }
+
+
+def with_preferred_ids(db: psycopg.Connection, rows: list[dict[str, Any]]) -> None:
+    """Give each row that names a planet by its ``candidate_id`` the ``preferred_id`` its page is
+    linked by. A row without a number (a TOI the graph no longer has) gets None, like a planet that
+    has no lasting address."""
+    planets = planets_of(db, [r["candidate_id"] for r in rows if r["candidate_id"] is not None])
+    for r in rows:
+        planet = planets.get(r["candidate_id"])
+        r["preferred_id"] = planet["preferred_id"] if planet else None
 
 
 def graph_stamp(db: psycopg.Connection) -> str | None:
