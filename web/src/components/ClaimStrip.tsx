@@ -1,10 +1,9 @@
 import type { Assertion, AttributeGroup } from "../api/types";
 import { useWidth } from "../hooks/useWidth";
-import { attributeLabel, unitLabel, unitWords } from "../lib/attributes";
-import { cited, claimNumber, inOrder, setAsideReason } from "../lib/claims";
+import { attributeLabel, unitLabel } from "../lib/attributes";
+import { claimLine, claimNumber, inOrder, rangeInWords } from "../lib/claims";
 import { sourceClass } from "../lib/dispositions";
-import { fmtExact, fmtNum } from "../lib/format";
-import { kindWord } from "../lib/qualifiers";
+import { fmtNum } from "../lib/format";
 
 /* One attribute's claims on one axis: a lane for each source, a dot for each claim, a line at the
    resolved value. "2,520 to 5,780" looks like chaos; drawn, it is five papers side by side and one
@@ -131,9 +130,9 @@ function sentence(group: AttributeGroup, strip: Strip, method?: string | null): 
   const sources = strip.lanes.length;
   let text =
     `${attributeLabel(group.attribute, method)}: ${dots.length} claims by ` +
-    `${sources === 1 ? "one source" : `${sources} sources`}, from ${fmtNum(strip.low)} to ` +
-    `${fmtNum(strip.high)}${unitWords(group.unit)}`;
-  if (aside > 0) text += `, ${aside} of them set aside`;
+    `${sources === 1 ? "one source" : `${sources} sources`}, ` +
+    rangeInWords(dots.map((d) => d.claim), group.unit);
+  if (aside > 0) text += `, ${aside} of the ${dots.length} set aside`;
   if (typeof group.resolved === "number") {
     const { resolved } = group;
     const near = dots.filter((d) => Math.abs(d.value - resolved) <= 0.05 * Math.abs(resolved)).length;
@@ -145,17 +144,8 @@ function sentence(group: AttributeGroup, strip: Strip, method?: string | null): 
 const LINES = 8;
 
 /** What a tooltip says of the dots under the pointer, a line each. */
-function tooltip(source: string, dots: Dot[], unit: string | null): string {
-  const lines = dots.slice(0, LINES).map(({ claim }) => {
-    const notes = [
-      claim.qualifier ? kindWord(claim.qualifier) : null,
-      claim.set_aside ? setAsideReason(claim.set_aside).words : null,
-    ].filter(Boolean);
-    return (
-      `${fmtExact(claim.value)}${unit ? ` ${unit}` : ""}, ${cited(claim) ?? source}` +
-      (notes.length > 0 ? ` (${notes.join(", ")})` : "")
-    );
-  });
+function tooltip(dots: Dot[], unit: string | null): string {
+  const lines = dots.slice(0, LINES).map(({ claim }) => claimLine(claim, unit));
   if (dots.length > LINES) lines.push(`and ${dots.length - LINES} more`);
   return lines.join("\n");
 }
@@ -263,7 +253,7 @@ function Drawing({ group, claims, method }: { group: AttributeGroup; claims: Num
                   width={c[c.length - 1].x - c[0].x + 18}
                   height={l.height}
                 >
-                  <title>{tooltip(l.source, c, unit)}</title>
+                  <title>{tooltip(c, unit)}</title>
                 </rect>
               ))}
             </g>

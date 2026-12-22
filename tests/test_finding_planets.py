@@ -144,6 +144,74 @@ def test_a_stars_planets_come_before_what_else_was_seen_at_it(graph):
     assert _finds(graph, "KOI-1611.01")[0] == "KOI K01611.01"  # what the text names still leads
 
 
+def _lich(db) -> None:
+    """A pulsar with a name of its own, and two planets that have one each."""
+    star = _star(db, "PSR B1257+12", proper_name="Lich")
+    for letter, name in (("b", "Draugr"), ("c", "Poltergeist")):
+        _planet(db, star, f"PSR B1257+12 {letter}", also=f"Lich {letter}", proper_name=name)
+
+
+@pytest.mark.parametrize(("typed", "planets"), [
+    ("Poltergeist", ["PSR B1257+12 c"]),
+    ("poltergeist", ["PSR B1257+12 c"]),
+    ("polterg", ["PSR B1257+12 c"]),  # still being typed
+    ("Lich", ["PSR B1257+12 b", "PSR B1257+12 c"]),
+    ("Lich c", ["PSR B1257+12 c"]),
+])
+def test_a_name_of_its_own_finds_a_planet(graph, typed, planets):
+    _plant(graph)
+    _lich(graph)
+    assert _finds(graph, typed) == planets
+    assert _opens(graph, typed) == (None if typed == "polterg" else planets[0])
+
+
+def test_a_text_and_a_letter_are_a_planet_and_no_other_name(graph):
+    """What names a system is tried with the letter of every planet it can have. KOI and a t are
+    Koit, the star of XO-4 b: it led the list for KOI, and /target/KOI was its page."""
+    _plant(graph)
+    _planet(graph, _star(graph, "XO-4", proper_name="Koit"), "XO-4 b", also="Koit b",
+            proper_name="H\u00e4marik")
+    assert _finds(graph, "KOI")[0] == "KOI-351 b"
+    for unfinished in ("KOI", "koi-", "H\u00e4mari"):
+        assert _opens(graph, unfinished) is None, unfinished
+    for named in ("Koit", "koit", "Koit b", "KoitB", "H\u00e4marik"):
+        assert _finds(graph, named) == ["XO-4 b"], named
+        assert _opens(graph, named) == "XO-4 b", named
+
+
+def test_a_name_is_shown_with_the_accents_it_has(graph):
+    """NASA's tables write Gokturk, so that is stored beside the name and was the one shown."""
+    _plant(graph)
+    name = "G\u00f6kt\u00fcrk"
+    _planet(graph, _star(graph, "WASP-52"), "WASP-52 b", spelling="Gokturk", proper_name=name)
+    # the last one is how some papers and files write it: each letter, and its accent after it
+    for typed in (name, name.lower(), "Go\u0308ktu\u0308rk"):
+        assert [r["found_as"] for r in queries.search_targets(graph, typed)] == [name], typed
+    assert _finds(graph, "gokturk") == ["WASP-52 b"]
+
+
+def test_a_row_says_which_name_was_found_when_it_shows_another(graph):
+    """Whoever typed Poltergeist read "PSR B1257+12 c" and could not know that this is it."""
+    _plant(graph)
+    _lich(graph)
+
+    def found_as(text):
+        return [r["found_as"] for r in queries.search_targets(graph, text)]
+
+    assert found_as("polterg") == ["Poltergeist"]
+    assert found_as("Lich") == ["Lich", "Lich"]
+    assert found_as("KOI-752.01") == ["KOI K00752.01"]
+    assert found_as("700.02") == ["TOI 700.02"]
+    assert found_as("Kepler-90 c") == ["Kepler-90 c"]
+    # Lich is the star, and Lich c a name of its planet
+    for text, of_the_star in (("Lich", True), ("Lich c", False), ("polterg", False),
+                              ("TRAPPIST-1", False)):
+        assert {r["found_as_host"] for r in queries.search_targets(graph, text)} == {of_the_star}
+    # the planet's name, its star's and the TIC number are there to read
+    for text in ("51 Pegasi b", "Dimidium", "TRAPPIST-1", "TIC 278892590", "278892590"):
+        assert set(found_as(text)) == {None}, text
+
+
 def test_a_catalog_number_never_opens_the_row_of_that_number(graph):
     """/target/TIC 4351 is a star, and 4351 may be the number of any row tonight."""
     _plant(graph)

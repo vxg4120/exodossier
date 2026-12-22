@@ -100,15 +100,32 @@ export function nextEvening(at: Place, now: number): number {
   return Math.round(next / MINUTE_MS) * MINUTE_MS;
 }
 
-/** The start of the next stretch of `minutes` in which the target is up and the sky is dark, no
-    earlier than `from`; null when the target never climbs high enough there. A target that is
-    never up for that long gets the next night on which it is up in the dark for all it has. */
+/** The last noon on the site's solar clock before a moment: where the night around it begins. */
+export function noonBefore(at: Place, ms: number): number {
+  const shift = at.lon * 4 * MINUTE_MS - DAY_MS / 2;
+  return Math.floor((ms + shift) / DAY_MS) * DAY_MS - shift;
+}
+
+/** The shortest forecast the form offers, in minutes. */
+const SHORTEST = 30;
+
+/** From when to when a target is up in the dark (epoch ms). */
+export interface DarkWindow {
+  from: number;
+  to: number;
+}
+
+/** The next stretch in which the target is up and the sky is dark for `minutes`, no earlier than
+    `from`; null when the target never climbs high enough there. A shorter one of half an hour is
+    the answer when the next night has no better: a planet that goes down soon after dusk is gone
+    for months, and an observer wants to hear of tonight. A target that is never up for that long
+    gets the next night on which it is up in the dark for all it has. */
 export function nextDarkWindow(
   target: SkyPoint,
   at: Place,
   from: number,
   minutes: number,
-): number | null {
+): DarkWindow | null {
   // once for the whole search: a year moves a star by a hundredth of a degree or two
   const point = ofDate(target, from);
   const high = PLAN_ALT_DEG;
@@ -122,16 +139,23 @@ export function nextDarkWindow(
   const minutesUp = (1436 * Math.acos(Math.max(-1, cosSetting))) / Math.PI;
   const step = 5 * MINUTE_MS;
   // a stretch always holds five-minute marks that span it to within two steps
-  const needed = Math.min(minutes, Math.max(0, minutesUp - 10)) * MINUTE_MS;
+  const has = Math.max(0, minutesUp - 10);
+  const [whole, some] = [minutes, SHORTEST].map((m) => Math.min(m, has) * MINUTE_MS);
   let begin: number | null = null;
+  let short: DarkWindow | null = null;
   // a year brings every target clear of the Sun once
   for (let t = Math.ceil(from / step) * step; t < from + 370 * DAY_MS; t += step) {
-    if (height(point, at, t) < high || sunAltitude(at, t) >= dark) {
-      begin = null;
+    if (height(point, at, t) >= high && sunAltitude(at, t) < dark) {
+      begin ??= t;
       continue;
     }
-    begin ??= t;
-    if (t - begin >= needed) return begin;
+    if (begin !== null) {
+      const found = { from: begin, to: t - step };
+      if (found.to - begin >= whole) return found;
+      if (found.to - begin >= some) short ??= found;
+      begin = null;
+    }
+    if (short && t > short.to + DAY_MS) return short;
   }
-  return null;
+  return short;
 }

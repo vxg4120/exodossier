@@ -435,7 +435,12 @@ def _payload():
         famous.entry(_facts(), "Kepler-452 b", ("Kepler-452b", "Kepler 452b")),
         famous.entry(_facts(name="TOI-700 d", preferred_id="TOI-700 d", host="TOI-700",
                             claims=[], conflict_attributes=[]), "TOI-700 d", ("TOI-700d",)),
-    ], "missing": ["LTT 9779 b"]}
+    ], "missing": ["LTT 9779 b"], "named": [
+        {"name": "Dimidium", "planet": "51 Peg b", "host": "51 Peg", "host_name": "Helvetios",
+         "path": "/target/51%20Peg%20b"},
+        {"name": "Smertrios", "planet": "HD 149026 b", "host": "HD 149026", "host_name": None,
+         "path": "/target/HD%20149026%20b"},
+    ]}
 
 
 def test_the_planets_page_lists_each_planet_with_a_link_and_matching_json_ld():
@@ -451,8 +456,12 @@ def test_the_planets_page_lists_each_planet_with_a_link_and_matching_json_ld():
     assert "<h1>Famous exoplanets: what each archive says</h1>" in body
     assert f"<p>{html.escape(famous.INTRO)}</p>" in body
     links = re.findall(r'<li><a href="(/target/[^"]+)">([^<]+)</a>', body)
-    assert links == [("/target/Kepler-452%20b", "Kepler-452 b"), ("/target/TOI-700%20d",
-                                                                  "TOI-700 d")]
+    assert links == [("/target/Kepler-452%20b", "Kepler-452 b"),
+                     ("/target/TOI-700%20d", "TOI-700 d"),
+                     ("/target/51%20Peg%20b", "Dimidium"),
+                     ("/target/HD%20149026%20b", "Smertrios")]
+    assert f"<h2>{famous.NAMED_TITLE}</h2>" in body
+    assert "51 Peg b, around Helvetios." in body and "HD 149026 b." in body
     assert "Also written Kepler-452b and Kepler 452b." in body
     assert "Host star Kepler-452." in body
     assert "Radius claims range from 1.09 to 1.63 Earth radii." in body
@@ -786,6 +795,26 @@ def test_the_famous_payload_from_a_planted_graph(graph):
     assert facts[ids["b"]]["ps_references"] == {"planet_radius_re": 3}
     cell = archive_table(facts[ids["b"]])["rows"][1]["cells"]
     assert cell == ["1.63", "1.5 to 1.63 (3 references)", "1.09"]
+
+
+@pytest.mark.db
+def test_the_planets_with_a_name_of_their_own_come_from_the_graph(graph):
+    with graph.cursor() as cur:
+        ids = _plant(cur)
+        for column, owner, name in (("candidate_id", ids["d"], "Zorya"),
+                                    ("candidate_id", ids["b"], "Lippershey"),
+                                    ("candidate_id", ids["b"], "Lipperhey")):
+            cur.execute(f"INSERT INTO entity_identifier ({column}, id_type, id_value, source) "
+                        "VALUES (%s, 'proper_name', %s, 'nea')", (owner, name))
+        cur.execute("INSERT INTO entity_identifier (star_id, id_type, id_value, source) "
+                    "SELECT star_id, 'proper_name', 'Lich', 'nea' FROM star "
+                    "WHERE canonical_name = 'TOI-700'")
+    assert famous.compute(graph, ())["named"] == [
+        {"name": "Lipperhey or Lippershey", "planet": "Kepler-452 b", "host": "Kepler-452",
+         "host_name": None, "path": "/target/Kepler-452%20b"},
+        {"name": "Zorya", "planet": "TOI-700 d", "host": "TOI-700", "host_name": "Lich",
+         "path": "/target/TOI-700%20d"},
+    ]
 
 
 @pytest.mark.db

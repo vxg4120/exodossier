@@ -1,9 +1,11 @@
 /* What can be said of several claims at once: who stands behind them, in what order they are read,
    and which of them are shown and do not count. The claims table, its drawing, the spreadsheet and
    the badge at the top of a planet's page all take it from here. */
-import type { Assertion, AttributeGroup, SetAside } from "../api/types";
+import type { Assertion, AttributeGroup, Qualifier, SetAside } from "../api/types";
+import { unitWords } from "./attributes";
 import { dispositionMeta, dispositionRank } from "./dispositions";
-import { fmtNum } from "./format";
+import { fmtExact, fmtNum } from "./format";
+import { kindWord } from "./qualifiers";
 
 /* ---- claims that do not count ------------------------------------------------------------ */
 
@@ -56,10 +58,42 @@ export function claimNumber(claim: Assertion): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** Whether a number only bounds the true one: "less than 12", "more than 3". */
+export const isLimit = (kind?: Qualifier | null) => kind === "upper_limit" || kind === "lower_limit";
+
+/** What several numbers span, for whoever is told of a picture: "from 13.1 to 13.22 Earth masses, and
+    1 upper limit". The highest of the limits is no highest value, so they are counted beside it. */
+export function rangeInWords(claims: Assertion[], unit: string | null): string {
+  const said = (of: Assertion[]) => {
+    const numbers = of.map(claimNumber).filter((n) => n !== null);
+    const [lo, hi] = [Math.min(...numbers), Math.max(...numbers)].map((n) => fmtNum(n));
+    return lo === hi ? `${lo}${unitWords(unit)}` : `from ${lo} to ${hi}${unitWords(unit)}`;
+  };
+  const values = claims.filter((c) => !isLimit(c.qualifier));
+  const limits = (["upper_limit", "lower_limit"] as const).flatMap((kind) => {
+    const of = claims.filter((c) => c.qualifier === kind);
+    const words = `${of.length} ${kindWord(kind)}${of.length === 1 ? "" : "s"}`;
+    return of.length === 0 ? [] : [values.length > 0 ? words : `${words}, ${said(of)}`];
+  });
+  return [...(values.length > 0 ? [said(values)] : []), ...limits].join(", and ");
+}
+
 /** The citation behind a claim. "Calculated Value" is NASA's word for an estimate, which the kind
     of the claim already says. */
 export function cited(claim: Assertion): string | null {
   return claim.source_ref && claim.source_ref !== "Calculated Value" ? claim.source_ref : null;
+}
+
+/** A claim on one line, for a tooltip: "1.875 R⊕, Bourrier et al. 2018 (estimate)". */
+export function claimLine(claim: Assertion, unit: string | null): string {
+  const notes = [
+    claim.qualifier ? kindWord(claim.qualifier) : null,
+    claim.set_aside ? setAsideReason(claim.set_aside).words : null,
+  ].filter(Boolean);
+  return (
+    `${fmtExact(claim.value)}${unit ? ` ${unit}` : ""}, ${cited(claim) ?? claim.source}` +
+    (notes.length > 0 ? ` (${notes.join(", ")})` : "")
+  );
 }
 
 const year = (ref: string) => Number(/(\d{4})\D*$/.exec(ref)?.[1] ?? Infinity);

@@ -143,7 +143,10 @@ export function Results({
           <Link to={planetPath(r, r.target)} className="result-row">
             <span className="result-row__name">{r.target}</span>
             <span className="result-row__meta">
+              {/* a star's name beside the star: Pollux is not what its planet is called */}
+              {r.found_as && !r.found_as_host ? `found as ${r.found_as} · ` : null}
               <span className="muted">{r.host}</span>
+              {r.found_as && r.found_as_host ? `, found as ${r.found_as}` : null}
               {/* most hosts of a candidate have no other name than their TIC number */}
               {r.tic_id && r.host !== `TIC ${r.tic_id}` ? (
                 <>

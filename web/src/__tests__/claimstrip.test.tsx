@@ -88,7 +88,7 @@ describe("the drawing", () => {
     expect(ends.map((e) => e.text)).toEqual(["2,520", "5,780"]);
     expect(log).toBe(false);
     expect(name).toBe(
-      "Host Teff: 9 claims by 4 sources, from 2,520 to 5,780 K, 3 of them set aside. " +
+      "Host Teff: 9 claims by 4 sources, from 2,520 to 5,780 K, 3 of the 9 set aside. " +
         "6 lie within 5% of the resolved value, 2,566.",
     );
     expect(tips).toContain("5,780 K, ExoFOP (TESS default, not measured)");
@@ -106,7 +106,7 @@ describe("the drawing", () => {
   });
 
   it("draws an estimate and a limit hollow, and only what is set aside faint", () => {
-    const { dots } = draw(
+    const { dots, name } = draw(
       group(
         ["ps", "10"],
         ["ps", "20", { qualifier: "upper_limit" }],
@@ -114,6 +114,8 @@ describe("the drawing", () => {
         ["koi", "40", { set_aside: "larger_than_sun" }],
       ),
     );
+    // in words too: the limit is no measured value
+    expect(name).toBe("Host Teff: 4 claims by 3 sources, from 10 to 40 K, and 1 upper limit, 1 of the 4 set aside.");
     expect(dots.map((d) => [d.lane, d.hollow, d.aside])).toEqual([
       ["ps", false, false],
       ["ps", true, false],

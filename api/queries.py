@@ -255,6 +255,23 @@ _NAMES = """
     SELECT candidate_id, star_id, id_type, id_value, search_key FROM entity_identifier"""
 
 
+# The kinds of identifier that are names. The others are a number or a designation of one catalog.
+# A ``spelling`` is a name without its accents: it is there to be found, and no page lists it.
+_NAME_KINDS = "('name', 'proper_name', 'spelling')"
+
+
+def _name_label(id_type: str, value: str) -> str:
+    """SQL: a name as a person reads it. The numbers are stored bare, so they get their catalog's
+    word: "TOI 700.01"."""
+    return f"""CASE WHEN {id_type} IN ('toi', 'ctoi', 'koi', 'tic', 'kic')
+             THEN upper({id_type}) || ' ' || {value} ELSE {value} END"""
+
+
+# A text that names a system is tried with the letter of each planet it can have, and in a name
+# that letter stands by itself: "Kepler-90 h". Without this, KOI and a t were the star Koit.
+_HAS_LETTER = "n.name LIKE '%% _'"
+
+
 def like_escape(text: str) -> str:
     """Escape LIKE metacharacters so "%" or "_" in a search means those characters, not
     "everything"; the queries use the default backslash escape."""
@@ -442,6 +459,10 @@ def search_targets(db: psycopg.Connection, q: str, limit: int = 50) -> list[dict
     those that contain it but for blanks and hyphens. Among equals the planets come before what
     is not one, or not yet, and then the names decide. A host match (star name or a star-level
     identifier like a TIC) expands to every candidate of its guarded host group.
+
+    ``found_as`` is the name or number that was found, when the row does not show it anyway:
+    whoever types Poltergeist gets a row that says PSR B1257+12 c. ``found_as_host`` says that it
+    is the star's: Pollux is not the name of its planet.
     """
     meanings = readings(q)
     if not meanings:
@@ -451,43 +472,51 @@ def search_targets(db: psycopg.Connection, q: str, limit: int = 50) -> list[dict
     number = next((r for r in meanings if r.id_type), None)
     params = {
         "texts": sorted({r.text.lower() for r in meanings if r.text}),
-        "keys": sorted({k for r in meanings if not r.id_type for k in r.keys}),
+        "keys": sorted({r.keys[0] for r in meanings if not r.id_type and len(r.keys) == 1}),
+        "planets": sorted({k for r in meanings if not r.id_type and len(r.keys) > 1
+                           for k in r.keys}),
         "id_type": number.id_type if number else None,
         "numbers": list(number.keys) if number else [],
         "text": text.lower(),
         "limit": 2 * limit,  # a planet that the graph holds twice takes two rows
     }
-    read_as = """(n.search_key = ANY(%(keys)s)
+    read_as = f"""(n.search_key = ANY(%(keys)s)
+                  OR n.search_key = ANY(%(planets)s) AND {_HAS_LETTER}
                   OR n.id_type = %(id_type)s AND n.search_key = ANY(%(numbers)s))"""
     sql = f"""
     WITH named AS MATERIALIZED (
-        SELECT candidate_id, star_id,
+        SELECT candidate_id, star_id, {_name_label('id_type', 'name')} AS label,
                CASE WHEN {read_as}
                     THEN CASE WHEN lower(name) = ANY(%(texts)s) THEN {_EXACT} ELSE {_READ_AS} END
                          + (star_id IS NOT NULL)::int
                     ELSE CASE strpos(lower(name), %(text)s)
                          WHEN 1 THEN {_BEGINS} WHEN 0 THEN {_CONTAINS_KEY} ELSE {_CONTAINS} END
-               END AS rank
+               END AS rank,
+               id_type = 'proper_name' AS own  -- Göktürk, and not the Gokturk beside it
         FROM ({_NAMES}) n
         WHERE n.search_key LIKE %(like)s OR {read_as}
     ),
     host_matches AS (
-        SELECT star_id, min(rank) AS rank FROM named WHERE star_id IS NOT NULL GROUP BY star_id
+        SELECT DISTINCT ON (star_id) star_id, rank, own, label
+        FROM named WHERE star_id IS NOT NULL ORDER BY star_id, rank, own DESC, label
     ),
     {_identity_cte('search')},
     matches AS (
-        SELECT candidate_id AS cid, rank FROM named WHERE candidate_id IS NOT NULL
+        SELECT candidate_id AS cid, rank, own, label, false AS of_host
+        FROM named WHERE candidate_id IS NOT NULL
         UNION ALL
         -- Host matches expand through the same guard as exact lookup, including aliases
         -- without candidates; an ambiguous null-TIC alias cannot borrow foreign candidates.
-        SELECT c.candidate_id AS cid, m.rank
+        SELECT c.candidate_id AS cid, m.rank, m.own, m.label, true
         FROM host_matches m
         JOIN host_identity r ON r.star_id = m.star_id
         JOIN host_identity t ON t.host_id = r.host_id
         JOIN candidate c ON c.star_id = t.star_id
     ),
-    best AS (SELECT cid, min(rank) AS rank FROM matches GROUP BY cid)
-    SELECT b.cid, b.rank
+    best AS (
+        SELECT DISTINCT ON (cid) * FROM matches ORDER BY cid, rank, own DESC, label
+    )
+    SELECT b.cid, b.rank, b.label, b.of_host
     FROM best b JOIN candidate c ON c.candidate_id = b.cid
     ORDER BY b.rank, c.disposition IN {PLANET_VERDICTS} DESC NULLS LAST, c.canonical_name,
              c.candidate_id
@@ -502,7 +531,11 @@ def search_targets(db: psycopg.Connection, q: str, limit: int = 50) -> list[dict
             if len(hits) == params["limit"] and hits[-1]["rank"] <= _BEGINS:
                 break
     rows = planets_of(db, [h["cid"] for h in hits])
-    planets = {rows[h["cid"]]["eid"]: rows[h["cid"]] for h in hits}  # in the order of the hits
+    planets: dict[int, tuple[dict[str, Any], str | None, bool]] = {}  # in the order of the hits
+    for h in hits:
+        p = rows[h["cid"]]
+        shown = h["label"] in (p["name"], p["host"], f"TIC {p['tic_id']}")
+        planets.setdefault(p["eid"], (p, None if shown else h["label"], h["of_host"] and not shown))
     return [
         {
             "candidate_id": p["eid"],
@@ -511,8 +544,10 @@ def search_targets(db: psycopg.Connection, q: str, limit: int = 50) -> list[dict
             "tic_id": str(p["tic_id"]) if p["tic_id"] is not None else None,
             "disposition": p["disposition"],
             "preferred_id": p["preferred_id"],
+            "found_as": found_as,
+            "found_as_host": of_host,
         }
-        for p in list(planets.values())[:limit]
+        for p, found_as, of_host in list(planets.values())[:limit]
     ]
 
 
@@ -549,9 +584,11 @@ def _candidate_read_as(cur: psycopg.Cursor, reading: Reading) -> int | None:
         WHERE n.search_key = ANY(%(keys)s)
           AND (%(text)s::text IS NULL OR lower(n.name) = lower(%(text)s))
           AND (%(id_type)s::text IS NULL OR n.id_type = %(id_type)s)
+          AND (NOT %(planets)s OR {_HAS_LETTER})
         ORDER BY n.search_key, candidate_id
         """,
-        {"keys": list(reading.keys), "text": reading.text, "id_type": reading.id_type},
+        {"keys": list(reading.keys), "text": reading.text, "id_type": reading.id_type,
+         "planets": len(reading.keys) > 1 and not reading.id_type},
     )
     rows = cur.fetchall()
     if not rows or rows[0]["candidate_id"] is not None:  # NULLs sort last
@@ -631,7 +668,8 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
             SELECT id_type, id_value, source, max(confidence) AS confidence,
                    CASE WHEN candidate_id IS NOT NULL THEN 'candidate' ELSE 'star' END AS owner
             FROM entity_identifier
-            WHERE candidate_id = ANY(%(cids)s) OR star_id = ANY(%(sids)s)
+            WHERE (candidate_id = ANY(%(cids)s) OR star_id = ANY(%(sids)s))
+              AND id_type <> 'spelling'
             GROUP BY 1, 2, 3, 5
             ORDER BY owner, id_type, source, id_value
             """,
@@ -971,29 +1009,27 @@ def _found_ctes(attr_level: str, only: str) -> str:
     key = _squashed("ei.id_value")
     # the KOI table pads its numbers: K00007.01 is KOI-7.01 everywhere else
     goes_by = f"""
-        CASE WHEN ei.id_type = 'name' THEN {key} LIKE ANY(%(within)s)
+        CASE WHEN ei.id_type IN {_NAME_KINDS} THEN {key} LIKE ANY(%(within)s)
              ELSE {key} LIKE %(from_start)s OR ei.id_type || {key} LIKE %(from_start)s
                OR (ei.id_type = 'koi' AND 'koi' || ltrim(ei.id_value, 'K0') LIKE %(from_start)s)
         END"""
-    label = """
-        CASE WHEN ei.id_type IN ('toi', 'ctoi', 'koi', 'tic', 'kic')
-             THEN upper(ei.id_type) || ' ' || ei.id_value ELSE ei.id_value END"""
+    label = _name_label("ei.id_type", "ei.id_value")
     same_planet = "AND (n.eid IS NULL OR n.eid = x.eid)" if attr_level == "candidate_id" else ""
     return f""",
     named AS (
-        SELECT ci.host_id, ci.eid, c.canonical_name AS label
+        SELECT ci.host_id, ci.eid, c.canonical_name AS label, false AS plain
         FROM candidate c JOIN candidate_identity ci ON ci.candidate_id = c.candidate_id
         WHERE {_squashed('c.canonical_name')} LIKE ANY(%(within)s)
         UNION ALL
-        SELECT ci.host_id, ci.eid, {label}
+        SELECT ci.host_id, ci.eid, {label}, ei.id_type = 'spelling'
         FROM entity_identifier ei JOIN candidate_identity ci ON ci.candidate_id = ei.candidate_id
         WHERE {goes_by}
         UNION ALL
-        SELECT hi.host_id, NULL, s.canonical_name
+        SELECT hi.host_id, NULL, s.canonical_name, false
         FROM star s JOIN host_identity hi ON hi.star_id = s.star_id
         WHERE {_squashed('s.canonical_name')} LIKE ANY(%(within)s)
         UNION ALL
-        SELECT hi.host_id, NULL, {label}
+        SELECT hi.host_id, NULL, {label}, ei.id_type = 'spelling'
         FROM entity_identifier ei JOIN host_identity hi ON hi.star_id = ei.star_id
         WHERE {goes_by}
     ),
@@ -1006,7 +1042,7 @@ def _found_ctes(attr_level: str, only: str) -> str:
         JOIN candidate_identity ci ON ci.candidate_id = x.eid
         JOIN named n ON n.host_id = ci.host_id {same_planet}
         WHERE {only}
-        ORDER BY x.eid, n.label
+        ORDER BY x.eid, n.plain, n.label
     )"""
 
 
@@ -1580,6 +1616,35 @@ def resolve_names(db: psycopg.Connection, names: list[str]) -> dict[str, int]:
     that resolve to nothing are absent."""
     found = {name: _resolve_candidate_id(db, name) for name in names}
     return {name: cid for name, cid in found.items() if cid is not None}
+
+
+def named_planets(db: psycopg.Connection) -> list[dict[str, Any]]:
+    """The planets that have a name of their own, by that name: ``{"candidate_id", "name",
+    "planet", "host", "host_name", "preferred_id"}``. ``host_name`` is the star's own name, or
+    None. One planet of 55 Cnc has two names, of which one began as a misspelling."""
+    with db.cursor() as cur:
+        cur.execute(
+            f"""
+            WITH {_identity_cte('candidate_id')}
+            SELECT ci.eid AS candidate_id, string_agg(DISTINCT ei.id_value, ' or ') AS name,
+                   c.canonical_name AS planet, s.canonical_name AS host,
+                   (SELECT string_agg(DISTINCT h.id_value, ' or ')
+                    FROM entity_identifier h JOIN host_identity hi ON hi.star_id = h.star_id
+                    WHERE hi.host_id = ci.host_id AND h.id_type = 'proper_name') AS host_name
+            FROM entity_identifier ei
+            JOIN candidate_identity ci ON ci.candidate_id = ei.candidate_id
+            JOIN candidate c ON c.candidate_id = ci.eid
+            JOIN star s ON s.star_id = c.star_id
+            WHERE ei.id_type = 'proper_name'
+            GROUP BY ci.eid, ci.host_id, c.canonical_name, s.canonical_name
+            """,
+            {"ids": [r["candidate_id"] for r in cur.execute(
+                "SELECT candidate_id FROM entity_identifier "
+                "WHERE id_type = 'proper_name' AND candidate_id IS NOT NULL").fetchall()]},
+        )
+        planets = sorted(cur.fetchall(), key=lambda p: fold(p["name"]).lower())
+    with_preferred_ids(db, planets)
+    return planets
 
 
 # Confirmed planets whose canonical name is a designation, not a name, stay out of the sitemap:

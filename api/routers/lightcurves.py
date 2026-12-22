@@ -249,7 +249,7 @@ def _load(db: psycopg.Connection, cohort: str | None = None) -> list[dict[str, A
                 "target_id": t["target_id"],
                 # None when the TOI no longer resolves in the current graph: render, don't link.
                 "candidate_id": t["resolved_candidate_id"],
-                "name": t["name"] or f"TOI-{t['toi']}",
+                "name": t["name"] or f"TOI {t['toi']}",
                 "host": t["host"],
                 "tic_id": str(t["tic_id"]),
                 "toi": t["toi"],

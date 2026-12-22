@@ -193,6 +193,23 @@ def test_a_planet_with_a_twin_is_found_by_what_either_goes_by(graph):
         assert _found(graph, "disposition", q=q) == {"Kepler-444 e": found_as}, q
 
 
+def test_a_name_of_its_own_is_a_name_and_not_a_number(graph):
+    """Its kind of identifier was taken for a catalog's word, as in "TOI 442": whoever typed "pro"
+    on the way to Proxima got every planet with a name of its own, and no part of one found it."""
+    plant = Plant(graph)
+    star = plant.host("47 UMa", goes_by={"proper_name": "Chalawan"})
+    plant.planet(star, "47 UMa b", {"proper_name": "Taphao Thong"},
+                 planet_radius_re=[("ps", "1"), ("koi", "2")])
+    eps = plant.host("eps Eri")
+    plant.planet(eps, "eps Eri b", {"proper_name": "\u00c6gir", "spelling": "AEgir"},
+                 planet_radius_re=[("ps", "1"), ("koi", "2")])
+    for q in ("pro", "proper", "proper_name", "proper_name\u00c6"):
+        assert _found(graph, "radius", q=q) == {}, q
+    for q, found in (("Thong", {"47 UMa b": "Taphao Thong"}), ("chala", {"47 UMa b": "Chalawan"}),
+                     ("\u00c6gir", {"eps Eri b": "\u00c6gir"}), ("aegir", {"eps Eri b": "AEgir"})):
+        assert _found(graph, "radius", q=q) == found, q
+
+
 def test_a_filter_on_one_planet_does_not_bring_its_neighbor(graph):
     plant = Plant(graph)
     star = plant.host("K2-1")

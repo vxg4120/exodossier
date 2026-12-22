@@ -91,8 +91,9 @@ class Reading(NamedTuple):
 
     ``keys`` are looked up among the names without case, blanks and hyphens: ``squash``, the form
     of every name that the ``search_key`` columns hold. There is one key, or one for each planet
-    that a system can have, and then the first of them that is stored counts. ``text`` narrows it
-    to the names spelled like that, but for case, and ``id_type`` to the numbers of one catalog."""
+    that a system can have, and then the first of them that is stored counts, as the name of a
+    planet with its letter. ``text`` narrows it to the names spelled like that, but for case, and
+    ``id_type`` to the numbers of one catalog."""
 
     keys: tuple[str, ...]
     text: str | None = None
@@ -100,11 +101,13 @@ class Reading(NamedTuple):
 
 
 # The hyphens and apostrophes that web pages and phones put in place of the plain ones, and
-# characters nobody sees: a soft hyphen, a zero-width blank, a word joiner, a byte-order mark.
+# characters nobody sees: a soft hyphen, a zero-width blank, a word joiner, a byte-order mark. And
+# the one letter of a planet's name that is two in NASA's: Ægir is AEgir there (eps Eri b).
 _PLAIN = (
     dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"), "-")
-    | dict.fromkeys(map(ord, "\u2018\u2019\u02bc\u2032"), "'")
+    | dict.fromkeys(map(ord, "\u2018\u2019\u02bb\u02bc\u2032`"), "'")
     | dict.fromkeys(map(ord, "\u00ad\u200b\u2060\ufeff"))
+    | {ord("Æ"): "AE", ord("æ"): "ae"}
 )
 
 
@@ -200,7 +203,7 @@ def readings(text: str) -> list[Reading]:
     text without blanks and hyphens. What names a system by its planets comes last. "TOI 700" is
     the star TOI-700, and only a star without such a name is found by the number alone. "Kepler-90"
     is no star's name in the graph, which calls it KOI-351, but its planets are Kepler-90 b to i."""
-    typed, plain = text.strip(), fold(text)
+    typed, plain = unicodedata.normalize("NFC", text).strip(), fold(text)
     key = squash(plain)
     if not key or "\0" in text:  # no name holds a NUL character, and Postgres refuses to be asked
         return []

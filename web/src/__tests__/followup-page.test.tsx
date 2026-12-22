@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cannedForecast, type PassesResponse } from "../api/twoskies";
 import fixture from "../api/fixtures/twoskies.json";
@@ -53,10 +53,20 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+/** The rail's link to the page, what the address holds, and the browser's Back and Forward. */
+let address = "";
+let go: (steps: number) => Promise<void>;
+function Rail() {
+  const navigate = useNavigate();
+  address = useLocation().search;
+  go = (steps) => act(async () => navigate(steps));
+  return <Link to="/followup">Follow-up</Link>;
+}
 const open = (query = "") =>
   act(async () =>
     root.render(
       <MemoryRouter initialEntries={[`/followup${query}`]}>
+        <Rail />
         <FollowUp />
       </MemoryRouter>,
     ),
@@ -184,7 +194,7 @@ describe("a planet handed over from its dossier", () => {
     await open(HD_189733);
     expect(line()).toBe(
       "At this start HD 189733 is below the horizon at Kitt Peak. " +
-        "It is next up in the dark on 2026-12-23 from 01:25 UTC.",
+        "It is next up in the dark on 2026-12-23 from 01:25 to 02:40 UTC.",
     );
     await press(/Forecast from 01:25 UTC/);
     expect(asked).toEqual([expect.objectContaining({ datetime: "2026-12-23T01:25:00.000Z" })]);
@@ -235,6 +245,109 @@ describe("the forecast", () => {
     expect(host.querySelector(".ts-summary")).toBeNull();
     expect(host.textContent).toContain("Forecast out of date");
     expect(line()).toBe("At this start HD 189733 is 36° up at Kitt Peak and the sky is dark.");
+  });
+});
+
+describe("a forecast in the address", () => {
+  const titles = () => [...host.querySelectorAll(".panel__title")].map((t) => t.textContent);
+
+  it("is written there when it runs, and the page stays as it is", async () => {
+    await open();
+    await set("site", "la_palma");
+    await set("window", "120");
+    expect(address).toBe(""); // choosing is not asking
+    await press(/Run forecast/);
+    const [first] = fixture.targets.targets;
+    expect(Object.fromEntries(new URLSearchParams(address))).toMatchObject({
+      name: first.host,
+      ra: String(first.ra_deg),
+      site: "la_palma",
+      start: field("when").value,
+      minutes: "120",
+      within: "5",
+    });
+    expect(titles()).toEqual(["The sky is getting crowded", "Line of sight"]);
+    expect(asked).toHaveLength(1);
+    expect(host.textContent).toContain("The address of this page now asks for this forecast.");
+  });
+
+  it("is run at once for whoever opens it, with every setting", async () => {
+    await open("?ra=97.0957&dec=-65.5785&name=TOI-700&site=siding_spring&start=2026-12-24T12:10&minutes=30&within=10");
+    expect(asked).toEqual([
+      { ra: "97.0957", dec: "-65.5785", datetime: "2026-12-24T12:10:00.000Z", site: "siding_spring", window_min: "30", sep_deg: "10" },
+    ]);
+    expect(["when", "site", "window", "sep"].map((id) => field(id).value)).toEqual([
+      "2026-12-24T12:10",
+      "siding_spring",
+      "30",
+      "10",
+    ]);
+    expect(titles()[0]).toBe("Line of sight to TOI-700");
+    expect(host.querySelector(".ts-summary")).not.toBeNull();
+  });
+
+  it("is not run for a planet handed over: the visitor has not asked yet", async () => {
+    await open(`${HD_189733}&site=paranal`);
+    expect(asked).toEqual([]);
+    expect(field("site").value).toBe("paranal");
+  });
+
+  it("is over when the page is opened anew", async () => {
+    await open(HD_189733);
+    await press(/Forecast from/);
+    await set("sep", "2");
+    await act(async () => host.querySelector("a")!.click());
+    expect(address).toBe("");
+    expect(titles()).toEqual(["The sky is getting crowded", "Line of sight"]);
+    expect([field("sep").value, text("#ts-target optgroup option")]).toEqual([
+      "5",
+      expect.stringContaining(fixture.targets.targets[0].host),
+    ]);
+    expect(host.querySelector(".ts-summary")).toBeNull();
+  });
+
+  it("is over then as well when the form was opened without a planet", async () => {
+    const note = "The address of this page now asks for this forecast.";
+    await open();
+    await press(/Run forecast/);
+    expect(host.textContent).toContain(note);
+    await act(async () => host.querySelector("a")!.click());
+    expect(address).toBe("");
+    expect(host.textContent).not.toContain(note);
+    expect(host.textContent).toContain("No forecast yet");
+  });
+
+  it("is there again for whoever goes back to it, and forward", async () => {
+    await open(HD_189733);
+    await set("site", "la_palma");
+    await press(/Forecast from/);
+    const kept = address;
+    await act(async () => host.querySelector("a")!.click());
+    await press(/Run forecast/);
+    const second = address;
+    const shows = () => [titles().find((t) => t!.startsWith("Line")), field("site").value, asked[asked.length - 1].ra];
+    const other = shows();
+
+    await go(-1);
+    expect(address).toBe(kept);
+    expect(shows()).toEqual(["Line of sight to HD 189733", "la_palma", "300.18"]);
+    expect(host.querySelector(".ts-summary")).not.toBeNull();
+    await go(1);
+    expect(address).toBe(second);
+    expect(shows().slice(1)).toEqual(other.slice(1));
+    expect(asked).toHaveLength(4);
+  });
+
+  it("counts the whole night of its start: the target was up before it", async () => {
+    // 22:00 at Kitt Peak, when HD 189733 has set
+    await open(`${HD_189733}&site=kitt_peak&start=2026-12-23T05:26`);
+    expect(line()).toContain("next up in the dark on 2026-12-23 from 01:25 to 02:40 UTC.");
+  });
+
+  it("says so when its night is over", async () => {
+    await open(`${HD_189733}&site=kitt_peak&start=2026-12-14T01:30`);
+    expect(asked).toHaveLength(1); // it is run all the same, for a streak in last week's picture
+    expect(line()).toMatch(/^This window is over\. .* HD 189733 is next up in the dark on 2026-12-23 from 01:25 to 02:40 UTC\.$/);
   });
 });
 
