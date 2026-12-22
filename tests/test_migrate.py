@@ -4,7 +4,11 @@ none of it, one runner at a time, and patience with a database that is starting 
 Each database test works in a scratch schema of its own with migration files of its own.
 """
 
+import json
+import os
 import re
+import socket
+import subprocess
 import threading
 import time
 import uuid
@@ -13,6 +17,7 @@ import psycopg
 import pytest
 from psycopg.conninfo import make_conninfo
 
+from common import db
 from common.db import _database_url, get_autocommit_conn
 from scripts import migrate
 
@@ -183,10 +188,57 @@ def test_without_a_wait_a_refused_connection_fails_at_once(monkeypatch):
     assert len(calls) == 1
 
 
-def test_the_image_migrates_before_it_serves_and_serves_whatever_happens():
-    dockerfile = (migrate.MIGRATIONS_DIR.parent.parent / "Dockerfile").read_text()
-    command = re.search(r"^CMD (.*)$", dockerfile, re.M).group(1)
-    assert re.search(r"scripts/migrate\.py --wait \d+ \|\| echo .*; exec uvicorn", command)
+def test_a_server_that_accepts_and_says_nothing_does_not_hold_it_for_ever(monkeypatch):
+    with socket.create_server(("127.0.0.1", 0)) as silent:
+        monkeypatch.setenv("DATABASE_URL",
+                           f"postgresql://oei@127.0.0.1:{silent.getsockname()[1]}/exo")
+        monkeypatch.setattr(db, "CONNECT_TIMEOUT_S", 1)
+        started = time.monotonic()
+        with pytest.raises(psycopg.OperationalError):
+            migrate.migrate(wait_s=0.5)
+        assert time.monotonic() - started < 20
+
+
+MIGRATE = "python scripts/migrate.py --wait 60"
+SERVE = "uvicorn api.main:app --host 0.0.0.0 --port 8700"
+
+
+@pytest.fixture
+def start(tmp_path):
+    """``start(1, 0)`` runs the image's own CMD with stand-ins for its programs: the first
+    migration exits with 1, the next with 0. The server stops once no exit code is left. Returns
+    the commands in the order they ran, and what the container's log would hold."""
+    def program(name, does):
+        (tmp_path / name).write_text(f'#!/bin/sh\necho "{name} $*" >> ran\n{does}\n')
+        (tmp_path / name).chmod(0o755)
+
+    program("python", 'read -r code < exits; tail -n +2 exits > rest; mv rest exits; exit "$code"')
+    program("sleep", "/bin/sleep 0.2")
+    program("uvicorn", "for _ in $(seq 100); do [ -s exits ] || break; /bin/sleep 0.1; done\n"
+                       "/bin/sleep 0.5; exit 3")
+
+    def run(*exits):
+        (tmp_path / "exits").write_text("".join(f"{code}\n" for code in exits))
+        dockerfile = (migrate.MIGRATIONS_DIR.parent.parent / "Dockerfile").read_text()
+        command = json.loads(re.search(r"^CMD (.*)$", dockerfile, re.M).group(1))
+        ended = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, timeout=60,
+                               env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
+        assert ended.returncode == 3, "the container ends when the server does, with its code"
+        return (tmp_path / "ran").read_text().splitlines(), ended.stderr
+
+    return run
+
+
+def test_the_image_migrates_and_then_serves(start):
+    assert start(0) == ([MIGRATE, SERVE], "")
+
+
+def test_the_image_serves_an_unmigrated_database_says_so_and_goes_on_trying(start):
+    ran, log = start(1, 1, 0)
+    assert ran[0] == MIGRATE and ran.count(SERVE) == 1
+    # twice more, five minutes apart, and not again once it has worked
+    assert [r for r in ran[1:] if r != SERVE] == ["sleep 300", MIGRATE] * 2
+    assert log.startswith("!! the database was not migrated")
 
 
 def test_every_migration_can_run_inside_one_transaction():
