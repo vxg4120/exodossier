@@ -199,7 +199,7 @@ export function RomanSky({ field }: { field: RomanField }) {
               ) : null}
             </Marker>
           ) : null}
-          <svg className="sky__marks" width={size} height={size} aria-hidden="true">
+          <svg className="sky__marks" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
             <text className="story-axis" x={size / 2} y={14} textAnchor="middle">
               N
             </text>
