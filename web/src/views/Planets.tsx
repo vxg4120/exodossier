@@ -83,9 +83,10 @@ function disagreeText(attributes: string[]): string {
   return attributes.map((a) => attributeLabel(a).replace(/ /g, "\u00a0")).join(", ");
 }
 
-// What the page is about stands next to the planet's name: with the disagreements in the last of
-// nine columns the table was 1,900 px wide, and a laptop showed everything but them. The host has
-// no column, because it is the planet's own name without the letter.
+// What the page is about stands next to the planet's name, and the archives next to that: with the
+// disagreements in the last of nine columns the table was 1,900 px wide, and a laptop showed
+// everything but them. The host has no column, because it is the planet's own name without the
+// letter.
 const COLUMNS: Column<FamousPlanet>[] = [
   {
     key: "name",
@@ -112,9 +113,6 @@ const COLUMNS: Column<FamousPlanet>[] = [
         <span className="muted">nothing</span>
       ),
   },
-  { key: "radius", header: "Radius (R⊕)", num: true, render: (p) => <RadiusCell planet={p} /> },
-  { key: "period", header: "Period (d)", num: true, render: (p) => fmtNum(p.period_days) },
-  { key: "disposition", header: "Disposition", render: (p) => <DispositionBadge disposition={p.disposition} /> },
   {
     key: "sources",
     header: "Archives",
@@ -129,6 +127,9 @@ const COLUMNS: Column<FamousPlanet>[] = [
         DASH
       ),
   },
+  { key: "disposition", header: "Disposition", render: (p) => <DispositionBadge disposition={p.disposition} /> },
+  { key: "radius", header: "Radius (R⊕)", num: true, render: (p) => <RadiusCell planet={p} /> },
+  { key: "period", header: "Period (d)", num: true, render: (p) => fmtNum(p.period_days) },
   {
     key: "facility",
     header: "Discovered by",

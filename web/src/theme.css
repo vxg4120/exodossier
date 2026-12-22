@@ -712,6 +712,41 @@ button {
 .dtable tbody tr.is-link:hover td:first-child {
   box-shadow: inset 2px 0 0 var(--signal);
 }
+/* a table that names its rows in the first column (DataTable's stickyFirst) keeps that column
+   pinned while the rest scrolls under it (ported from orbital): on a phone, and on any screen that
+   it does not fit. On paper nothing scrolls. */
+@media screen {
+  .table-wrap--sticky-first {
+    /* a control that scrolled under the pinned column comes back out from under it when it
+       takes the focus */
+    scroll-padding-inline-start: min(44vw, 320px);
+  }
+  .table-wrap--sticky-first th:first-child,
+  .table-wrap--sticky-first td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    max-width: min(44vw, 320px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    background: var(--surface);
+    box-shadow: 1px 0 0 var(--rule-2);
+  }
+  .table-wrap--sticky-first tbody tr:hover td:first-child {
+    background: var(--surface-2);
+  }
+  .table-wrap--sticky-first tbody tr.is-link:hover td:first-child {
+    background: var(--surface-3);
+    box-shadow: inset 2px 0 0 var(--signal), 1px 0 0 var(--rule-2);
+  }
+  /* the pinned cell sits above the row and its opaque background hides the row's focus ring, so
+     the ring is painted on the cell as well (with the hairline kept); after the hover rule, which
+     would otherwise win while the focused row is also hovered */
+  .table-wrap--sticky-first tbody tr:focus-visible td:first-child,
+  .table-wrap--sticky-first tbody tr.is-link:focus-visible td:first-child {
+    box-shadow: inset 0 0 0 1.5px var(--signal), 1px 0 0 var(--rule-2);
+  }
+}
 
 /* pager */
 .pager {
@@ -1892,38 +1927,6 @@ button {
   .dtable .result-note {
     min-width: 20ch;
     white-space: normal;
-  }
-  /* tables that name their rows in the first column (conflicts, light curves) keep that
-     column pinned while the rest scrolls under it (ported from orbital) */
-  .table-wrap--sticky-first {
-    /* a control that scrolled under the pinned column comes back out from under it when it
-       takes the focus */
-    scroll-padding-inline-start: 44vw;
-  }
-  .table-wrap--sticky-first th:first-child,
-  .table-wrap--sticky-first td:first-child {
-    position: sticky;
-    left: 0;
-    z-index: 1;
-    max-width: 44vw;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    background: var(--surface);
-    box-shadow: 1px 0 0 var(--rule-2);
-  }
-  .table-wrap--sticky-first tbody tr:hover td:first-child {
-    background: var(--surface-2);
-  }
-  .table-wrap--sticky-first tbody tr.is-link:hover td:first-child {
-    background: var(--surface-3);
-    box-shadow: inset 2px 0 0 var(--signal), 1px 0 0 var(--rule-2);
-  }
-  /* the pinned cell sits above the row and its opaque background hides the row's focus ring, so
-     the ring is painted on the cell as well (with the hairline kept); after the hover rule, which
-     would otherwise win while the focused row is also hovered */
-  .table-wrap--sticky-first tbody tr:focus-visible td:first-child,
-  .table-wrap--sticky-first tbody tr.is-link:focus-visible td:first-child {
-    box-shadow: inset 0 0 0 1.5px var(--signal), 1px 0 0 var(--rule-2);
   }
 }
 

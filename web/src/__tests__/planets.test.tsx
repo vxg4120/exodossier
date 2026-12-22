@@ -51,17 +51,18 @@ describe("famous planets list", () => {
     expect(withRange).toContain("claims span 1.5 to 1.8");
   });
 
-  it("puts what the sources disagree on, and the search spellings, next to the name", () => {
+  it("puts what the sources disagree on, and the archives, next to the name", () => {
     // in the last of nine columns the disagreements were off the screen of every laptop
     const html = render(
       <PlanetList
         planets={[{ ...base, aliases: ["Proxima b", "Proxima Centauri b"], conflicts: ["teff_k"] }]}
       />,
     );
-    const [first, second] = [...html.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1]);
+    const [first, second, third] = [...html.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1]);
     expect(first).toContain(base.name);
     expect(first).toContain("Proxima b, Proxima Centauri b");
     expect(second).toContain("Host\u00a0Teff");
+    expect(third).toContain(">NASA<");
   });
 
   it("never prints the same number at both ends of a radius range", () => {

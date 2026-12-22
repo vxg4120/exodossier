@@ -16,7 +16,7 @@ interface DataTableProps<Row> {
   /** With onRowClick, which rows actually link; the others render as plain rows (no link
       styling, not focusable, no handler). Every row links when omitted. */
   isLinkable?: (row: Row) => boolean;
-  /** Pin the first column while the rest scrolls sideways (phones only, see theme.css). */
+  /** Pin the first column while the rest scrolls sideways (theme.css). */
   stickyFirst?: boolean;
 }
 
