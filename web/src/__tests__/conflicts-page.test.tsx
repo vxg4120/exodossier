@@ -1,0 +1,241 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import period from "../api/fixtures/conflicts_period.json";
+import verdicts from "../api/fixtures/conflicts_disposition.json";
+import stats from "../api/fixtures/stats.json";
+import stories from "../api/fixtures/stories.json";
+import { Conflicts } from "../views/Conflicts";
+import { Overview } from "../views/Overview";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+type Answer = { rows: object[]; total: number; unfiltered_total?: number; as_of?: string };
+
+let host: HTMLDivElement;
+let root: Root;
+let go: NavigateFunction;
+let address: string;
+/** What the page asked the API for its rows, and what the API answers. */
+let asked: string[];
+const lastAsked = () => asked[asked.length - 1];
+let answer: (query: URLSearchParams) => Answer;
+let counts: typeof stats;
+
+function Shell() {
+  go = useNavigate();
+  const at = useLocation();
+  address = at.pathname + at.search;
+  return (
+    <Routes>
+      <Route path="/" element={<Overview />} />
+      <Route path="/conflicts" element={<Conflicts />} />
+      <Route path="*" element={null} />
+    </Routes>
+  );
+}
+const open = async (at: string) => {
+  root = createRoot(host);
+  await act(async () => root.render(<MemoryRouter initialEntries={[at]}><Shell /></MemoryRouter>));
+};
+const navigate = (to: string | number) => act(async () => (typeof to === "number" ? go(to) : go(to)));
+const press = (text: string) =>
+  act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent!.includes(text))!.click());
+const field = () => host.querySelector<HTMLInputElement>('input[type="search"]')!;
+const only = () => host.querySelector<HTMLInputElement>('input[type="checkbox"]');
+const count = () => host.querySelector(".listline__count")?.textContent;
+const file = () => [...host.querySelectorAll("a")].find((a) => a.textContent!.startsWith("Download"));
+/** Type into the filter and wait for the pause that sends it. */
+const type = async (text: string) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field(), text);
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => void (await vi.advanceTimersByTimeAsync(300)));
+};
+const row = (planet: string) =>
+  [...host.querySelectorAll("tbody tr")]
+    .map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent))
+    .find(([name]) => name!.startsWith(planet))!;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  host = document.body.appendChild(document.createElement("div"));
+  asked = [];
+  counts = stats;
+  // a list of 472, of which the filters leave three
+  answer = (query) => ({
+    rows: verdicts.rows.slice(0, query.has("q") || query.has("dramatic") ? 3 : 40),
+    total: query.has("q") || query.has("dramatic") ? 3 : 472,
+    unfiltered_total: 472,
+    as_of: "2026-12-22",
+  });
+  vi.stubGlobal("fetch", async (url: string) => {
+    const at = new URL(url, "http://exo.test");
+    if (at.pathname === "/api/conflicts") asked.push(at.search);
+    const answers: Record<string, unknown> = { "/api/stats": counts, "/api/stories": stories };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => answers[at.pathname] ?? answer(at.searchParams),
+    };
+  });
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("the filters of a conflict list", () => {
+  it("find a planet, from the first page on, and live in the address", async () => {
+    await open("/conflicts?page=3");
+    expect(count()).toBe("472 candidates");
+    await type("toi-1836 ");
+    expect(address).toBe("/conflicts?q=toi-1836+");
+    expect(lastAsked()).toBe("?type=disposition&q=toi-1836&limit=40&offset=0");
+    expect(count()).toBe("3 of 472 candidates");
+    // whoever is sent the link gets the same rows, and the field says why there are so few
+    await act(async () => root.unmount());
+    await open(address);
+    expect([field().value, count()]).toEqual(["toi-1836 ", "3 of 472 candidates"]);
+  });
+
+  it("keep the false positives that another catalog confirms, and Back takes the switch back", async () => {
+    await open("/conflicts?page=2");
+    await act(async () => only()!.click());
+    expect(address).toBe("/conflicts?dramatic=true");
+    expect(lastAsked()).toBe("?type=disposition&dramatic=true&limit=40&offset=0");
+    expect([only()!.checked, count()]).toEqual([true, "3 of 472 candidates"]);
+    await navigate(-1);
+    expect([address, only()!.checked]).toEqual(["/conflicts?page=2", false]);
+  });
+
+  it("go along to another list, except the switch, which only the dispositions have", async () => {
+    await open("/conflicts?dramatic=true&q=kepler");
+    await press("Planet radius");
+    expect(address).toBe("/conflicts?tab=radius&q=kepler");
+    expect(only()).toBeNull();
+    // the API refuses it for the other lists, so an address that asks for both must not pass it on
+    await navigate("/conflicts?tab=radius&dramatic=true");
+    expect(lastAsked()).toBe("?type=radius&limit=40&offset=0");
+    expect(count()).toBe("472 planets");
+  });
+
+  it("send a name that the list does not have to the search", async () => {
+    answer = () => ({ rows: [], total: 0, unfiltered_total: 472, as_of: "2026-12-22" });
+    await open("/conflicts?q=TOI-700%20d");
+    expect(count()).toBe("0 of 472 candidates");
+    expect(host.querySelector(".state__title")!.textContent).toBe("Nothing in this list for TOI-700 d");
+    expect(host.querySelector(".state a")!.getAttribute("href")).toBe("/search?q=TOI-700%20d");
+    expect(host.querySelector(".pager")).toBeNull();
+    expect(file()).toBeUndefined();
+  });
+
+  it("say by which name a row was found when it is not one of those it shows", async () => {
+    answer = () => ({ rows: [{ ...verdicts.rows[0], found_as: "KOI K03728.01" }], total: 1, unfiltered_total: 472 });
+    await open("/conflicts?q=koi-3728");
+    expect(row("Kepler-1517 b")[0]).toBe("Kepler-1517 bKOI K03728.01");
+  });
+
+  // the new page can meet the old API for a moment during a deploy
+  it("are not said to have worked when an API without them answers with the whole list", async () => {
+    answer = () => ({ rows: verdicts.rows, total: 472 });
+    await open("/conflicts?q=kepler");
+    expect(count()).toBe("472 candidates");
+    expect(host.querySelector(".listline")!.textContent).toContain("The filter does not work at the moment");
+    expect(file()).toBeUndefined();
+  });
+});
+
+describe("the CSV file", () => {
+  it("has the rows on the page and the pages after it: its filters, and their number", async () => {
+    await open("/conflicts?page=2");
+    expect(file()!.getAttribute("href")).toBe("/api/conflicts.csv?type=disposition");
+    expect(file()!.textContent).toBe("Download CSV (472 rows)");
+    await navigate("/conflicts?q=55+Cnc&dramatic=true");
+    expect(file()!.getAttribute("href")).toBe("/api/conflicts.csv?type=disposition&q=55+Cnc&dramatic=true");
+    expect(file()!.textContent).toBe("Download CSV (3 rows)");
+    // CSV has no place for a note, so the page says how old it is and whose data it holds
+    expect(host.querySelector(".listline p")!.textContent).toBe(
+      "3 of 472 candidates as of 2026-12-22, from the NASA Exoplanet Archive and ExoFOP",
+    );
+  });
+});
+
+describe("the list of periods", () => {
+  it("stands among the tabs with its count, and says where the longest is a multiple of the shortest", async () => {
+    answer = () => period;
+    await open("/conflicts?tab=period");
+    expect([...host.querySelectorAll(".tab")].map((t) => t.textContent)).toEqual([
+      "Disposition472", "Planet radius3,218", "Period371", "Host Teff768",
+    ]);
+    expect(asked).toEqual(["?type=period&limit=40&offset=0"]);
+    expect([...host.querySelectorAll("th")].map((h) => h.textContent)).toEqual([
+      "Candidate", "Spread", "Range (days)", "Host", "Who says what",
+    ]);
+    expect(row("TOI-2010 b")[2]).toBe("141.8 – 1,1358 times");
+    // 1 day against 3.8 is no multiple
+    expect(row("55 Cnc e")[2]).toBe("0.7365 – 2.808");
+  });
+});
+
+describe("the landing page", () => {
+  const links = () =>
+    [...host.querySelectorAll<HTMLAnchorElement>('a[href^="/conflicts"]')].map((a) => [
+      a.getAttribute("href"),
+      a.querySelector(".conflict-row__count")?.textContent ?? a.textContent,
+    ]);
+
+  it("counts every list and opens it, and sends who wants all the dramatic cases to just those", async () => {
+    counts = { ...stats, conflicts: { ...stats.conflicts, disposition_dramatic: 5 } };
+    await open("/");
+    expect(host.textContent).toContain("3,218 planet radii, 371 orbital periods and 768 host star");
+    expect(links()).toEqual([
+      ["/conflicts?tab=disposition", "472"],
+      ["/conflicts?tab=radius", "3,218"],
+      ["/conflicts?tab=period", "371"],
+      ["/conflicts?tab=teff", "768"],
+      ["/conflicts?dramatic=true", "all 5 in the conflict corpus →"],
+    ]);
+  });
+});
+
+/** VITE_API_MOCK=1 answers from files, by the API's rules. */
+describe("the offline lists", () => {
+  const offline = async () => {
+    vi.stubEnv("VITE_API_MOCK", "1");
+    vi.resetModules();
+    const client = await import("../api/client");
+    return async (...args: Parameters<typeof client.getConflicts>) => {
+      const page = client.getConflicts(...args);
+      await vi.advanceTimersByTimeAsync(200);
+      return page;
+    };
+  };
+  beforeEach(() => open("/elsewhere"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ["kepler 444", "radius", ["Kepler-444 e", "Kepler-444 c", "Kepler-444 f"]],
+    // a number counts from its beginning, with the catalog's word or without
+    ["TIC 2654", "period", ["TOI-2010 b"]],
+    ["26547036", "period", ["TOI-2010 b"]],
+    ["6547036", "period", []],
+  ] as const)("find %s in the list of the %s conflicts", async (q, list, names) => {
+    const page = await (await offline())(list, 40, 0, { q });
+    expect(page.rows.slice(0, 3).map((r) => r.target)).toEqual(names);
+    expect(page.unfiltered_total).toBe(40);
+  });
+
+  it("have the dramatic kind, a CSV file nowhere, and pages of what is left", async () => {
+    const get = await offline();
+    const { conflictsCsvUrl } = await import("../api/client");
+    const page = await get("disposition", 2, 2, { dramatic: true });
+    expect([page.rows.length, page.total]).toEqual([1, 3]);
+    expect(conflictsCsvUrl("disposition", {})).toBeNull();
+  });
+});

@@ -1,6 +1,6 @@
 name: CI
 
-# ExoDossier CI, the same three-job shape as orbital-economy-intelligence.
+# ExoDossier CI, the same four jobs as orbital-economy-intelligence.
 #
 #   lint-and-unit  — ruff + the network-free unit tests (no database). Fast gate: a broken import
 #                    or a logic error is caught in seconds, not after a container spins up.
@@ -9,7 +9,10 @@ name: CI
 #                    assert on the populated catalog and skip on this empty database; everything
 #                    else (schema, planted fixtures, API contracts, the MCP server's own
 #                    error paths) runs for real. No live network pulls ever happen here.
-#   web            — the SPA: pnpm install, the vitest unit tests, then tsc + vite build.
+#   web            — the SPA: pnpm install, the vitest unit tests, tsc + vite build, then the
+#                    Python tests that serve the built shell.
+#   image          — what the server runs: builds the Dockerfile, starts it with its own command on
+#                    an empty database of the server's version, and runs the nightly's steps in it.
 
 on:
   push:
@@ -106,3 +109,94 @@ jobs:
 
       - name: Type-check and build
         run: pnpm build
+
+      # The tests that serve the built SPA (the per-route head, the 404 shell, the root page)
+      # skip wherever web/dist is absent, which is every Python job above. They run here, on the
+      # build just made; REQUIRE_WEB_DIST turns a missing build into a failure, not a skip.
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Served-shell tests against the build
+        working-directory: .
+        env:
+          REQUIRE_WEB_DIST: "1"
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt -r requirements-api.txt
+          pytest -W error -rs tests/test_seo_head.py
+
+  # The jobs above have the development packages and the whole checkout. The server has neither, so
+  # a folder the Dockerfile does not copy, a package missing from its requirements files or a start
+  # command that fails would first show on the evening of a deploy.
+  image:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://oei:oei@localhost:5433/exo
+    services:
+      timescaledb:
+        # both apps' databases live in this server (orbital-economy-intelligence
+        # deploy/docker-compose.yml)
+        image: timescale/timescaledb:2.28.2-pg17
+        env:
+          POSTGRES_DB: exo
+          POSTGRES_USER: oei
+          POSTGRES_PASSWORD: oei
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U oei -d exo"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: docker build --tag exo-api .
+
+      - name: Start it with its own command, on an empty database
+        run: |
+          docker run --detach --name exo-api --network host --env DATABASE_URL exo-api
+          timeout 120 sh -c 'until curl -fsS localhost:8700/api/health; do sleep 1; done' ||
+            { docker logs exo-api; exit 1; }
+          docker logs exo-api
+          # "!!" is how the start command says that the database was not migrated
+          if docker logs exo-api 2>&1 | grep '^!!'; then exit 1; fi
+
+      - name: Run the nightly's steps in it
+        # as in orbital-economy-intelligence deploy/nightly-refresh.sh, without the pull from the
+        # network
+        run: |
+          docker exec exo-api python scripts/build_graph.py
+          docker exec exo-api python quality/report.py
+          docker exec exo-api python scripts/prune_snapshots.py --apply
+
+      - name: Look for a package or module that the image lacks
+        # In every file, because some are imported only when a function runs and the nightly's pull
+        # did not run above. quality/fp_scenarios.py belongs to the light-curve pipeline, which
+        # runs on a workstation.
+        run: |
+          docker exec --interactive exo-api python - <<'PY'
+          import ast, pathlib, sys
+          from importlib.util import find_spec
+
+          sys.path.insert(0, "scripts")
+          missing = set()
+          for file in pathlib.Path(".").glob("*/**/*.py"):
+              for node in ast.walk(ast.parse(file.read_text())):
+                  names = [a.name for a in node.names] if isinstance(node, ast.Import) else (
+                      [node.module] if isinstance(node, ast.ImportFrom) and not node.level else [])
+                  missing |= {f"{file}: {n}" for n in names if not find_spec(n.split(".")[0])}
+          missing = {m for m in missing if not m.startswith("quality/fp_scenarios.py: pipeline")}
+          sys.exit("\n".join(sorted(missing)) or 0)
+          PY
+
+      - name: Ask it for pages, the sitemap and data
+        run: |
+          for path in / /search /conflicts /planets /roman /followup /lightcurves /about \
+                      /sitemap.xml /robots.txt /og.png /api/stats /api/stories /api/conflicts \
+                      /api/roman /api/lightcurves/summary; do
+            curl -fsS -o /dev/null -w "%{http_code} %{content_type} $path\n" "localhost:8700$path"
+          done

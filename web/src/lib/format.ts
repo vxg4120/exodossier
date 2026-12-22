@@ -35,6 +35,16 @@ export function fmtNum(n: number | null | undefined, digits = 4): string {
   return sig.toLocaleString("en-US", { maximumFractionDigits: 6 });
 }
 
+/** A source's own number with every digit it gives, its thousands grouped and without the zeros a
+    table pads it with: "10693.48820000" is "10,693.4882". Anything else is left as it is. */
+export function fmtExact(value: string): string {
+  const m = /^(-?)0*(\d+)(?:\.(\d*))?$/.exec(value.trim());
+  if (!m) return value;
+  const [, sign, whole, rest = ""] = m;
+  const digits = rest.replace(/0+$/, "");
+  return `${sign}${whole.replace(/\B(?=(\d{3})+$)/g, ",")}${digits ? `.${digits}` : ""}`;
+}
+
 /** Render a resolved value that may be a string (disposition) or number. */
 export function fmtValue(v: string | number | null | undefined): string {
   if (v === null || v === undefined) return DASH;
@@ -51,4 +61,10 @@ export function fmtPct(n: number | null | undefined, digits = 1): string {
 export function fmtDate(iso: string | null | undefined): string {
   if (!iso) return DASH;
   return iso.slice(0, 10);
+}
+
+/** ISO timestamp as "YYYY-MM-DD HH:MM", in UTC as the sources give it, or em dash. */
+export function fmtDateTime(iso: string | null | undefined): string {
+  if (!iso) return DASH;
+  return iso.slice(0, 16).replace("T", " ");
 }

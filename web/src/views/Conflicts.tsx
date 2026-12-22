@@ -1,41 +1,61 @@
-import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { getConflicts, getStats } from "../api/client";
+import { useLayoutEffect, useRef } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { conflictsCsvUrl, getConflicts, getStats } from "../api/client";
 import type {
   BySourceDisposition,
   BySourceRange,
+  ConflictFilters,
   ConflictRow,
   ConflictsResponse,
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { useListParams } from "../hooks/useListParams";
+import { useSearchBox } from "../hooks/useSearchBox";
 import { fmtInt, fmtNum } from "../lib/format";
-import { CONFLICT_TABS, dramaticCounterpart, toConflictTab } from "../lib/conflicts";
+import { plural } from "../lib/stories";
+import { CONFLICT_TABS, dramaticCounterpart, type ConflictTab } from "../lib/conflicts";
 import { dispositionMeta } from "../lib/dispositions";
+import { planetPath } from "../lib/planetLink";
 import { Panel } from "../components/Panel";
 import { DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
 import { DispositionBadge } from "../components/DispositionBadge";
 import { Async, EmptyState } from "../components/States";
 
-const LIMIT = 40;
+const LIST = {
+  limit: 40,
+  filters: { tab: CONFLICT_TABS.map((t) => t.key), dramatic: ["false", "true"] },
+} as const;
 
 export function Conflicts() {
-  const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const tab = toConflictTab(params.get("tab"));
-  // One page offset per tab, so a tab change never first asks for the old page.
-  const [offsets, setOffsets] = useState<Record<string, number>>({});
-  const offset = offsets[tab] ?? 0;
-  const setOffset = (next: number) => setOffsets((o) => ({ ...o, [tab]: next }));
+  const list = useListParams(LIST);
+  const tab = CONFLICT_TABS.find((t) => t.key === list.filters.tab)!;
+  const q = list.q.trim();
+  // only this list has the dramatic kind, whatever an address asks of another
+  const verdicts = tab.key === "disposition";
+  const dramatic = verdicts && list.filters.dramatic === "true";
+  const [typed, setTyped] = useSearchBox(list.q, list.search);
 
   const stats = useApi(() => getStats(), []);
   // keep: the rows stay on screen, dimmed, while the next page loads, so the pager keeps focus;
   // keyed by the tab, so a tab change shows the loader, not the old tab's rows under new headers
-  const page = useApi<ConflictsResponse>(() => getConflicts(tab, LIMIT, offset), [tab, offset], {
-    keep: true,
-    keepKey: tab,
-  });
+  const page = useApi<ConflictsResponse>(
+    () => getConflicts(tab.key, LIST.limit, list.offset, { q, dramatic }),
+    [tab.key, list.offset, q, dramatic],
+    { keep: true, keepKey: tab.key },
+  );
   const counts = stats.data?.conflicts;
-  const open = (r: ConflictRow) => navigate(`/target/${r.candidate_id}`);
+  const open = (r: ConflictRow) => navigate(planetPath(r, r.target));
+
+  // on a phone the strip of tabs scrolls, and a link can open one that stands past its edge
+  const strip = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = strip.current!;
+    const { left, right } = box.getBoundingClientRect();
+    const at = box.querySelector(".is-active")!.getBoundingClientRect();
+    // 32px is the fade over the strip's right end (theme.css)
+    box.scrollLeft += Math.min(0, at.left - left) + Math.max(0, at.right + 32 - right);
+  }, [tab, counts]);
 
   return (
     <div className="view fadein">
@@ -51,16 +71,16 @@ export function Conflicts() {
       </header>
 
       <Panel title="Cross-source conflicts" flush>
-        <div className="tabs">
+        <div className="tabs" ref={strip}>
           {CONFLICT_TABS.map((t) => {
             const count = counts?.[t.statsKey];
             return (
               <button
                 key={t.key}
                 type="button"
-                className={`tab${tab === t.key ? " is-active" : ""}`}
-                aria-pressed={tab === t.key}
-                onClick={() => setParams({ tab: t.key })}
+                className={`tab${tab === t ? " is-active" : ""}`}
+                aria-pressed={tab === t}
+                onClick={() => list.openTab({ tab: t.key, dramatic: "false" })}
               >
                 {t.tabLabel}
                 {count !== undefined ? (
@@ -71,46 +91,142 @@ export function Conflicts() {
           })}
         </div>
 
-        <p className="conflict-headline">{CONFLICT_TABS.find((t) => t.key === tab)?.headline}</p>
+        <p className="conflict-headline">{tab.headline}</p>
+
+        <div className="listbar">
+          <div className="searchbar">
+            <span className="searchbar__prompt" aria-hidden="true">
+              ⌕
+            </span>
+            <input
+              type="search"
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              placeholder="Filter by planet or host"
+              aria-label="Filter the list by planet, host or catalog number"
+              maxLength={100}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </div>
+          {verdicts ? (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={dramatic}
+                onChange={(e) => list.openTab({ dramatic: e.target.checked ? "true" : "false" })}
+              />
+              False positive against confirmed only
+            </label>
+          ) : null}
+        </div>
 
         <Async state={page} loadingLabel="Loading conflicts" loadingRows={10}>
           {(data) => (
             <>
-              {pastTheEnd(data.rows.length, data.total) ? (
+              <ListLine tab={tab} data={data} filters={{ q, dramatic }} />
+              {data.total === 0 ? (
+                <NoRows q={q} dramatic={dramatic} />
+              ) : pastTheEnd(data.rows.length, data.total) ? (
                 // a page past the end: the list shrank since it was counted
                 <EmptyState
                   title="Nothing on this page"
                   message="The list changed since it was counted. Go back a page."
                 />
-              ) : tab === "disposition" ? (
-                <DataTable<ConflictRow>
-                  columns={DISPOSITION_COLS}
-                  rows={data.rows}
-                  rowKey={(r) => r.candidate_id}
-                  onRowClick={open}
-                  stickyFirst
-                />
               ) : (
                 <DataTable<ConflictRow>
-                  columns={numericCols(tab === "teff" ? "K" : "R⊕")}
+                  columns={verdicts ? DISPOSITION_COLS : numericCols(tab.unit!)}
                   rows={data.rows}
                   rowKey={(r) => r.candidate_id}
                   onRowClick={open}
                   stickyFirst
                 />
               )}
-              <Pager
-                offset={offset}
-                limit={LIMIT}
-                total={data.total}
-                shown={page.loading ? undefined : data.rows.length}
-                onOffset={setOffset}
-              />
+              {data.total > 0 ? (
+                <Pager
+                  offset={list.offset}
+                  limit={LIST.limit}
+                  total={data.total}
+                  shown={page.loading ? undefined : data.rows.length}
+                  onOffset={list.setOffset}
+                />
+              ) : null}
             </>
           )}
         </Async>
       </Panel>
     </div>
+  );
+}
+
+/** How much of the list the filters keep, the day and the sources of what it says, and the same
+    rows as a file. An API from before the filters does not count the whole list; it has not applied
+    them either, and has no file. */
+function ListLine({
+  tab,
+  data,
+  filters,
+}: {
+  tab: ConflictTab;
+  data: ConflictsResponse;
+  filters: ConflictFilters;
+}) {
+  const whole = data.unfiltered_total;
+  const filtered = Boolean(filters.q || filters.dramatic);
+  const csv = conflictsCsvUrl(tab.key, filters);
+  return (
+    <div className="listline">
+      <p>
+        {/* a status region: a screen reader hears what a filter leaves */}
+        <span className="listline__count" role="status">
+          {filtered && whole !== undefined
+            ? `${fmtInt(data.total)} of ${plural(whole, ...tab.row)}`
+            : plural(data.total, ...tab.row)}
+        </span>
+        {filtered && whole === undefined
+          ? ". The filter does not work at the moment, so this is the whole list."
+          : null}
+        {data.as_of ? ` as of ${data.as_of}, from the NASA Exoplanet Archive and ExoFOP` : null}
+      </p>
+      {csv && whole !== undefined && data.total > 0 ? (
+        <a className="btn" href={csv} download>
+          Download CSV ({plural(data.total, "row", "rows")})
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
+/** A list with nothing in it. For a name that was typed, mostly because the sources agree on it. */
+function NoRows({ q, dramatic }: { q: string; dramatic: boolean }) {
+  if (!q)
+    return (
+      <EmptyState
+        title="Nothing in this list"
+        message={
+          dramatic
+            ? "No catalog confirms what another calls a false positive."
+            : "The sources agree on every value they share."
+        }
+      />
+    );
+  return (
+    <EmptyState
+      title={
+        <>
+          Nothing in this list for <q className="state__q">{q}</q>
+        </>
+      }
+      message={
+        <>
+          {dramatic
+            ? "It has only false positives that another catalog confirms. "
+            : "Planets that the sources agree on are not in it. "}
+          <Link to={`/search?q=${encodeURIComponent(q)}`}>Search the whole catalog</Link> to see what
+          each source says.
+        </>
+      }
+    />
   );
 }
 
@@ -152,15 +268,26 @@ function BySourceRanges({ rows }: { rows: BySourceRange[] }) {
     be opened in a new tab and a screen reader hears where the row goes. */
 function TargetLink({ row }: { row: ConflictRow }) {
   return (
-    <Link to={`/target/${row.candidate_id}`} className="mono-hi" onClick={(e) => e.stopPropagation()}>
+    <Link to={planetPath(row, row.target)} className="mono-hi" onClick={(e) => e.stopPropagation()}>
       {row.target}
     </Link>
   );
 }
 
+/** The first column. A row that the filter found by another name says which. */
+function Candidate({ row }: { row: ConflictRow }) {
+  return (
+    <>
+      <TargetLink row={row} />
+      {row.found_as ? <span className="hint cell-note">{row.found_as}</span> : null}
+    </>
+  );
+}
+
+// What a list is about stands next to the pinned name: a phone has room for that and not for the
+// host as well, which mostly is the name without its letter.
 const DISPOSITION_COLS: Column<ConflictRow>[] = [
-  { key: "target", header: "Candidate", render: (r) => <TargetLink row={r} /> },
-  { key: "host", header: "Host", render: (r) => r.host },
+  { key: "target", header: "Candidate", render: (r) => <Candidate row={r} /> },
   {
     key: "resolved",
     header: "Resolved",
@@ -177,6 +304,7 @@ const DISPOSITION_COLS: Column<ConflictRow>[] = [
         </span>
       ) : null,
   },
+  { key: "host", header: "Host", render: (r) => r.host },
   {
     key: "who",
     header: "Who says what",
@@ -186,8 +314,7 @@ const DISPOSITION_COLS: Column<ConflictRow>[] = [
 
 function numericCols(unit: string): Column<ConflictRow>[] {
   return [
-    { key: "target", header: "Candidate", render: (r) => <TargetLink row={r} /> },
-    { key: "host", header: "Host", render: (r) => r.host },
+    { key: "target", header: "Candidate", render: (r) => <Candidate row={r} /> },
     {
       key: "spread",
       header: "Spread",
@@ -206,9 +333,13 @@ function numericCols(unit: string): Column<ConflictRow>[] {
         r.min == null || r.max == null ? (
           <span className="dash">—</span>
         ) : (
-          <span className="num">{`${fmtNum(r.min)} – ${fmtNum(r.max)}`}</span>
+          <>
+            <span className="num">{`${fmtNum(r.min)} – ${fmtNum(r.max)}`}</span>
+            {r.times ? <span className="hint cell-note">{r.times} times</span> : null}
+          </>
         ),
     },
+    { key: "host", header: "Host", render: (r) => r.host },
     {
       key: "who",
       header: "Who says what",

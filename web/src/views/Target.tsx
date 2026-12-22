@@ -1,13 +1,23 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
-import { getFamousPlanets, getTarget } from "../api/client";
+import { getFamousPlanets } from "../api/client";
 import type { FamousPlanet, Identifier, Sibling, TargetDetail } from "../api/types";
 import { useApi } from "../hooks/useApi";
-import { fmtNum } from "../lib/format";
-import { dispositionMeta } from "../lib/dispositions";
+import { useTarget } from "../hooks/useTarget";
+import { DASH } from "../lib/format";
+import { archiveLinks } from "../lib/archives";
+import { attributeLabel } from "../lib/attributes";
+import { onlySource, severalSolutions } from "../lib/claims";
+import { claimsCsv, csvName, downloadCsv } from "../lib/claimsCsv";
+import { dispositionMeta, sourceName } from "../lib/dispositions";
 import { famousEntry } from "../lib/famous";
+import { planetPath } from "../lib/planetLink";
+import { discoveredLine, lightYears } from "../lib/roman";
+import { isDrawn, StripKey } from "../components/ClaimStrip";
 import { Panel } from "../components/Panel";
 import { DispositionBadge } from "../components/DispositionBadge";
+import { Qualified } from "../components/Qualified";
+import { RomanPanel } from "../components/RomanPanel";
 import { SourceBadge } from "../components/SourceBadge";
 import { WhoSaysWhat } from "../components/WhoSaysWhat";
 import { Async } from "../components/States";
@@ -49,7 +59,7 @@ export function followupHref(
 
 export function Target() {
   const { id = "" } = useParams<{ id: string }>();
-  const detail = useApi<TargetDetail>(() => getTarget(id), [id]);
+  const detail = useTarget(id);
   // only for the link back to /planets: a failed or slow list leaves the dossier as it was
   const famous = useApi(() => getFamousPlanets(), []);
 
@@ -74,24 +84,27 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
   useDocumentTitle(candidate.name ? `${candidate.name} · ExoDossier` : undefined);
   const nConflict = detail.conflict_attributes.length;
   const crosswalk = useMemo(() => groupBySource(detail.identifiers), [detail.identifiers]);
+  const elsewhere = archiveLinks(detail);
+  const discovered = discoveredLine(detail.discovery);
+  const only = onlySource(detail.attributes);
+  // what the verdict on the badge leaves out: that NASA has dropped the planet, or what an unusual
+  // word means
+  const verdict = dispositionMeta(candidate.disposition).title;
 
   return (
     <div className="stack">
-      {/* the chapter head every route opens with (Fraunces narrates); the candidate's name is
-          the dossier's own heading below it, not the page title */}
+      {/* the chapter head every route opens with (Fraunces narrates). Here it is no heading: the
+          page is about the planet on the card below, whose name is the h1, the words a screen
+          reader says when a link to the planet opens */}
       <header className="vhead">
         <div>
-          <h1 className="vhead__title">Target</h1>
+          <p className="vhead__title">Target</p>
           <p className="vhead__desc">Every source&rsquo;s claim about one candidate, before resolution.</p>
         </div>
         <div className="inline">
           <Link to="/search" className="hint back-link">
             ‹ Search
           </Link>
-          <span className="hint" aria-hidden="true">
-            ·
-          </span>
-          <span className="hint">candidate #{candidate.candidate_id}</span>
           {famous ? (
             <>
               <span className="hint" aria-hidden="true">
@@ -107,11 +120,15 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
 
       <div className={`idhead${nConflict > 0 ? " is-conflict" : ""}`}>
         <div>
-          <h2 className="idhead__name">{candidate.name}</h2>
+          <h1 className="idhead__name">{candidate.name}</h1>
           <div className="idhead__host">
             host <span className="mono-hi">{star.name}</span>
-            {star.tic_id ? <span className="muted"> · TIC {star.tic_id}</span> : null}
+            {/* most hosts of a candidate have no other name than their TIC number */}
+            {star.tic_id && star.name !== `TIC ${star.tic_id}` ? (
+              <span className="muted"> · TIC {star.tic_id}</span>
+            ) : null}
           </div>
+          {discovered ? <div className="idhead__host">{discovered}</div> : null}
           <div className="idhead__badges">
             <DispositionBadge disposition={candidate.disposition} />
             {nConflict > 0 ? (
@@ -120,18 +137,20 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
                 {nConflict} conflicting {nConflict === 1 ? "attribute" : "attributes"}
               </span>
             ) : (
-              <span className="badge">sources agree</span>
+              <span className="badge">
+                {only ? `one source: ${sourceName(only)}` : "no disagreement recorded"}
+              </span>
             )}
           </div>
+          {detail.not_in_planet_tables ? (
+            <p className="idhead__note">
+              NASA&rsquo;s planet tables do not list this planet; only its Kepler table calls it
+              confirmed.
+            </p>
+          ) : null}
+          {verdict ? <p className="idhead__note">{verdict}.</p> : null}
         </div>
-        <div className="kv">
-          <KV k="Period (d)" v={fmtNum(candidate.period_days)} />
-          <KV k="Radius (R⊕)" v={fmtNum(candidate.planet_radius_re)} />
-          <KV k="Host Teff (K)" v={fmtNum(star.teff_k)} />
-          <KV k="Host R (R☉)" v={fmtNum(star.rstar_rsun)} />
-          <KV k="RA (deg)" v={star.ra_deg == null ? "—" : star.ra_deg.toFixed(4)} />
-          <KV k="Dec (deg)" v={star.dec_deg == null ? "—" : star.dec_deg.toFixed(4)} />
-        </div>
+        <KeyValues detail={detail} />
       </div>
 
       {star.ra_deg != null && star.dec_deg != null ? (
@@ -155,13 +174,46 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
         }
         flush
       >
-        <WhoSaysWhat attributes={detail.attributes} />
+        <div className="claims-bar">
+          {detail.attributes.some(isDrawn) ? <StripKey /> : null}
+          <button
+            type="button"
+            className="btn"
+            onClick={() => downloadCsv(csvName(candidate.name), claimsCsv(detail.attributes))}
+          >
+            Download CSV
+          </button>
+        </div>
+        <WhoSaysWhat attributes={detail.attributes} method={detail.discovery?.method} />
         <p className="conflict-headline" style={{ borderTop: "1px solid var(--rule)", borderBottom: "none" }}>
-          Highlighted rows are attributes where the catalogs disagree. Values are the per-source
-          claims; &ldquo;Resolved&rdquo; is the graph&rsquo;s current canonical winner — surfaced,
-          not adjudicated.
+          Highlighted rows are attributes where the catalogs disagree. &ldquo;Resolved&rdquo; is the
+          value this site shows first: its pick among the claims, not a verdict.
+          {detail.attributes.some((g) => g.assertions.some((a) => a.set_aside)) ? (
+            <>
+              {" "}
+              A claim that is &ldquo;set aside&rdquo; does not count as a disagreement; the list it
+              stands in says why.
+            </>
+          ) : null}
+          {detail.discovery?.method === "Microlensing" && severalSolutions(detail.attributes) ? (
+            <>
+              {" "}
+              This planet was found by microlensing: several solutions can fit one light curve, and a
+              paper lists them all, so a range from one paper is nobody&rsquo;s error.
+            </>
+          ) : null}
         </p>
       </Panel>
+
+      {detail.roman ? (
+        // not by the candidate's number: it changes with every nightly rebuild, and a page left open
+        // over one would list the files of another star
+        <RomanPanel
+          ident={candidate.preferred_id ?? candidate.name}
+          star={star.name}
+          coverage={detail.roman}
+        />
+      ) : null}
 
       <Panel
         title="Identifier crosswalk"
@@ -183,7 +235,32 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
             ))}
           </div>
         ))}
+        {elsewhere.length > 0 ? (
+          <div className="crosswalk-src">
+            <div className="crosswalk-src__head">
+              <span className="hint">On the archives&rsquo; own sites</span>
+            </div>
+            <ul className="archive-links">
+              {elsewhere.map(({ site, what, href }) => (
+                <li key={href}>
+                  <a href={href} target="_blank" rel="noreferrer noopener">
+                    {what} at {site === "ExoFOP" ? site : `the ${site}`}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </Panel>
+
+      {(detail.same_signal ?? []).map((s) => (
+        <p className="footnote" key={s.candidate_id}>
+          Same signal, also listed as{" "}
+          <Link to={planetPath(s, s.name)}>{s.name}</Link>
+          {s.tic_id ? ` (TIC ${s.tic_id})` : ""}
+          {s.disposition ? `: ${dispositionMeta(s.disposition).label.toLowerCase()}` : ""}
+        </p>
+      ))}
 
       {detail.sibling_candidates.length > 0 ? (
         <Panel
@@ -192,7 +269,7 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
           flush
         >
           {detail.sibling_candidates.map((s) => (
-            <Link key={s.candidate_id} to={`/target/${s.candidate_id}`} className="assert-line">
+            <Link key={s.candidate_id} to={planetPath(s, s.name)} className="assert-line">
               <span className="assert-val mono-hi">{s.name}</span>
               <DispositionBadge disposition={s.disposition} />
             </Link>
@@ -203,11 +280,50 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
   );
 }
 
-function KV({ k, v }: { k: string; v: string }) {
+/** The figures a visitor looks for first: the planet's, then the star's, then where it is. The
+    ones a source rarely gives (mass, orbit size, host mass, distance) appear only when there is
+    a value, so a candidate with a bare transit does not open with a row of dashes. */
+function KeyValues({ detail: { candidate, star, discovery } }: { detail: TargetDetail }) {
+  const planet = (attribute: string, value: number | null | undefined) => (
+    <Qualified attribute={attribute} value={value} qualifier={candidate.qualifiers?.[attribute]} />
+  );
+  const host = (attribute: string, value: number | null | undefined) => (
+    <Qualified attribute={attribute} value={value} qualifier={star.qualifiers?.[attribute]} />
+  );
+  return (
+    <div className="kv">
+      <KV k="Period (d)">{planet("period_days", candidate.period_days)}</KV>
+      <KV k="Radius (R⊕)">{planet("planet_radius_re", candidate.planet_radius_re)}</KV>
+      {candidate.planet_mass_me != null ? (
+        <KV k="Mass (M⊕)">{planet("planet_mass_me", candidate.planet_mass_me)}</KV>
+      ) : null}
+      {candidate.semi_major_axis_au != null ? (
+        <KV k={`${attributeLabel("semi_major_axis_au", discovery?.method)} (au)`}>
+          {planet("semi_major_axis_au", candidate.semi_major_axis_au)}
+        </KV>
+      ) : null}
+      <KV k="Host Teff (K)">{host("teff_k", star.teff_k)}</KV>
+      <KV k="Host R (R☉)">{host("rstar_rsun", star.rstar_rsun)}</KV>
+      {star.mstar_msun != null ? (
+        <KV k="Host mass (M☉)">{host("mstar_msun", star.mstar_msun)}</KV>
+      ) : null}
+      {star.distance_pc != null ? (
+        <KV k="Distance (pc)">
+          {host("distance_pc", star.distance_pc)}{" "}
+          <span className="qual">{lightYears(star.distance_pc)}</span>
+        </KV>
+      ) : null}
+      <KV k="RA (deg)">{star.ra_deg == null ? DASH : star.ra_deg.toFixed(4)}</KV>
+      <KV k="Dec (deg)">{star.dec_deg == null ? DASH : star.dec_deg.toFixed(4)}</KV>
+    </div>
+  );
+}
+
+function KV({ k, children }: { k: string; children: ReactNode }) {
   return (
     <div className="kv__item">
       <span className="kv__k">{k}</span>
-      <span className="kv__v">{v}</span>
+      <span className="kv__v">{children}</span>
     </div>
   );
 }

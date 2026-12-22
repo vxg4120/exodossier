@@ -4,7 +4,7 @@
 **Owner:** Vib
 **Repos touched:** space (web/, api/), exodossier (web/, api/)
 **Branch:** `landing/stories-20261016` in both repos (worktrees `space-wt-stories`, `exodossier-wt-stories`)
-**Last updated:** 2026-10-16
+**Last updated:** 2026-12-22
 
 ## Goal
 Vib asked for landing pages that "use the data to tell stories of what's happened/happening
@@ -33,7 +33,7 @@ note on how the numbers were made. The existing technical panels stay, below a d
   the reentry panel's "first-generation Starlink" count uses the name prefix `Starlink V1.0`,
   which is how GCAT names that cohort; it is labelled as a name match.
 - 2026-10-16 (Claude): **Exo change stories diff the retained raw snapshots.** The exo graph is
-  rebuilt nightly with TRUNCATE, so it has no history; the raw_* tables keep the first OK run of
+  rebuilt from scratch every night, so it has no history; the raw_* tables keep the first OK run of
   each month plus the newest three (scripts/prune_snapshots.py). Runs are looked up dynamically
   by date, never hard-coded ids.
 
@@ -82,11 +82,15 @@ payloads have an owner with a non-null operator_class; constellation series stop
 ### Exo `GET /api/stories` (exodossier/api/routers/stories.py, RefreshingCache, warmed in lifespan)
 ```
 {
-  as_of: "YYYY-MM-DD",
+  as_of: "YYYY-MM-DD",                              // the older of the two sources' newest snapshots
   confirmed: {series: [{date, count}],              // one point per retained pscomppars snapshot
               baseline_date, added_since_baseline, removed_since_baseline,
-              newest: [{pl_name, host, facility, radius_re, period_days, first_seen}],  // up to 12, newest first
-              sizes: [{bin, count}],                // planets added since baseline, by radius bin
+              newest_more,                          // planets not in newest that have its last date
+              newest: [{pl_name, host, facility, radius_re, radius_qualifier, period_days,
+                        period_qualifier, first_seen}],   // up to 12, newest first; a qualifier is
+                                                // null for a measurement, else calculated |
+                                                // upper_limit | lower_limit
+              sizes: [{bin, count}],                // planets added since baseline, by measured radius
               facilities: [{facility, count}],      // planets added since baseline
               records: {smallest, shortest_period, longest_period}},  // among planets added since baseline
   toi_verdicts: {from_date, to_date, transitions: [{from, to, count}],
@@ -96,8 +100,15 @@ payloads have an owner with a non-null operator_class; constellation series stop
   toi_alerts_monthly: [{month, count}]              // "Date TOI Alerted (UTC)", 15 months
 }
 ```
+A row of `newest` also has `last_absent`, the last snapshot without the planet, and `released`, the
+day the Archive released it as confirmed: the first of its dates from `last_absent` to
+`first_seen`. The list is ordered by `released`, or by `first_seen` where that is null, because the
+pull did not carry the dates (none did before 2026-12-22) or none of them is from that interval.
+
 Radius bins: Earth-size < 1.25 Re, super-Earth 1.25 to 2, sub-Neptune 2 to 4, Neptune-size 4 to 6,
-giant >= 6, unknown radius.
+giant >= 6, no measured radius. Since 2026-12-22 a radius the Archive calculated from the mass, or a
+limit, is in the last bin and cannot be the smallest planet on record; a period that is a limit
+cannot be the shortest or the longest year.
 
 ## Edge cases
 - A source with fewer than two retained snapshots: exo change blocks return empty transitions and
@@ -188,7 +199,9 @@ giant >= 6, unknown radius.
 - 2026-10-16 (Claude) pscomppars fills `pl_rade` from a mass-radius relation for planets that
   were not seen to transit, so the size bins mix measured and estimated radii; the panel says so.
   Most of the 55 new "giants" since Jul 15 are TESS transits (35), but microlensing and RV planets
-  (KMTNet, MOA, OGLE, Keck, Gaia) carry estimated radii.
+  (KMTNet, MOA, OGLE, Keck, Gaia) carry estimated radii. *Superseded on 2026-12-22: the pull now
+  carries the Archive's citation for each value, so the bins hold measured radii only and the rest
+  are counted under "No measured radius" (docs/specs/roman.md).*
 - 2026-10-16 (Claude, exo review fixes) `/api/stories` is the first API reader of the raw tables,
   so docs/specs/raw-retention.md now names it: the monthly keepers must stay and `KEEP_LATEST`
   must stay at 2 or more, both pinned in tests/test_prune_snapshots.py. A refresh that finds a
@@ -199,3 +212,20 @@ giant >= 6, unknown radius.
   and duplicate keys, so every query drops NULL `pl_name`/`toi` and keeps one row per name per
   run (lowest `raw_id`), and two OK pulls on one UTC date collapse to the newer one. The live
   payload was identical before and after these changes.
+- 2026-12-22 (Claude, exo) "First seen" was the date of the oldest retained snapshot that lists a
+  planet. Between the first of the month and the newest three pulls nothing is retained, so that
+  date moved forward every night: planets NASA had released on Dec 3, 10 and 17 were all "First
+  seen Dec 20" on Dec 22, and would have read Dec 21 the day after. The list now shows and sorts by
+  the Archive's own `releasedate` (from the `ps` pull, over a planet's 'Published Confirmed' rows
+  only: most TESS planets also have an older row from when they were candidates). A date counts
+  when it lies between the last snapshot without the planet and the first with it. Taking the
+  earliest one gave 14, 20, 24, 73, 23 and 19 arrivals for the intervals in which the snapshots
+  counted 14, 21, 23, 76, 23 and 16. NASA's news page explains the difference: KOI-319 b joined on
+  Aug 20, but a paper on it had been entered as confirmed in 2016; TOI-4499 b, TOI-5493 b and
+  TOI-5968 b joined on Oct 8 and carry a Dec 3 date since a correction; and HD 114082 b, on the
+  list for years, carries a Sep 3 date for the same reason. The Archive releases about once a week,
+  many planets at a time, so the 12-row cut usually falls inside one day; the page then says how
+  many more that day had.
+- 2026-12-22 (Claude, exo) `as_of` was the newer of the two sources' newest snapshots, so a feed
+  that had stopped would have passed for current. It is the older one now, and the TOI panel names
+  the date of its own snapshot.

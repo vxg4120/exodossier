@@ -32,7 +32,7 @@ def _locs(body: str, tag: str = "url") -> list[str]:
 
 def test_static_paths_are_the_indexable_sections():
     assert sitemap.static_paths() == [
-        "/", "/search", "/conflicts", "/planets", "/lightcurves", "/followup", "/about",
+        "/", "/search", "/conflicts", "/planets", "/roman", "/lightcurves", "/followup", "/about",
     ]
 
 

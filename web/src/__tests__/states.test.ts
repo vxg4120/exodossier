@@ -14,6 +14,9 @@ describe("visitorMessage", () => {
   it("maps the status line the client throws", () => {
     expect(visitorMessage("404 Not Found for /target/x")).toMatch(/Nothing in the catalog/);
     expect(visitorMessage("502 Bad Gateway for /stats")).toMatch(/on its side/);
+    expect(visitorMessage("503 the catalog is unavailable for /stats")).toBe(
+      "The API hit an error on its side. Retry in a moment.",
+    );
     expect(visitorMessage("422 Unprocessable Content for /twoskies/passes")).toBe(
       "The API turned the request down (status 422).",
     );

@@ -1,10 +1,11 @@
 """The politeness/ledger core. Every network pull in ingest/ goes through here.
 
-Ported from the satellite platform's ingest/runlog.py. `polite_get` is the single choke point:
+Ported from the satellite platform's ingest/runlog.py. `begin_unless_fresh` is the choke point:
 it checks the `ingest_run` ledger for a recent successful pull of the same source+endpoint and
-skips (logging `skipped_fresh`) if one exists within `min_interval`. Otherwise it performs the
-HTTP GET, tags the ingest_run row it created with the response so the caller can finish the run
-once it knows how many rows it landed.
+skips (logging `skipped_fresh`) if one exists within `min_interval`. A one-request pull goes
+through `polite_get`, which performs the HTTP GET and tags the ingest_run row it created with the
+response so the caller can finish the run once it knows how many rows it landed. A pull that
+takes several requests (ingest/roman.py) opens its run itself and finishes it at the end.
 
 Callers are responsible for calling `finish_run(..., status="ok")` once they've parsed and landed
 the payload — `polite_get` only owns the fetch, the skip check, and the error path.
@@ -69,6 +70,18 @@ def fresh_within(conn, source: str, endpoint: str, interval: dt.timedelta) -> bo
         return cur.fetchone() is not None
 
 
+def begin_unless_fresh(conn, source: str, endpoint: str, min_interval: dt.timedelta) -> int | None:
+    """Open a ledger row for a pull that is due and return its id; when an `ok` run is recent
+    enough, log a `skipped_fresh` row instead and return None (the caller then makes no
+    request)."""
+    fresh = fresh_within(conn, source, endpoint, min_interval)
+    run_id = start_run(conn, source, endpoint)
+    if fresh:
+        finish_run(conn, run_id, rows=0, bytes_dl=0, status="skipped_fresh")
+        return None
+    return run_id
+
+
 def polite_get(
     conn,
     source: str,
@@ -84,12 +97,10 @@ def polite_get(
     downloaded). Returns None if a fresh `ok` run already exists (a `skipped_fresh` row is logged
     for visibility, but no HTTP call is made). Raises and logs an `error` row on HTTP failure.
     """
-    if fresh_within(conn, source, endpoint, min_interval):
-        run_id = start_run(conn, source, endpoint)
-        finish_run(conn, run_id, rows=0, bytes_dl=0, status="skipped_fresh")
+    run_id = begin_unless_fresh(conn, source, endpoint, min_interval)
+    if run_id is None:
         return None
 
-    run_id = start_run(conn, source, endpoint)
     headers = dict(requests_kwargs.pop("headers", None) or {})
     headers.setdefault("User-Agent", USER_AGENT)
     try:

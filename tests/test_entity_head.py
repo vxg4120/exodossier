@@ -43,9 +43,9 @@ SHELL = f"""<!doctype html>
 </head><body><div id="root"></div></body></html>"""
 
 
-def _claim(attribute, source, value, canon=None):
-    return {"attribute": attribute, "source": source, "value": value,
-            "canonical_disposition": canon}
+def _claim(attribute, source, value, canon=None, qualifier=None, set_aside=None):
+    return {"attribute": attribute, "source": source, "value": value, "set_aside": set_aside,
+            "canonical_disposition": canon, "qualifier": qualifier}
 
 
 def _facts(**over):
@@ -77,6 +77,7 @@ def _facts(**over):
             {"id_type": "name", "id_value": "TOI-700", "owner": "star"},
             {"id_type": "tic", "id_value": "150428135", "owner": "star"},
         ],
+        "qualifiers": {},
         "conflict_attributes": ["disposition", "planet_radius_re"],
     }
     return {**facts, **over}
@@ -147,7 +148,131 @@ def test_an_undisputed_planet_gets_its_facts_and_no_disagreement_phrase():
     assert "disagree" not in d
     assert d.startswith("Disposition by source: the NASA Archive: confirmed.")
     assert "Orbital period 37.4 days." in d
-    assert "Discovered by Transiting Exoplanet Survey Satellite (TESS)." in d
+    assert "Discovery credited to Transiting Exoplanet Survey Satellite (TESS)." in d
+
+
+# ---- values that are not measurements -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("attribute", "value", "qualifier", "text"),
+    [
+        ("planet_radius_re", 1.073, None, "radius of 1.07 Earth radii"),
+        ("planet_radius_re", 14.1, "calculated", "estimated radius of 14.1 Earth radii"),
+        ("planet_mass_me", 146.0, "msini", "minimum mass of 146 Earth masses"),
+        ("planet_mass_me", 3.0, "upper_limit", "mass of less than 3 Earth masses"),
+        ("period_days", 5000.0, "lower_limit", "orbital period of more than 5000 days"),
+    ],
+)
+def test_a_value_is_said_as_the_kind_of_number_it_is(attribute, value, qualifier, text):
+    assert entity_head.said(attribute, value, qualifier) == text
+
+
+def test_the_description_gives_the_measured_radius_not_the_archives_estimate():
+    claims = [_claim("planet_radius_re", "pscomppars", "13.2", qualifier="calculated"),
+              _claim("planet_radius_re", "ps", "21.3")]
+    d = description_for(_facts(claims=claims, conflict_attributes=[]))
+    assert "Radius: 21.3 Earth radii (the NASA Archive)." in d
+    assert "13.2" not in d
+
+
+def test_the_text_leaves_out_the_claims_that_do_not_count():
+    """TRAPPIST-1 b: NASA's own label for one set of values made its table disagree with itself,
+    and the Sun's temperature stood in the range of its host's."""
+    d = description_for(_facts(
+        claims=[_claim("disposition", "ps", "Published Confirmed", "CONFIRMED"),
+                _claim("disposition", "ps", "Published Candidate", "CANDIDATE",
+                       set_aside="solution_label"),
+                _claim("planet_radius_re", "ps", "1.1"),
+                _claim("planet_radius_re", "ps", "4283", set_aside="superseded_table"),
+                _claim("teff_k", "ps", "2566"), _claim("teff_k", "pscomppars", "2990"),
+                _claim("teff_k", "exofop_toi", "5780", set_aside="tess_default")],
+        conflict_attributes=["teff_k"]))
+    assert "the NASA Archive: confirmed. Radius: 1.1 Earth radii (the NASA Archive)." in d
+    assert "Host Teff: 2566 to 2990 K (the NASA Archive)." in d
+
+
+def test_a_radius_larger_than_the_suns_is_given_with_its_source_when_it_is_the_only_one():
+    """Hundreds of false positives are stars, and a star's size is what the KOI table gives them."""
+    d = description_for(_facts(conflict_attributes=[], planet_radius_re=412.0, claims=[
+        _claim("planet_radius_re", "koi", "412", set_aside="larger_than_sun")]))
+    assert "Radius: 412 Earth radii (the Kepler KOI table)." in d
+
+
+def test_a_planet_only_the_koi_table_lists_says_so_after_its_first_sentence():
+    said = {flag: [b.get("text") for b in entity_head.dossier_body(
+        _facts(not_in_planet_tables=flag))["blocks"]] for flag in (True, False)}
+    assert said[True][1] == entity_head.NOT_IN_PLANET_TABLES
+    assert entity_head.NOT_IN_PLANET_TABLES not in said[False]
+
+
+def test_a_planet_known_by_its_mass_is_described_by_its_mass():
+    """A microlensing planet: a mass, no period, and a radius nobody measured."""
+    guess = _claim("planet_radius_re", "pscomppars", "2.35", qualifier="calculated")
+    facts = _facts(claims=[guess], conflict_attributes=[], planet_radius_re=2.35,
+                   planet_mass_me=5.5, qualifiers={"planet_radius_re": "calculated"},
+                   period_days=None,
+                   disc_facility="OGLE", disc_year=2005, discovery_method="Microlensing",
+                   distance_pc=6600.0)
+    d = description_for(facts)
+    assert "Mass of 5.5 Earth masses." in d
+    assert "2.35" not in d and "Orbital period" not in d
+    assert "Discovered in 2005 by microlensing, credited to OGLE." in d
+    assert "Distance 6600 parsecs (21,500 light-years)." in d
+
+
+def test_with_no_mass_the_estimated_radius_is_given_and_called_one():
+    facts = _facts(claims=[], conflict_attributes=[], planet_radius_re=14.1, planet_mass_me=None,
+                   qualifiers={"planet_radius_re": "calculated"})
+    assert "Estimated radius of 14.1 Earth radii." in description_for(facts)
+    # a mass the Archive worked out from the radius is no better evidence than the radius
+    facts = _facts(claims=[], conflict_attributes=[], planet_radius_re=1.5, planet_mass_me=3.6,
+                   qualifiers={"planet_radius_re": "upper_limit", "planet_mass_me": "calculated"})
+    assert "Radius of less than 1.5 Earth radii." in description_for(facts)
+
+
+def test_an_orbital_period_that_is_a_limit_says_so():
+    facts = _facts(conflict_attributes=[], claims=[], period_days=8000.0,
+                   qualifiers={"period_days": "lower_limit"})
+    assert "Orbital period more than 8000 days." in description_for(facts)
+
+
+def test_a_host_temperature_that_is_a_limit_says_so():
+    """PSR J1719-1438 is a pulsar: the Archive's 4500 K is a ceiling, not its temperature."""
+    facts = _facts(conflict_attributes=[], claims=[], teff_k=4500.0,
+                   qualifiers={"teff_k": "upper_limit"})
+    assert "Host Teff less than 4500 K." in description_for(facts)
+
+
+@pytest.mark.parametrize(
+    ("facts", "text"),
+    [
+        ({"disc_facility": "OGLE", "disc_year": 2005, "discovery_method": "Microlensing"},
+         "Discovered in 2005 by microlensing, credited to OGLE."),
+        ({"disc_facility": "Multiple Observatories", "disc_year": 2017,
+          "discovery_method": "Transit"},
+         "Discovered in 2017 by transit, credited to several observatories."),
+        ({"disc_facility": "Kepler"}, "Discovery credited to Kepler."),
+        ({"disc_year": 1995, "discovery_method": "Radial Velocity"},
+         "Discovered in 1995 by radial velocity."),
+        ({}, None),
+    ],
+)
+def test_who_discovered_it_from_whatever_is_on_record(facts, text):
+    assert entity_head.discovered(facts) == text
+
+
+@pytest.mark.parametrize(
+    ("pc", "text"),
+    [
+        (12.43, "Distance 12.4 parsecs (40.5 light-years)."),
+        (552.0, "Distance 552 parsecs (1,800 light-years)."),
+        (8500.0, "Distance 8500 parsecs (27,700 light-years)."),
+        (None, None),
+    ],
+)
+def test_a_distance_is_given_in_both_units_to_three_figures(pc, text):
+    assert entity_head.distance({"distance_pc": pc}) == text
 
 
 def test_the_description_is_cut_at_a_sentence():
@@ -372,6 +497,24 @@ def test_a_graph_rebuild_drops_every_cached_head(monkeypatch, fake_db):
 
 
 @pytest.mark.usefixtures("_cold_head_cache")
+def test_a_head_read_before_a_rebuild_is_not_kept_after_it(monkeypatch, fake_db):
+    """The rebuild waits for no reader: a lookup under way when it commits still reads the graph
+    from before, and another request may notice the rebuild before that lookup is done."""
+    planets = {"42": _facts()}
+
+    def facts(conn, ident):
+        read = planets[ident]
+        if read["name"] == "TOI-700 d":
+            planets["42"] = _facts(name="Kepler-9 b", preferred_id="Kepler-9 b")
+            graph_stamp.graph.observe("build-2")
+        return read
+
+    monkeypatch.setattr(queries, "target_head_facts", facts)
+    assert entity_head.lookup("42", ORIGIN)["canonical_path"] == "/target/TOI-700%20d"
+    assert entity_head.lookup("42", ORIGIN)["canonical_path"] == "/target/Kepler-9%20b"
+
+
+@pytest.mark.usefixtures("_cold_head_cache")
 def test_lookup_without_a_database_serves_the_generic_head_and_caches_nothing(monkeypatch):
     import api.deps
 
@@ -385,8 +528,8 @@ def test_lookup_without_a_database_serves_the_generic_head_and_caches_nothing(mo
 
 @pytest.mark.usefixtures("_cold_head_cache")
 def test_lookup_gives_up_on_a_locked_graph_and_keeps_what_it_had(monkeypatch, fake_db):
-    # the rebuild's TRUNCATE holds its lock until commit; bounded_db's lock_timeout turns the
-    # wait into an error, and a head cached before it is still served
+    # a migration can lock a table until it commits; bounded_db's lock_timeout turns the wait into
+    # an error, and a head cached before it is still served
     clock = [0.0]
     monkeypatch.setattr(graph_stamp.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(queries, "target_head_facts", lambda conn, ident: _facts())
@@ -492,8 +635,11 @@ def _plant(cur) -> dict[str, int]:
     ):
         _assert(cur, run, "candidate_id", d, attr, value, source)
     _assert(cur, run, "star_id", toi700, "teff_k", "3480", "pscomppars")
-    cur.execute("INSERT INTO raw_pscomppars (pl_name, disc_facility, ingest_run_id) "
-                "VALUES ('TOI-700 d', 'Transiting Exoplanet Survey Satellite (TESS)', %s)", (run,))
+    cur.execute("UPDATE candidate SET disc_facility = %s, qualifiers = %s WHERE candidate_id = %s",
+                ("Transiting Exoplanet Survey Satellite (TESS)",
+                 json.dumps({"planet_mass_me": "msini"}), d))
+    cur.execute("UPDATE star SET qualifiers = %s WHERE star_id = %s",
+                (json.dumps({"teff_k": "upper_limit"}), toi700))
     # an undisputed confirmed planet, a thin candidate, a confirmed planet known only by its TOI
     e = _candidate(cur, toi700, "TOI-700 e", "CONFIRMED")
     thin = _candidate(cur, toi700, "TOI 700.05", "CANDIDATE")
@@ -529,10 +675,19 @@ def test_target_head_facts_from_any_identifier(graph):
             if c["attribute"] == "disposition"} == {("exofop_toi", "CANDIDATE"),
                                                      ("ps", "CONFIRMED")}
     assert {"id_type": "toi", "id_value": "700.01", "owner": "candidate"} in facts["identifiers"]
+    # what the planet's values and its host's are, when they are not measurements, in one place
+    assert facts["qualifiers"] == {"planet_mass_me": "msini", "teff_k": "upper_limit"}
     head = compose(facts, ORIGIN)
     assert head["title"] == "TOI-700 d: what NASA and ExoFOP each say · ExoDossier"
     assert head["description"].startswith("Sources disagree on disposition and radius.")
     assert queries.target_head_facts(graph, "nothing-here") is None
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures("_cold_head_cache")
+def test_a_page_whose_address_has_a_nul_character_is_not_found():
+    """It got the head that stands in while the database is down, and with it a 200."""
+    assert entity_head.lookup("TOI-700\0", ORIGIN) is entity_head.MISSING
 
 
 @pytest.mark.db

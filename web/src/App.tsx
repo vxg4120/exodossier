@@ -1,13 +1,14 @@
-import { lazy, Suspense, useEffect, useState } from "react";
-import { NavLink, Route, Routes } from "react-router-dom";
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
+import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { getStats, MOCK } from "./api/client";
 import { useApi } from "./hooks/useApi";
+import { useRouteScroll } from "./hooks/useRouteScroll";
 import { compact, fmtInt } from "./lib/format";
 import { Colophon } from "./components/Colophon";
 import { RouteMeta } from "./components/RouteMeta";
 import { SourceBadge } from "./components/SourceBadge";
 import { Loading } from "./components/States";
-import { maybeAutoStartTour, startTour } from "./lib/tour";
+import { endTour, maybeAutoStartTour, startTour } from "./lib/tour";
 import { revealFocus } from "./lib/revealFocus";
 
 const Overview = lazy(() => import("./views/Overview").then((m) => ({ default: m.Overview })));
@@ -19,6 +20,7 @@ const Lightcurves = lazy(() =>
 );
 const FollowUp = lazy(() => import("./views/FollowUp").then((m) => ({ default: m.FollowUp })));
 const Planets = lazy(() => import("./views/Planets").then((m) => ({ default: m.Planets })));
+const Roman = lazy(() => import("./views/Roman").then((m) => ({ default: m.Roman })));
 const About = lazy(() => import("./views/About").then((m) => ({ default: m.About })));
 const NotFound = lazy(() => import("./views/NotFound").then((m) => ({ default: m.NotFound })));
 
@@ -29,7 +31,8 @@ const NAV = [
   { to: "/lightcurves", idx: "03", name: "Light curves", end: false },
   { to: "/followup", idx: "04", name: "Follow-up", end: false },
   { to: "/planets", idx: "05", name: "Famous planets", end: false },
-  { to: "/about", idx: "06", name: "About", end: false },
+  { to: "/roman", idx: "06", name: "Roman telescope", end: false },
+  { to: "/about", idx: "07", name: "About", end: false },
 ];
 
 function Clock() {
@@ -73,6 +76,10 @@ function Telemetry() {
 }
 
 export default function App() {
+  const location = useLocation();
+  // ahead of useRouteScroll: an open tour holds the focus, and the new page's heading is to have it
+  useLayoutEffect(() => endTour(), [location]);
+  useRouteScroll();
   useEffect(() => maybeAutoStartTour(), []);
   useEffect(() => revealFocus(), []);
 
@@ -142,6 +149,7 @@ export default function App() {
             <Route path="/lightcurves" element={<Lightcurves />} />
             <Route path="/followup" element={<FollowUp />} />
             <Route path="/planets" element={<Planets />} />
+            <Route path="/roman" element={<Roman />} />
             <Route path="/about" element={<About />} />
             <Route path="*" element={<NotFound />} />
           </Routes>

@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { getLightcurveResults, getLightcurveSummary } from "../api/client";
 import type {
   LightcurveCohort,
@@ -8,13 +7,13 @@ import type {
   LightcurveSummary,
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { useListParams } from "../hooks/useListParams";
 import { fmtDate, fmtInt, fmtNum } from "../lib/format";
+import { planetPath } from "../lib/planetLink";
 import { Panel } from "../components/Panel";
 import { Cell, DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
 import { StatTile } from "../components/StatTile";
 import { Async, EmptyState } from "../components/States";
-
-const LIMIT = 40;
 
 const COHORT_TABS: { key: LightcurveCohort | null; label: string }[] = [
   { key: null, label: "All targets" },
@@ -23,15 +22,13 @@ const COHORT_TABS: { key: LightcurveCohort | null; label: string }[] = [
   { key: "discovery", label: "Discovery slice" },
 ];
 
+const LIST = { limit: 40, filters: { cohort: COHORT_TABS.map((t) => t.key ?? "all") } };
+
 const COHORT_SHORT: Record<LightcurveCohort, string> = {
   gold_planet: "Planet",
   gold_fp: "False pos.",
   discovery: "Discovery",
 };
-
-function toCohort(v: string | null): LightcurveCohort | null {
-  return v === "gold_planet" || v === "gold_fp" || v === "discovery" ? v : null;
-}
 
 /** Verdict -> the badge's own verdict family (a square glyph), never the disposition scale or
     the conflict amber, which mean planet status and cross-source disagreement elsewhere: a match
@@ -40,6 +37,7 @@ const VERDICT_TONE: Record<string, string> = {
   recovered: "badge--verdict is-found",
   signal_at_catalog_period: "badge--verdict is-found",
   recovered_harmonic: "badge--verdict is-partial",
+  signal_at_harmonic: "badge--verdict is-partial",
   signal: "badge--verdict is-partial",
   missed: "badge--verdict",
   no_signal: "badge--verdict",
@@ -54,6 +52,7 @@ const VERDICT_SHORT: Record<string, string> = {
   recovered_harmonic: "Harmonic",
   missed: "Missed",
   signal_at_catalog_period: "Signal at catalog P",
+  signal_at_harmonic: "Signal at harmonic",
   signal: "Signal",
   no_signal: "No signal",
   below_threshold: "Below threshold",
@@ -62,9 +61,9 @@ const VERDICT_SHORT: Record<string, string> = {
   pending: "Not run",
 };
 
-function VerdictBadge({ verdict, title }: { verdict: string; title?: string }) {
+function VerdictBadge({ verdict }: { verdict: string }) {
   return (
-    <span className={`badge ${VERDICT_TONE[verdict] ?? "badge--verdict"}`} title={title}>
+    <span className={`badge ${VERDICT_TONE[verdict] ?? "badge--verdict"}`}>
       <span className="badge__glyph" aria-hidden="true" />
       {VERDICT_SHORT[verdict] ?? verdict}
     </span>
@@ -72,24 +71,20 @@ function VerdictBadge({ verdict, title }: { verdict: string; title?: string }) {
 }
 
 export function Lightcurves() {
-  const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const cohort = toCohort(params.get("cohort"));
-  // One page offset per cohort tab, so a tab change never first asks for the old page.
-  const [offsets, setOffsets] = useState<Record<string, number>>({});
-  const offset = offsets[cohort ?? "all"] ?? 0;
-  const setOffset = (next: number) => setOffsets((o) => ({ ...o, [cohort ?? "all"]: next }));
+  const list = useListParams(LIST);
+  const cohort = list.filters.cohort === "all" ? null : list.filters.cohort;
 
   const summary = useApi<LightcurveSummary>(() => getLightcurveSummary(), []);
   // keep: the rows stay on screen, dimmed, while the next page loads, so the pager keeps focus;
   // keyed by the cohort, so a tab change shows the loader, not the old slice's rows under the new
   const page = useApi<LightcurveResults>(
-    () => getLightcurveResults(LIMIT, offset, cohort),
-    [cohort, offset],
+    () => getLightcurveResults(LIST.limit, list.offset, cohort),
+    [cohort, list.offset],
     { keep: true, keepKey: cohort },
   );
   // A TOI the current graph no longer resolves has no target page to open (see isLinkable below).
-  const open = (r: LightcurveRow) => navigate(`/target/${r.candidate_id}`);
+  const open = (r: LightcurveRow) => navigate(planetPath(r, r.name));
 
   return (
     <div className="view fadein">
@@ -122,7 +117,7 @@ export function Lightcurves() {
                 type="button"
                 className={`tab${cohort === t.key ? " is-active" : ""}`}
                 aria-pressed={cohort === t.key}
-                onClick={() => setParams(t.key ? { cohort: t.key } : {})}
+                onClick={() => list.openTab({ cohort: t.key ?? "all" })}
               >
                 {t.label}
                 {n !== undefined ? <span className="tab__count num">{fmtInt(n)}</span> : null}
@@ -177,11 +172,11 @@ export function Lightcurves() {
                   />
                 )}
                 <Pager
-                  offset={offset}
-                  limit={LIMIT}
+                  offset={list.offset}
+                  limit={LIST.limit}
                   total={data.total}
                   shown={page.loading ? undefined : data.rows.length}
-                  onOffset={setOffset}
+                  onOffset={list.setOffset}
                 />
               </>
             )
@@ -266,7 +261,7 @@ const COLUMNS: Column<LightcurveRow>[] = [
     render: (r) => (
       <span>
         {r.candidate_id !== null ? (
-          <Link to={`/target/${r.candidate_id}`} className="mono-hi" onClick={(e) => e.stopPropagation()}>
+          <Link to={planetPath(r, r.name)} className="mono-hi" onClick={(e) => e.stopPropagation()}>
             {r.name}
           </Link>
         ) : (
@@ -275,6 +270,54 @@ const COLUMNS: Column<LightcurveRow>[] = [
         {r.toi && !r.name.includes(r.toi) ? <span className="hint"> TOI-{r.toi}</span> : null}
       </span>
     ),
+  },
+  {
+    key: "verdict",
+    header: "Result",
+    // what the page is for stands beside the name, with its note under it, and then the figures it
+    // was graded on. As the last two of nine columns, the note was off the right edge of a 1280px
+    // screen, and the result off a tablet's.
+    render: (r) => {
+      const note = resultNote(r);
+      return (
+        <>
+          <VerdictBadge verdict={r.verdict} />{" "}
+          {/* a wrapped line never starts with the "d" of the number before it */}
+          {note ? (
+            <span className="wrap-cell result-note">{note.replace(/(\d) d\b/g, "$1\u00a0d")}</span>
+          ) : null}
+        </>
+      );
+    },
+  },
+  {
+    key: "pk",
+    header: "Catalog P (d)",
+    num: true,
+    // 0 as well as null: ExoFOP writes 0 for a period it does not know, and an older API sent it on
+    render: (r) =>
+      r.known_period_days ? (
+        <span className="num">{fmtNum(r.known_period_days, 4)}</span>
+      ) : (
+        <span className="hint">not known</span>
+      ),
+  },
+  {
+    key: "pr",
+    header: "Found P (d)",
+    num: true,
+    render: (r) => <span className="num">{fmtNum(r.best?.period_days, 4)}</span>,
+  },
+  {
+    key: "snr",
+    header: "SNR",
+    num: true,
+    render: (r) => <span className="num">{fmtNum(r.best?.snr, 3)}</span>,
+  },
+  {
+    key: "method",
+    header: "Method",
+    render: (r) => <Cell>{r.best?.method.toUpperCase()}</Cell>,
   },
   { key: "cohort", header: "Slice", render: (r) => COHORT_SHORT[r.cohort] ?? r.cohort },
   {
@@ -292,52 +335,35 @@ const COLUMNS: Column<LightcurveRow>[] = [
       </span>
     ),
   },
-  {
-    key: "pk",
-    header: "Catalog P (d)",
-    num: true,
-    render: (r) => <span className="num">{fmtNum(r.known_period_days, 4)}</span>,
-  },
-  {
-    key: "pr",
-    header: "Found P (d)",
-    num: true,
-    render: (r) => <span className="num">{fmtNum(r.best?.period_days, 4)}</span>,
-  },
-  {
-    key: "method",
-    header: "Method",
-    render: (r) => <Cell>{r.best?.method.toUpperCase()}</Cell>,
-  },
-  {
-    key: "snr",
-    header: "SNR",
-    num: true,
-    render: (r) => <span className="num">{fmtNum(r.best?.snr, 3)}</span>,
-  },
-  {
-    key: "verdict",
-    header: "Result",
-    render: (r) => (
-      <VerdictBadge
-        verdict={r.verdict}
-        title={r.match && r.match !== 1 ? `period ratio ×${fmtNum(r.match, 3)}` : undefined}
-      />
-    ),
-  },
-  {
-    key: "why",
-    header: "Note",
-    render: (r) => (
-      <span className="wrap-cell">
-        <Cell>{r.reason ?? singleEventNote(r)}</Cell>
-      </span>
-    ),
-  },
 ];
 
-function singleEventNote(r: LightcurveRow): string | null {
-  const se = r.single_event;
-  if (!se || se.snr === null) return null;
-  return `single dip SNR ${fmtNum(se.snr, 3)}`;
+/** The multiples and fractions of the catalog period that the grading accepts as a harmonic
+    (HARMONICS in quality/recovery_report.py). */
+const HARMONIC_WORDS: [ratio: number, words: string][] = [
+  [2, "twice"],
+  [1 / 2, "half"],
+  [3, "three times"],
+  [1 / 3, "a third of"],
+  [3 / 2, "1.5 times"],
+  [2 / 3, "two thirds of"],
+];
+
+/** What stands under a result: why a planet was missed or a run failed, which harmonic a match is
+    at, why a TOI has no catalog period, and the strongest single dip. Null when there is nothing
+    to add. Exported for its unit test. */
+export function resultNote(
+  r: Pick<LightcurveRow, "reason" | "match" | "stratum" | "known_period_days" | "single_event">,
+): string | null {
+  if (r.reason) return r.reason;
+  const parts: string[] = [];
+  if (r.match && r.match !== 1) {
+    const words = HARMONIC_WORDS.find(([ratio]) => Math.abs(ratio - (r.match ?? 0)) < 0.001)?.[1];
+    parts.push(`found at ${words ?? `${fmtNum(r.match, 3)} times`} the catalog period`);
+  }
+  if (!r.known_period_days && r.stratum === "single_transit") {
+    parts.push("only one transit was seen");
+  }
+  const dip = r.single_event?.snr;
+  if (dip !== null && dip !== undefined) parts.push(`single dip SNR ${fmtNum(dip, 3)}`);
+  return parts.length ? parts.join("; ") : null;
 }

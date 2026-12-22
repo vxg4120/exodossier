@@ -54,7 +54,8 @@ _BASE_POOL = """
             ei.id_value                       AS toi,
             c.disposition                     AS canonical_disp,
             r.tfopwg_disposition              AS tfopwg_disp,
-            r.period_days, r.epoch_bjd, r.depth_ppm, r.duration_hr, r.tmag
+            NULLIF(r.period_days, 0)          AS period_days,  -- ExoFOP's "not known"
+            r.epoch_bjd, r.depth_ppm, r.duration_hr, r.tmag
         FROM candidate c
         JOIN star s              ON s.star_id = c.star_id AND s.tic_id IS NOT NULL
         JOIN entity_identifier ei ON ei.candidate_id = c.candidate_id AND ei.id_type = 'toi'
@@ -75,7 +76,7 @@ _GOLD_SQL = _BASE_POOL + """
             END AS stratum
         FROM pool
         WHERE tfopwg_disp = ANY(%(disps)s)
-          AND period_days IS NOT NULL AND period_days > 0
+          AND period_days IS NOT NULL
           AND epoch_bjd  IS NOT NULL
           AND depth_ppm  IS NOT NULL
           AND tmag       IS NOT NULL
@@ -91,7 +92,7 @@ _GOLD_SQL = _BASE_POOL + """
     ORDER BY stratum, rn
 """
 
-# Discovery — single transit: period unknown (NULL / 0). We still know the epoch (T0) of the one
+# Discovery — single transit: period unknown (NULL). We still know the epoch (T0) of the one
 # observed event, so the single-event lens has something to localize. Brightest-first.
 _DISCOVERY_SINGLE_SQL = _BASE_POOL + """
     SELECT candidate_id, tic_id, toi, canonical_disp, tfopwg_disp,
@@ -99,7 +100,7 @@ _DISCOVERY_SINGLE_SQL = _BASE_POOL + """
            period_days, epoch_bjd, depth_ppm, duration_hr, tmag
     FROM pool
     WHERE tfopwg_disp = ANY(%(disps)s)
-      AND (period_days IS NULL OR period_days = 0)
+      AND period_days IS NULL
       AND epoch_bjd IS NOT NULL AND tmag IS NOT NULL
       AND tic_id <> ALL(%(exclude)s)
     ORDER BY tmag ASC, tic_id ASC, toi ASC
@@ -175,8 +176,8 @@ def persist(conn, selection: list[dict]) -> None:
     """Upsert the selection into `target` (stable target_id per TOI) and delete any target no longer
     selected. Committed by the caller / here.
 
-    The TOI is the key, not candidate_id: the nightly graph rebuild truncates `candidate` with
-    RESTART IDENTITY, so candidate ids are renumbered while TOIs and TICs are not (migration 0007).
+    The TOI is the key, not candidate_id: the nightly graph rebuild numbers the candidates from 1
+    again, while TOIs and TICs stay what they are (migration 0007).
     candidate_id is refreshed here as a cached hint only."""
     with conn.cursor() as cur:
         for r in selection:

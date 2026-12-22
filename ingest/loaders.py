@@ -1,14 +1,23 @@
 """Catalog loaders: land each source's raw CSV verbatim, once, politely, ledgered.
 
-Six one-time bulk pulls feed Wave 1:
+Six bulk pulls feed Wave 1:
   - ExoFOP TESS TOI list  (download_toi.php CSV)
   - ExoFOP TESS CTOI list (download_ctoi.php CSV)
   - NASA Exoplanet Archive TAP `toi`, `cumulative` (KOI), `ps`, `pscomppars` (ADQL, format=csv)
+and two incremental ones, last because they look at the positions the six just landed, list what
+the Roman telescope has imaged (ingest/roman.py).
 
 Every pull goes through ingest.runlog.polite_get (runlog.DAILY 20h gate, User-Agent, ledger row).
 Each source's typed identity/attribute columns are projected out of the CSV by header name; the
 ENTIRE raw row is also kept verbatim in the `extra` JSONB column (provenance discipline). A single
 malformed numeric/date cell degrades to NULL (logged) rather than aborting a ~7k/40k-row load.
+
+An answer that is not the whole table is refused, whatever its HTTP status says: an error page, a
+header with no rows under it, a file cut off inside a row, or fewer than 90% of the rows of the
+last good pull. The ledger then says 'error', so the graph keeps the previous snapshot and the next
+run asks again. A table that really shrank by that much has to be accepted once, by its endpoint's
+name in the ledger: ``EXO_ACCEPT_SHRINK=tap_ps python scripts/ingest_all.py``. From then on its new
+size is the one that counts.
 """
 
 from __future__ import annotations
@@ -16,15 +25,21 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import os
 import urllib.parse
 
 from psycopg.types.json import Jsonb
 
-from ingest import runlog
+from ingest import roman, runlog
 
 logger = logging.getLogger(__name__)
 
 MIN_INTERVAL = runlog.DAILY
+
+# The lists grow, and lose a planet or a TOI now and then, so a pull with a smaller share than this
+# of the last good one's rows is taken for half an answer.
+MIN_SHARE = 0.9
+ACCEPT_SHRINK = "EXO_ACCEPT_SHRINK"  # endpoints, comma separated
 
 EXOFOP_TOI_URL = "https://exofop.ipac.caltech.edu/tess/download_toi.php?sort=toi&output=csv"
 EXOFOP_CTOI_URL = "https://exofop.ipac.caltech.edu/tess/download_ctoi.php?sort=ctoi&output=csv"
@@ -41,15 +56,28 @@ NEA_QUERIES = {
         "koi_duration,koi_depth,koi_prad,koi_time0bk,koi_steff,koi_slogg,koi_srad,koi_kepmag,"
         "ra,dec from cumulative"
     ),
+    # The Archive marks a value that is a limit rather than a measurement in its own *lim column
+    # (1 = upper limit, -1 = lower limit, 0 = neither), so each value travels with its flag.
     "ps": (
         "select pl_name,hostname,tic_id,gaia_dr3_id,hd_name,hip_name,default_flag,soltype,"
-        "pl_controv_flag,pl_orbper,pl_rade,pl_trandep,pl_trandur,pl_tranmid,st_teff,st_logg,"
-        "st_rad,sy_vmag,sy_tmag,ra,dec,disc_facility,pl_refname,st_refname,pl_pubdate from ps"
+        "pl_controv_flag,pl_orbper,pl_orbperlim,pl_rade,pl_radelim,pl_trandep,pl_trandeplim,"
+        "pl_trandur,pl_trandurlim,pl_tranmid,st_teff,st_tefflim,st_logg,st_logglim,"
+        "st_rad,st_radlim,sy_vmag,sy_tmag,ra,dec,disc_facility,pl_refname,st_refname,pl_pubdate,"
+        "discoverymethod,disc_year,pl_bmasse,pl_bmasselim,pl_bmassprov,pl_orbsmax,pl_orbsmaxlim,"
+        "st_mass,st_masslim,sy_dist,sy_refname,releasedate from ps"
     ),
+    # The composite takes each value from whichever publication (or calculation) the Archive
+    # prefers, and says which in that value's *_reflink column.
     "pscomppars": (
-        "select pl_name,hostname,tic_id,gaia_dr3_id,hd_name,hip_name,pl_orbper,pl_rade,pl_trandep,"
-        "pl_trandur,pl_tranmid,st_teff,st_logg,st_rad,sy_vmag,sy_tmag,ra,dec,disc_facility "
-        "from pscomppars"
+        "select pl_name,hostname,tic_id,gaia_dr3_id,hd_name,hip_name,pl_controv_flag,"
+        "pl_orbper,pl_orbperlim,pl_orbper_reflink,pl_rade,pl_radelim,pl_rade_reflink,"
+        "pl_trandep,pl_trandeplim,pl_trandep_reflink,pl_trandur,pl_trandurlim,pl_trandur_reflink,"
+        "pl_tranmid,pl_tranmid_reflink,st_teff,st_tefflim,st_teff_reflink,"
+        "st_logg,st_logglim,st_logg_reflink,st_rad,st_radlim,st_rad_reflink,"
+        "sy_vmag,sy_vmag_reflink,sy_tmag,sy_tmag_reflink,ra,dec,disc_facility,"
+        "discoverymethod,disc_year,pl_bmasse,pl_bmasselim,pl_bmassprov,pl_bmasse_reflink,"
+        "pl_orbsmax,pl_orbsmaxlim,pl_orbsmax_reflink,st_mass,st_masslim,st_mass_reflink,"
+        "sy_dist,sy_dist_reflink from pscomppars"
     ),
 }
 
@@ -146,6 +174,13 @@ _PS_COLS = [
     ("pl_refname", "pl_refname", "text"),
     ("st_refname", "st_refname", "text"),
     ("pl_pubdate", "pl_pubdate", "text"),
+    ("discovery_method", "discoverymethod", "text"),
+    ("disc_year", "disc_year", "int"),
+    ("planet_mass_me", "pl_bmasse", "num"),
+    ("mass_provenance", "pl_bmassprov", "text"),
+    ("semi_major_axis_au", "pl_orbsmax", "num"),
+    ("mstar_msun", "st_mass", "num"),
+    ("distance_pc", "sy_dist", "num"),
 ]
 _PSCOMPPARS_COLS = [
     ("pl_name", "pl_name", "text"),
@@ -167,6 +202,13 @@ _PSCOMPPARS_COLS = [
     ("ra_deg", "ra", "num"),
     ("dec_deg", "dec", "num"),
     ("disc_facility", "disc_facility", "text"),
+    ("discovery_method", "discoverymethod", "text"),
+    ("disc_year", "disc_year", "int"),
+    ("planet_mass_me", "pl_bmasse", "num"),
+    ("mass_provenance", "pl_bmassprov", "text"),
+    ("semi_major_axis_au", "pl_orbsmax", "num"),
+    ("mstar_msun", "st_mass", "num"),
+    ("distance_pc", "sy_dist", "num"),
 ]
 
 
@@ -204,14 +246,18 @@ def parse_rows(text: str, colmap: list[tuple[str, str, str]]) -> list[dict]:
     """Parse CSV text into landing dicts: one per row, with typed columns projected out of the CSV
     by (case-insensitive) header name plus an `extra` dict holding the entire raw row verbatim.
 
-    NASA TAP comment/error responses (which begin with 'ERROR' rather than a CSV header) raise so
-    the caller can ledger the failure instead of silently landing zero rows.
+    Text that is not the table raises, so that the caller can ledger the failure instead of landing
+    it: the NASA TAP service's own errors, any other page (HTML, JSON), a header with no rows under
+    it, and a file that ends inside a row.
     """
     head = text.lstrip()[:200].upper()
     if head.startswith("ERROR") or "<VOTABLE" in head:
         raise ValueError(f"source returned a non-CSV error payload: {text[:300]!r}")
     reader = csv.DictReader(io.StringIO(text))
     header_lookup = {h.strip().lower(): h for h in (reader.fieldnames or [])}
+    key = colmap[0][1]  # every map begins with the column that names the row
+    if key.lower() not in header_lookup:
+        raise ValueError(f"source returned no {key!r} column: {text[:300]!r}")
     plan = [
         (typed, header_lookup[header.lower()], kind)
         for typed, header, kind in colmap
@@ -228,6 +274,10 @@ def parse_rows(text: str, colmap: list[tuple[str, str, str]]) -> list[dict]:
                 dropped.setdefault(src, [0, kind, cell])[0] += 1
         typed["extra"] = {k: v for k, v in raw_row.items() if k is not None}
         rows.append(typed)
+    if not rows:
+        raise ValueError(f"source returned a header and no rows: {text[:300]!r}")
+    if not text.endswith("\n") and None in rows[-1]["extra"].values():
+        raise ValueError(f"source's table ends inside row {len(rows):,}")
     # One line per column, not per cell: the TOI list's sexagesimal RA/Dec once wrote 16,296
     # lines into every nightly log, and its rotation then kept about ten days of history.
     for src, (count, kind, example) in dropped.items():
@@ -252,6 +302,28 @@ def _land(conn, table: str, rows: list[dict], colmap, run_id: int) -> int:
     return len(rows)
 
 
+def _check_size(conn, source: str, endpoint: str, rows: int) -> None:
+    """Raise when a pull is much shorter than the last good one (see the module docstring). Runs
+    that landed nothing are passed over: until 2026-12-22 a header alone was ledgered as 'ok'."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT rows_ingested FROM ingest_run WHERE source = %s AND endpoint = %s "
+            "AND status = 'ok' AND rows_ingested > 0 ORDER BY ingest_run_id DESC LIMIT 1",
+            (source, endpoint),
+        )
+        last = cur.fetchone()
+    if last is None or rows >= MIN_SHARE * last[0]:
+        return
+    if endpoint in [e.strip() for e in os.environ.get(ACCEPT_SHRINK, "").split(",")]:
+        logger.warning("%s/%s: %d rows accepted in place of %d, as %s says",
+                       source, endpoint, rows, last[0], ACCEPT_SHRINK)
+        return
+    raise ValueError(
+        f"{rows:,} rows, and {last[0]:,} in the last good pull: refused as cut off. If the table "
+        f"really shrank, run this once with {ACCEPT_SHRINK}={endpoint}"
+    )
+
+
 def _run(conn, source, endpoint, url, table, colmap) -> int:
     """Pull one source, land it verbatim, and close the ledger row. Returns rows landed (0 if the
     pull was skipped as fresh)."""
@@ -261,6 +333,7 @@ def _run(conn, source, endpoint, url, table, colmap) -> int:
         return 0
     try:
         rows = parse_rows(resp.text, colmap)
+        _check_size(conn, source, endpoint, len(rows))
         n = _land(conn, table, rows, colmap, resp.exo_run_id)
     except Exception as exc:
         conn.rollback()
@@ -313,4 +386,6 @@ ALL_LOADERS = [
     run_koi_cumulative,
     run_ps,
     run_pscomppars,
+    roman.run_roman_exposures,
+    roman.run_roman_footprints,
 ]

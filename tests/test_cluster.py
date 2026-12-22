@@ -1,11 +1,15 @@
 """Candidate clustering ER rules (pure — identity.build._cluster_star operates on plain dicts)."""
 
-from identity.build import _cluster_star
+from identity.build import _FILED, _FILED_BY_EPOCH, Filing, _cluster_star
 
 
-def _obs(id_type, value, xsource, period, planet_name=None):
+def _obs(id_type, value, xsource, period, planet_name=None, filed=None):
     return {"id_type": id_type, "value": value, "xsource": xsource,
-            "period": period, "planet_name": planet_name}
+            "period": period, "planet_name": planet_name, "filed": filed}
+
+
+def _members(clusters) -> list[set]:
+    return [{value for _id_type, value in c["groups"]} for c in clusters]
 
 
 def test_same_designation_two_sources_one_candidate():
@@ -65,3 +69,57 @@ def test_null_period_never_unifies():
     ])
     assert len(clusters) == 2
     assert ambiguous == []
+
+
+def test_two_numbers_of_one_catalog_never_share_a_candidate():
+    """K01101.02 is a second signal 0.0008% from K01101.01, the period of Kepler-768 b."""
+    clusters, ambiguous = _cluster_star([
+        _obs("koi", "K01101.01", "nea", 11.391), _obs("koi", "K01101.02", "nea", 11.3911),
+        _obs("name", "Kepler-768 b", "nea", 11.391, planet_name="Kepler-768 b"),
+    ])
+    assert _members(clusters) == [{"Kepler-768 b", "K01101.01"}, {"K01101.02"}]
+    assert clusters[1]["apart_from"] == [("name", "Kepler-768 b")]
+    assert ambiguous == []
+
+
+def test_two_planet_names_never_share_a_candidate():
+    clusters, _ = _cluster_star([
+        _obs("name", "X b", "nea", 10.0, planet_name="X b"),
+        _obs("name", "X c", "nea", 10.05, planet_name="X c")])
+    assert _members(clusters) == [{"X b"}, {"X c"}]
+
+
+def test_reports_by_different_people_share_a_candidate():
+    clusters, _ = _cluster_star([
+        _obs("ctoi", f"100029948.0{i}", "exofop", period)
+        for i, period in enumerate((2.7778, 2.775, 2.7783), start=1)])
+    assert _members(clusters) == [{"100029948.01", "100029948.02", "100029948.03"}]
+
+
+def test_a_report_at_the_multiple_tess_lists_follows_the_toi():
+    """TOI 2285.01 is listed at twice the period of TOI-2285 b, and reports of it repeat that."""
+    clusters, _ = _cluster_star([
+        _obs("name", "TOI-2285 b", "nea", 13.6351, planet_name="TOI-2285 b"),
+        _obs("toi", "2285.01", "nea", 27.2672, filed=Filing("TOI-2285 b", *_FILED)),
+        _obs("ctoi", "329148988.01", "exofop", 27.27)])
+    assert _members(clusters) == [{"TOI-2285 b", "2285.01", "329148988.01"}]
+
+
+def test_the_toi_at_the_planets_own_period_comes_before_one_filed_by_its_epoch():
+    """NASA files TOI 941.02, which has no period, under TOI-941 b; 941.01 has the planet's."""
+    clusters, ambiguous = _cluster_star([
+        _obs("toi", "941.02", "nea", None, filed=Filing("TOI-941 b", *_FILED_BY_EPOCH)),
+        _obs("toi", "941.01", "nea", 8.5145626),
+        _obs("name", "TOI-941 b", "nea", 8.5146, planet_name="TOI-941 b")])
+    assert _members(clusters) == [{"TOI-941 b", "941.01"}, {"941.02"}]
+    assert clusters[1]["apart_from"] == [("name", "TOI-941 b")]
+    assert ambiguous == []
+
+
+def test_a_report_between_two_planets_does_not_keep_a_toi_from_its_own():
+    clusters, ambiguous = _cluster_star([
+        _obs("ctoi", "1.01", "exofop", 10.07), _obs("toi", "9.01", "nea", 10.0),
+        _obs("name", "X b", "nea", 10.0, planet_name="X b"),
+        _obs("name", "X c", "nea", 10.15, planet_name="X c")])
+    assert _members(clusters) == [{"X b", "9.01"}, {"X c"}, {"1.01"}]
+    assert [group["value"] for group, _ in ambiguous] == ["1.01"]

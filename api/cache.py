@@ -27,6 +27,8 @@ class RefreshingCache[T]:
         self.ttl_s = ttl_s
         self._refresh = refresh
         self._entry: tuple[float, T] | None = None  # (monotonic time computed, value)
+        self._expired = 0  # how many times expire() was called
+        self._failed: tuple[float, Exception] | None = None  # when and how it could not be computed
         self.refreshing = False
         self._state = threading.Lock()  # guards _entry and refreshing; never held across a query
         self._cold = threading.Lock()  # single-flight for the first computation
@@ -39,14 +41,28 @@ class RefreshingCache[T]:
     def reset(self) -> None:
         with self._state:
             self._entry = None
+            self._failed = None
             self.refreshing = False
 
     def expire(self) -> None:
         """Mark the value stale: the next ``get`` still serves it and starts one background
         refresh (a source rebuilt under it, e.g. api/graph_stamp.py)."""
         with self._state:
+            self._expired += 1
             if self._entry is not None:
                 self._entry = (float("-inf"), self._entry[1])
+
+    def _store(self, compute: Callable[[], T]) -> T:
+        """Compute the value and keep it. If ``expire`` was called meanwhile, the value was read
+        from the old source: it is served, but as stale, so that the next ``get`` asks again."""
+        with self._state:
+            expired = self._expired
+        value = compute()
+        with self._state:
+            fresh = self._expired == expired
+            self._entry = (time.monotonic() if fresh else float("-inf"), value)
+            self._failed = None
+        return value
 
     def get(self, compute: Callable[[], T]) -> T:
         with self._state:
@@ -95,20 +111,26 @@ class RefreshingCache[T]:
         return thread
 
     def _compute_cold(self, compute: Callable[[], T]) -> T:
+        asked = time.monotonic()
         with self._cold:
             with self._state:
                 if self._entry is not None:
                     return self._entry[1]
-            value = compute()
-            with self._state:
-                self._entry = (time.monotonic(), value)
-            return value
+                failed = self._failed
+            if failed is not None and failed[0] >= asked:
+                # The computation this request waited for has failed. If each request in the queue
+                # tried again in turn, the last would wait for all the others to give up first.
+                raise failed[1]
+            try:
+                return self._store(compute)
+            except Exception as exc:
+                with self._state:
+                    self._failed = (time.monotonic(), exc)
+                raise
 
     def _refresh_in_background(self) -> None:
         try:
-            value = self._refresh()
-            with self._state:
-                self._entry = (time.monotonic(), value)
+            self._store(self._refresh)
         except Exception:
             log.exception("%s: refresh failed; the previous value stays in service", self.name)
         finally:

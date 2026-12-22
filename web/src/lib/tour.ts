@@ -4,7 +4,7 @@
    flag) and can be replayed anytime from the "?" button in the top bar.
    The popover is repainted for the terminal palette in theme.css (.exo-tour).
    ============================================================================= */
-import { driver, type DriveStep } from "driver.js";
+import { driver, type Driver, type DriveStep } from "driver.js";
 import "driver.js/dist/driver.css";
 
 const TOUR_FLAG = "exo_tour_done";
@@ -42,7 +42,7 @@ const STEPS: DriveStep[] = [
     popover: {
       title: "Where to go",
       description:
-        "Search finds any star or candidate · Conflicts lists where the archives disagree on disposition, planet radius and host temperature · Follow-up checks it against tonight's sky.",
+        "Search finds any star or candidate · Conflicts lists where the archives disagree on disposition, planet radius, orbital period and host temperature · Follow-up checks it against tonight's sky.",
       side: "right",
       align: "start",
     },
@@ -84,9 +84,31 @@ function stepsForViewport(): DriveStep[] {
   });
 }
 
-/** Build and run the tour. Safe to call repeatedly (each call is a fresh instance). */
+/** The tour started last. One that the visitor has closed can stay here: to destroy it again does
+    nothing. */
+let running: Driver | null = null;
+/** Ends the wait of a first visit's tour that has not begun yet. */
+let stopWaiting = () => {};
+
+/** Close the tour, or call it off while it still waits for the page. App does this on every
+    navigation: the steps invite a click on the links they point at, and the overlay would lie over
+    the page that opens. */
+export function endTour(): void {
+  stopWaiting();
+  running?.destroy();
+  running = null;
+}
+
+/** Build and run the tour. Safe to call repeatedly (each call is a fresh instance, in place of one
+    that is open or about to open). */
 export function startTour(): void {
-  const d = driver({
+  endTour();
+  try {
+    localStorage.setItem(TOUR_FLAG, "1");
+  } catch {
+    /* ignore */
+  }
+  running = driver({
     showProgress: true,
     animate: true,
     overlayColor: "#05070a",
@@ -99,8 +121,8 @@ export function startTour(): void {
     prevBtnText: "← Back",
     doneBtnText: "Done",
   });
-  d.setSteps(stepsForViewport());
-  d.drive();
+  running.setSteps(stepsForViewport());
+  running.drive();
 }
 
 /** Poll briefly for an anchor to mount (Overview data is async), then run once. */
@@ -130,12 +152,6 @@ export function maybeAutoStartTour(): () => void {
     return () => {}; // storage blocked → don't nag, don't crash
   }
   if (window.location.pathname !== "/") return () => {};
-  return whenReady(['[data-tour="stats"]', '[data-tour="dramatic"]'], () => {
-    try {
-      localStorage.setItem(TOUR_FLAG, "1");
-    } catch {
-      /* ignore */
-    }
-    startTour();
-  });
+  stopWaiting = whenReady(['[data-tour="stats"]', '[data-tour="dramatic"]'], startTour);
+  return stopWaiting;
 }

@@ -6,116 +6,193 @@ so its competing rows stay distinguishable — this is the exoplanet analog of "
 says Y", except ps disagrees with *itself* across publications. Idempotent within a rebuild; no
 commit (the caller owns the transaction). Ported in shape from the satellite platform's
 identity/assertions.py.
+
+``source_key`` is the object the row is about (a TOI, a KOI, a planet name), also for a claim on
+its host star: the rows of one star can differ, and a planet's page shows its own. Claims are
+written in an order that depends on what they say and never on the order the rows arrived in,
+because identity/resolve.py picks among equals by it.
 """
 
 from __future__ import annotations
 
-# Each spec: (attribute, value_sql, unit, ref_sql). value_sql/ref_sql are expressions over the
-# aliased raw row `r`. A NULL value_sql yields no assertion for that row.
+# Each spec: (attribute, value_sql, unit, ref_sql, qualifier_sql). All but the first two and the
+# unit are expressions over the aliased raw row `r`. A NULL value_sql yields no assertion for that
+# row; a NULL qualifier is a plain value (db/migrations/0008 lists the others).
 # ps.pl_trandep / pscomppars.pl_trandep are PERCENT -> convert to ppm (*10000) for a like-for-like
 # depth comparison against the ppm sources.
+
+
+def _claim(attribute, value_sql, unit, ref_sql="NULL", qualifier_sql="NULL") -> tuple:
+    return attribute, value_sql, unit, ref_sql, qualifier_sql
+
+
+def _limit(column: str) -> str:
+    """The Archive's flag for a value that is a limit: 1 upper, -1 lower, 0 or blank neither."""
+    return (f"CASE r.extra->>'{column}' WHEN '1' THEN 'upper_limit' "
+            f"WHEN '-1' THEN 'lower_limit' END")
+
+
+def _ref(column: str) -> str:
+    """The publication the composite table took one value from (its *_reflink column)."""
+    return f"NULLIF(r.extra->>'{column}', '')"
+
+
+# The composite fills a missing radius in from the mass, or a missing mass in from the radius, and
+# cites the result as "Calculated Value". 1,557 of its 6,438 radii are that (2026-12-22): every
+# microlensing planet's, and 51 Peg b's. The site printed them as if somebody had measured them.
+_RADIUS_QUALIFIER = (
+    "CASE WHEN strpos(r.extra->>'pl_rade_reflink', 'CALCULATED_VALUE') > 0 THEN 'calculated' "
+    f"ELSE {_limit('pl_radelim')} END"
+)
+_MASS_QUALIFIER = (
+    f"COALESCE({_limit('pl_bmasselim')}, CASE r.mass_provenance "
+    "WHEN 'M-R relationship' THEN 'calculated' WHEN 'Msini' THEN 'msini' END)"
+)
+
+# ExoFOP writes 0 for a period nobody knows: the planet was seen to transit once.
+_LIST_PERIOD = _claim("period_days", "NULLIF(r.period_days, 0)", "days")
+
+# The composite lists planets, and marks the ones that papers have questioned. Rows landed before
+# the loader asked for the mark do not have it; ps, which carries the same one, answers for them.
+_COMPOSITE_VERDICT = (
+    "CASE WHEN COALESCE(r.extra->>'pl_controv_flag' = '1', r.pl_name IN "
+    "(SELECT p.pl_name FROM raw_ps p WHERE p.pl_controv_flag = 1 "
+    "AND p.ingest_run_id = (SELECT max(ingest_run_id) FROM raw_ps))) "
+    "THEN 'CONTROVERSIAL' ELSE 'CONFIRMED' END"
+)
+
 _CANDIDATE_ATTRS = {
     "exofop_toi": [
-        ("period_days", "r.period_days", "days", "NULL"),
-        ("planet_radius_re", "r.planet_radius_re", "R_earth", "NULL"),
-        ("depth_ppm", "r.depth_ppm", "ppm", "NULL"),
-        ("duration_hr", "r.duration_hr", "hr", "NULL"),
-        ("epoch_bjd", "r.epoch_bjd", "bjd", "NULL"),
-        ("disposition", "r.tfopwg_disposition", None, "NULL"),
+        _LIST_PERIOD,
+        _claim("planet_radius_re", "r.planet_radius_re", "R_earth"),
+        _claim("depth_ppm", "r.depth_ppm", "ppm"),
+        _claim("duration_hr", "r.duration_hr", "hr"),
+        _claim("epoch_bjd", "r.epoch_bjd", "bjd"),
+        _claim("disposition", "r.tfopwg_disposition", None),
     ],
     "nea_toi": [
-        ("period_days", "r.period_days", "days", "NULL"),
-        ("planet_radius_re", "r.planet_radius_re", "R_earth", "NULL"),
-        ("depth_ppm", "r.depth_ppm", "ppm", "NULL"),
-        ("duration_hr", "r.duration_hr", "hr", "NULL"),
-        ("epoch_bjd", "r.epoch_bjd", "bjd", "NULL"),
-        ("disposition", "r.tfopwg_disp", None, "NULL"),
+        _LIST_PERIOD,
+        _claim("planet_radius_re", "r.planet_radius_re", "R_earth"),
+        _claim("depth_ppm", "r.depth_ppm", "ppm"),
+        _claim("duration_hr", "r.duration_hr", "hr"),
+        _claim("epoch_bjd", "r.epoch_bjd", "bjd"),
+        _claim("disposition", "r.tfopwg_disp", None),
     ],
     "exofop_ctoi": [
-        ("period_days", "r.period_days", "days", "NULL"),
-        ("planet_radius_re", "r.planet_radius_re", "R_earth", "NULL"),
-        ("depth_ppm", "r.depth_ppm", "ppm", "NULL"),
-        ("duration_hr", "r.duration_hr", "hr", "NULL"),
-        ("epoch_bjd", "r.epoch_bjd", "bjd", "NULL"),
-        ("disposition", "r.user_disposition", None, "NULL"),
+        _LIST_PERIOD,
+        _claim("planet_radius_re", "r.planet_radius_re", "R_earth"),
+        _claim("depth_ppm", "r.depth_ppm", "ppm"),
+        _claim("duration_hr", "r.duration_hr", "hr"),
+        _claim("epoch_bjd", "r.epoch_bjd", "bjd"),
+        _claim("disposition", "r.user_disposition", None),
     ],
     "koi": [
-        ("period_days", "r.period_days", "days", "NULL"),
-        ("planet_radius_re", "r.planet_radius_re", "R_earth", "NULL"),
-        ("depth_ppm", "r.depth_ppm", "ppm", "NULL"),
-        ("duration_hr", "r.duration_hr", "hr", "NULL"),
-        ("epoch_bjd", "r.epoch_bjd", "bjd", "NULL"),
-        ("disposition", "r.koi_disposition", None, "NULL"),
+        _claim("period_days", "r.period_days", "days"),
+        _claim("planet_radius_re", "r.planet_radius_re", "R_earth"),
+        _claim("depth_ppm", "r.depth_ppm", "ppm"),
+        _claim("duration_hr", "r.duration_hr", "hr"),
+        _claim("epoch_bjd", "r.epoch_bjd", "bjd"),
+        _claim("disposition", "r.koi_disposition", None),
     ],
     "ps": [
-        ("period_days", "r.period_days", "days", "r.pl_refname"),
-        ("planet_radius_re", "r.planet_radius_re", "R_earth", "r.pl_refname"),
-        ("depth_ppm", "r.depth_pct * 10000", "ppm", "r.pl_refname"),
-        ("duration_hr", "r.duration_hr", "hr", "r.pl_refname"),
-        ("epoch_bjd", "r.epoch_bjd", "bjd", "r.pl_refname"),
-        ("disposition",
-         "CASE WHEN r.pl_controv_flag = 1 THEN 'CONTROVERSIAL' ELSE r.soltype END",
-         None, "r.pl_refname"),
+        _claim("period_days", "r.period_days", "days", "r.pl_refname", _limit("pl_orbperlim")),
+        _claim("planet_radius_re", "r.planet_radius_re", "R_earth", "r.pl_refname",
+               _limit("pl_radelim")),
+        _claim("planet_mass_me", "r.planet_mass_me", "M_earth", "r.pl_refname", _MASS_QUALIFIER),
+        _claim("semi_major_axis_au", "r.semi_major_axis_au", "au", "r.pl_refname",
+               _limit("pl_orbsmaxlim")),
+        _claim("depth_ppm", "r.depth_pct * 10000", "ppm", "r.pl_refname",
+               _limit("pl_trandeplim")),
+        _claim("duration_hr", "r.duration_hr", "hr", "r.pl_refname", _limit("pl_trandurlim")),
+        _claim("epoch_bjd", "r.epoch_bjd", "bjd", "r.pl_refname"),
+        _claim("disposition",
+               "CASE WHEN r.pl_controv_flag = 1 THEN 'CONTROVERSIAL' ELSE r.soltype END",
+               None, "r.pl_refname"),
     ],
     "pscomppars": [
-        ("period_days", "r.period_days", "days", "NULL"),
-        ("planet_radius_re", "r.planet_radius_re", "R_earth", "NULL"),
-        ("depth_ppm", "r.depth_pct * 10000", "ppm", "NULL"),
-        ("duration_hr", "r.duration_hr", "hr", "NULL"),
-        ("epoch_bjd", "r.epoch_bjd", "bjd", "NULL"),
-        ("disposition", "'CONFIRMED'", None, "NULL"),
+        _claim("period_days", "r.period_days", "days", _ref("pl_orbper_reflink"),
+               _limit("pl_orbperlim")),
+        _claim("planet_radius_re", "r.planet_radius_re", "R_earth", _ref("pl_rade_reflink"),
+               _RADIUS_QUALIFIER),
+        _claim("planet_mass_me", "r.planet_mass_me", "M_earth", _ref("pl_bmasse_reflink"),
+               _MASS_QUALIFIER),
+        _claim("semi_major_axis_au", "r.semi_major_axis_au", "au", _ref("pl_orbsmax_reflink"),
+               _limit("pl_orbsmaxlim")),
+        _claim("depth_ppm", "r.depth_pct * 10000", "ppm", _ref("pl_trandep_reflink"),
+               _limit("pl_trandeplim")),
+        _claim("duration_hr", "r.duration_hr", "hr", _ref("pl_trandur_reflink"),
+               _limit("pl_trandurlim")),
+        _claim("epoch_bjd", "r.epoch_bjd", "bjd", _ref("pl_tranmid_reflink")),
+        _claim("disposition", _COMPOSITE_VERDICT, None),
     ],
 }
 _STAR_ATTRS = {
     "exofop_toi": [
-        ("teff_k", "r.teff_k", "K", "NULL"),
-        ("logg", "r.logg", "log_cgs", "NULL"),
-        ("rstar_rsun", "r.rstar_rsun", "R_sun", "NULL"),
-        ("tmag", "r.tmag", "mag", "NULL"),
+        _claim("teff_k", "r.teff_k", "K"),
+        _claim("logg", "r.logg", "log_cgs"),
+        _claim("rstar_rsun", "r.rstar_rsun", "R_sun"),
+        _claim("tmag", "r.tmag", "mag"),
     ],
     "nea_toi": [
-        ("teff_k", "r.teff_k", "K", "NULL"),
-        ("logg", "r.logg", "log_cgs", "NULL"),
-        ("rstar_rsun", "r.rstar_rsun", "R_sun", "NULL"),
-        ("tmag", "r.tmag", "mag", "NULL"),
+        _claim("teff_k", "r.teff_k", "K"),
+        _claim("logg", "r.logg", "log_cgs"),
+        _claim("rstar_rsun", "r.rstar_rsun", "R_sun"),
+        _claim("tmag", "r.tmag", "mag"),
     ],
     "koi": [
-        ("teff_k", "r.teff_k", "K", "NULL"),
-        ("logg", "r.logg", "log_cgs", "NULL"),
-        ("rstar_rsun", "r.rstar_rsun", "R_sun", "NULL"),
+        _claim("teff_k", "r.teff_k", "K"),
+        _claim("logg", "r.logg", "log_cgs"),
+        _claim("rstar_rsun", "r.rstar_rsun", "R_sun"),
     ],
     "ps": [
-        ("teff_k", "r.teff_k", "K", "r.st_refname"),
-        ("logg", "r.logg", "log_cgs", "r.st_refname"),
-        ("rstar_rsun", "r.rstar_rsun", "R_sun", "r.st_refname"),
-        ("vmag", "r.vmag", "mag", "r.st_refname"),
-        ("tmag", "r.tmag", "mag", "r.st_refname"),
+        _claim("teff_k", "r.teff_k", "K", "r.st_refname", _limit("st_tefflim")),
+        _claim("logg", "r.logg", "log_cgs", "r.st_refname", _limit("st_logglim")),
+        _claim("rstar_rsun", "r.rstar_rsun", "R_sun", "r.st_refname", _limit("st_radlim")),
+        _claim("mstar_msun", "r.mstar_msun", "M_sun", "r.st_refname", _limit("st_masslim")),
+        # The Archive lists one distance per system, except for microlensing, where the distance is
+        # part of each published solution. Elsewhere the composite's row already says it.
+        _claim("distance_pc",
+               "CASE WHEN r.discovery_method = 'Microlensing' THEN r.distance_pc END", "pc",
+               "COALESCE(NULLIF(r.extra->>'sy_refname', ''), r.pl_refname)"),
+        # The magnitudes belong to the system and have a citation of their own. Cited to the paper
+        # each row gives for the star, 51 Peg's TESS magnitude was credited to an article of 1995.
+        _claim("vmag", "r.vmag", "mag", _ref("sy_refname")),
+        _claim("tmag", "r.tmag", "mag", _ref("sy_refname")),
     ],
     "pscomppars": [
-        ("teff_k", "r.teff_k", "K", "NULL"),
-        ("logg", "r.logg", "log_cgs", "NULL"),
-        ("rstar_rsun", "r.rstar_rsun", "R_sun", "NULL"),
-        ("vmag", "r.vmag", "mag", "NULL"),
-        ("tmag", "r.tmag", "mag", "NULL"),
+        _claim("teff_k", "r.teff_k", "K", _ref("st_teff_reflink"), _limit("st_tefflim")),
+        _claim("logg", "r.logg", "log_cgs", _ref("st_logg_reflink"), _limit("st_logglim")),
+        _claim("rstar_rsun", "r.rstar_rsun", "R_sun", _ref("st_rad_reflink"),
+               _limit("st_radlim")),
+        _claim("mstar_msun", "r.mstar_msun", "M_sun", _ref("st_mass_reflink"),
+               _limit("st_masslim")),
+        _claim("distance_pc", "r.distance_pc", "pc", _ref("sy_dist_reflink")),
+        _claim("vmag", "r.vmag", "mag", _ref("sy_vmag_reflink")),
+        _claim("tmag", "r.tmag", "mag", _ref("sy_tmag_reflink")),
     ],
 }
 
-# (raw_table, source_token, key_expr, crosswalk id_type, crosswalk origin-source). key_expr is the
-# source-native object key AND the crosswalk id_value that joins the row back to its entity.
+# (raw_table, source_token, object the row is about, crosswalk id_value, crosswalk id_type,
+#  crosswalk origin-source, row filter). The crosswalk id joins the row back to its entity.
 _CANDIDATE_SOURCES = [
-    ("raw_exofop_toi", "exofop_toi", "r.toi", "toi", "exofop"),
-    ("raw_nea_toi", "nea_toi", "r.toi", "toi", "nea"),
-    ("raw_exofop_ctoi", "exofop_ctoi", "r.ctoi", "ctoi", "exofop"),
-    ("raw_koi_cumulative", "koi", "r.kepoi_name", "koi", "nea"),
-    ("raw_ps", "ps", "r.pl_name", "name", "nea"),
-    ("raw_pscomppars", "pscomppars", "r.pl_name", "name", "nea"),
+    ("raw_exofop_toi", "exofop_toi", "r.toi", "r.toi", "toi", "exofop", "TRUE"),
+    ("raw_nea_toi", "nea_toi", "r.toi", "r.toi", "toi", "nea", "TRUE"),
+    ("raw_exofop_ctoi", "exofop_ctoi", "r.ctoi", "r.ctoi", "ctoi", "exofop", "TRUE"),
+    ("raw_koi_cumulative", "koi", "r.kepoi_name", "r.kepoi_name", "koi", "nea", "TRUE"),
+    ("raw_ps", "ps", "r.pl_name", "r.pl_name", "name", "nea", "TRUE"),
+    ("raw_pscomppars", "pscomppars", "r.pl_name", "r.pl_name", "name", "nea", "TRUE"),
 ]
 _STAR_SOURCES = [
-    ("raw_exofop_toi", "exofop_toi", "r.tic_id::text", "tic", "exofop"),
-    ("raw_nea_toi", "nea_toi", "r.tid::text", "tic", "nea"),
-    ("raw_ps", "ps", "r.tic_id::text", "tic", "nea"),
-    ("raw_pscomppars", "pscomppars", "r.tic_id::text", "tic", "nea"),
-    ("raw_koi_cumulative", "koi", "r.kepid::text", "kic", "nea"),
+    ("raw_exofop_toi", "exofop_toi", "r.toi", "r.tic_id", "tic", "exofop", "TRUE"),
+    ("raw_nea_toi", "nea_toi", "r.toi", "r.tid", "tic", "nea", "TRUE"),
+    ("raw_ps", "ps", "r.pl_name", "r.tic_id", "tic", "nea", "TRUE"),
+    ("raw_pscomppars", "pscomppars", "r.pl_name", "r.tic_id", "tic", "nea", "TRUE"),
+    ("raw_koi_cumulative", "koi", "r.kepoi_name", "r.kepid", "kic", "nea", "TRUE"),
+    # A host with no TIC number (nearly every microlensing host) is known by its name alone.
+    # Joined by TIC only, all 299 of those stars had no temperature, mass or distance.
+    ("raw_ps", "ps", "r.pl_name", "r.hostname", "name", "nea", "r.tic_id IS NULL"),
+    ("raw_pscomppars", "pscomppars", "r.pl_name", "r.hostname", "name", "nea",
+     "r.tic_id IS NULL"),
 ]
 
 
@@ -128,21 +205,29 @@ def _latest_run(conn, table: str) -> int | None:
         return cur.fetchone()[0]
 
 
-def _extract_one(conn, table, source, key_expr, id_type, xsource, entity_col, attrs, run) -> None:
+def _extract_one(
+    conn, table, source, object_sql, id_value_sql, id_type, xsource, row_filter, entity_col, attrs,
+    run
+) -> None:
+    # Of one planet's published solutions, the one NASA made its default is written last.
+    default = "r.default_flag NULLS FIRST, " if table == "raw_ps" else ""
     with conn.cursor() as cur:
-        for attribute, value_sql, unit, ref_sql in attrs:
+        for attribute, value_sql, unit, ref_sql, qualifier_sql in attrs:
             cur.execute(
                 f"""
                 INSERT INTO source_assertion
                     ({entity_col}, source_key, attribute, value, unit, source, source_ref,
-                     observed_at, ingest_run_id)
-                SELECT ei.{entity_col}, ({key_expr})::text, %(attr)s, ({value_sql})::text,
-                       %(unit)s, %(src)s, ({ref_sql}), r.loaded_at, r.ingest_run_id
+                     qualifier, observed_at, ingest_run_id)
+                SELECT ei.{entity_col}, {object_sql}, %(attr)s, ({value_sql})::text,
+                       %(unit)s, %(src)s, ({ref_sql}), ({qualifier_sql}), r.loaded_at,
+                       r.ingest_run_id
                 FROM {table} r
                 JOIN entity_identifier ei
                   ON ei.id_type = %(id_type)s AND ei.source = %(xsource)s
-                 AND ei.id_value = ({key_expr})::text AND ei.{entity_col} IS NOT NULL
+                 AND ei.id_value = ({id_value_sql})::text AND ei.{entity_col} IS NOT NULL
                 WHERE r.ingest_run_id = %(run)s AND ({value_sql}) IS NOT NULL
+                  AND {object_sql} IS NOT NULL AND {row_filter}
+                ORDER BY {object_sql}, {default}({ref_sql})::text, ({value_sql})::text
                 """,
                 {"attr": attribute, "unit": unit, "src": source, "id_type": id_type,
                  "xsource": xsource, "run": run},
@@ -151,15 +236,9 @@ def _extract_one(conn, table, source, key_expr, id_type, xsource, entity_col, at
 
 def extract(conn) -> None:
     """Extract candidate + star assertions from every source's latest snapshot."""
-    for table, source, key_expr, id_type, xsource in _CANDIDATE_SOURCES:
-        run = _latest_run(conn, table)
-        if run is None:
-            continue
-        _extract_one(conn, table, source, key_expr, id_type, xsource, "candidate_id",
-                     _CANDIDATE_ATTRS[source], run)
-    for table, source, key_expr, id_type, xsource in _STAR_SOURCES:
-        run = _latest_run(conn, table)
-        if run is None or source not in _STAR_ATTRS:
-            continue
-        _extract_one(conn, table, source, key_expr, id_type, xsource, "star_id",
-                     _STAR_ATTRS[source], run)
+    for entity_col, sources, attrs in (("candidate_id", _CANDIDATE_SOURCES, _CANDIDATE_ATTRS),
+                                       ("star_id", _STAR_SOURCES, _STAR_ATTRS)):
+        for table, source, *spec in sources:
+            run = _latest_run(conn, table)
+            if run is not None:
+                _extract_one(conn, table, source, *spec, entity_col, attrs[source], run)

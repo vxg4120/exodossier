@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { generatePath, matchPath } from "react-router-dom";
+import { generatePath, matchPath, useLocation } from "react-router-dom";
 import table from "../public/seo-routes.json";
 
 /** Document metadata per route. The table lives in public/seo-routes.json so the API can serve
@@ -20,6 +20,8 @@ export interface RouteMetaEntry {
 
 export const SITE_ORIGIN: string = table.site.origin;
 export const SITE_NAME: string = table.site.name;
+/** The picture a link to a page without its own share card previews with (index.html has it too). */
+export const SITE_IMAGE: { path: string; alt: string } = table.site.image;
 export const ROUTE_META: RouteMetaEntry[] = table.routes;
 
 export interface ResolvedMeta extends RouteMetaEntry {
@@ -142,6 +144,13 @@ function serverHeadMarker(): string | null {
   return document.head.querySelector(SERVER_HEAD)?.getAttribute("content") ?? null;
 }
 
+/** The open page goes on under another address (useTarget), and the head that the server rendered
+    for it goes with it. */
+export function moveServerHead(from: string, to: string) {
+  if (!serverHeadOwns(serverHeadMarker(), from)) return;
+  setMeta(SERVER_HEAD, "content", decodeOnce(to));
+}
+
 export function applyRouteMeta(pathname: string) {
   if (serverHeadOwns(serverHeadMarker(), pathname)) return;
   document.head.querySelector(SERVER_HEAD)?.remove();
@@ -155,6 +164,13 @@ export function applyRouteMeta(pathname: string) {
   setMeta('meta[property="og:description"]', "content", meta.description);
   setMeta('meta[name="twitter:title"]', "content", meta.title);
   setMeta('meta[name="twitter:description"]', "content", meta.description);
+  // the page left behind may have had a share card of its own
+  for (const image of ['meta[property="og:image"]', 'meta[name="twitter:image"]']) {
+    setMeta(image, "content", `${SITE_ORIGIN}${SITE_IMAGE.path}`);
+  }
+  for (const alt of ['meta[property="og:image:alt"]', 'meta[name="twitter:image:alt"]']) {
+    setMeta(alt, "content", SITE_IMAGE.alt);
+  }
   setCanonical(meta.canonical);
   setRobots(Boolean(meta.noindex));
 }
@@ -163,10 +179,9 @@ export function applyRouteMeta(pathname: string) {
     title through here. RouteMeta writes first on every navigation, so the override only has to
     win within its own render; nothing is restored on the way out. */
 export function useDocumentTitle(override: string | undefined) {
+  const { pathname } = useLocation();
   useEffect(() => {
     // the server's title for this path already names the planet, and says more
-    if (override && !serverHeadOwns(serverHeadMarker(), window.location.pathname)) {
-      document.title = override;
-    }
-  }, [override]);
+    if (override && !serverHeadOwns(serverHeadMarker(), pathname)) document.title = override;
+  }, [override, pathname]);
 }

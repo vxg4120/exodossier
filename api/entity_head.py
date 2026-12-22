@@ -50,6 +50,7 @@ _FAMILY_ORDER = ("NASA", "ExoFOP", "KOI")
 _DISPOSITION = {
     "CONFIRMED": "confirmed",
     "KNOWN_PLANET": "known planet",
+    "CONTROVERSIAL": "controversial",
     "CANDIDATE": "candidate",
     "AMBIGUOUS": "ambiguous",
     "FALSE_POSITIVE": "false positive",
@@ -118,9 +119,10 @@ def _by_source(claims: list[dict], attribute: str) -> dict[str, list[dict]]:
 
 
 def _dispositions(claims: list[dict]) -> str | None:
-    """"ExoFOP says false positive, the NASA Archive confirmed." (canonical values, by source)."""
+    """"ExoFOP says false positive, the NASA Archive confirmed." (the canonical values that count,
+    by source)."""
     parts = []
-    for label, items in _by_source(claims, "disposition").items():
+    for label, items in _by_source(_counting(claims), "disposition").items():
         canon = sorted({i["canonical_disposition"] for i in items if i["canonical_disposition"]})
         if canon:
             parts.append(f"{label}: {' / '.join(_DISPOSITION.get(c, c.lower()) for c in canon)}")
@@ -130,6 +132,87 @@ def _dispositions(claims: list[dict]) -> str | None:
 def _range(values: list[float]) -> str:
     lo, hi = min(values), max(values)
     return fmt(lo) if fmt(lo) == fmt(hi) else f"{fmt(lo)} to {fmt(hi)}"
+
+
+# attribute -> (what it is called, its unit) in a sentence
+_QUANTITY = {
+    "planet_radius_re": ("radius", "Earth radii"),
+    "planet_mass_me": ("mass", "Earth masses"),
+    "period_days": ("orbital period", "days"),
+}
+# what source_assertion.qualifier says of a value, before the name or before the number
+_KIND_OF = {"calculated": "estimated ", "msini": "minimum "}
+_BOUND = {"upper_limit": "less than ", "lower_limit": "more than "}
+
+
+def said(attribute: str, value: float, qualifier: str | None) -> str:
+    """"radius of 1.07 Earth radii", "minimum mass of 146 Earth masses", "estimated radius of 14.1
+    Earth radii", "mass of less than 3 Earth masses": the value, and what kind of value it is."""
+    name, unit = _QUANTITY[attribute]
+    return (f"{_KIND_OF.get(qualifier, '')}{name} of "
+            f"{_BOUND.get(qualifier, '')}{fmt(value)} {unit}")
+
+
+def _counting(claims: list[dict]) -> list[dict]:
+    """The claims that no rule of identity/disagree.py sets aside."""
+    return [c for c in claims if c.get("set_aside") is None]
+
+
+def _measured(claims: list[dict]) -> list[dict]:
+    """The claims somebody measured: no limits, minimum masses or values filled in from others, no
+    default temperature and no table that NASA has replaced."""
+    return [c for c in _counting(claims) if c["qualifier"] is None]
+
+
+def _size(facts: dict[str, Any]) -> str | None:
+    """How big the planet is, by the best evidence there is: every source's measured radius (one
+    that is set aside only when there is no other, as on the page: many a false positive is a star,
+    larger than the Sun); without one its mass; without either, the radius on file, said to be an
+    estimate or a limit."""
+    plain = [c for c in facts["claims"]
+             if c["attribute"] == "planet_radius_re" and c["qualifier"] is None]
+    text = _numeric(_counting(plain) or plain, "planet_radius_re", "Earth radii", "Radius")
+    if text:
+        return text
+    for attribute in ("planet_mass_me", "planet_radius_re"):
+        value, qualifier = facts.get(attribute), facts["qualifiers"].get(attribute)
+        if value is None or (attribute == "planet_mass_me" and qualifier == "calculated"):
+            continue
+        phrase = said(attribute, value, qualifier)
+        return f"{phrase[0].upper()}{phrase[1:]}."
+    return None
+
+
+# The Archive's words for a discovery that no single place made.
+_SHARED_DISCOVERY = {"Multiple Observatories": "several observatories",
+                     "Multiple Facilities": "several facilities"}
+
+
+def discovered(facts: dict[str, Any]) -> str | None:
+    """"Discovered in 2005 by microlensing, credited to OGLE." from whichever of the three are on
+    record. Not "by OGLE": the Archive credits the place whose observations found the planet, which
+    for HD 209458 b is an observatory and for TRAPPIST-1 e "Multiple Observatories"."""
+    place, year, how = (facts.get(k) for k in ("disc_facility", "disc_year", "discovery_method"))
+    if not (place or year or how):
+        return None
+    credit = f"credited to {_SHARED_DISCOVERY.get(place, place)}" if place else ""
+    if not (year or how):
+        return f"Discovery {credit}."
+    return (f"Discovered{f' in {year}' if year else ''}{f' by {how.lower()}' if how else ''}"
+            f"{f', {credit}' if credit else ''}.")
+
+
+LY_PER_PC = 3.26156
+
+
+def distance(facts: dict[str, Any]) -> str | None:
+    """"Distance 552 parsecs (1,800 light-years)."; the light-years are ours, from the parsecs."""
+    pc = facts.get("distance_pc")
+    if pc is None:
+        return None
+    ly = pc * LY_PER_PC
+    far = f"{float(f'{ly:.3g}'):,.0f}" if ly >= 100 else fmt(ly)
+    return f"Distance {fmt(pc)} parsecs ({far} light-years)."
 
 
 def _numeric(claims: list[dict], attribute: str, unit: str, lead: str) -> str | None:
@@ -170,26 +253,22 @@ def description_for(facts: dict[str, Any]) -> str:
     words = [_CONFLICT_WORD[a] for a in _CONFLICT_WORD if a in facts["conflict_attributes"]]
     if words:
         sentences.append(f"Sources disagree on {_join(words)}.")
-    for s in (
-        _dispositions(claims),
-        _numeric(claims, "planet_radius_re", "Earth radii", "Radius"),
-    ):
-        if s:
-            sentences.append(s)
+    sentences += [s for s in (_dispositions(claims), _size(facts)) if s]
     host = facts.get("host")
     if host:
         tic_id = facts.get("tic_id")
         tic = f" (TIC {tic_id})" if tic_id and host != f"TIC {tic_id}" else ""
         sentences.append(f"Host star {host}{tic}.")
-    teff = _numeric(claims, "teff_k", "K", "Host Teff")
+    teff = _numeric(_measured(claims), "teff_k", "K", "Host Teff")
     if teff and "teff_k" in facts["conflict_attributes"]:
         sentences.append(teff)
     elif facts.get("teff_k") is not None:
-        sentences.append(f"Host Teff {fmt(facts['teff_k'])} K.")
+        bound = _BOUND.get(facts["qualifiers"].get("teff_k"), "")
+        sentences.append(f"Host Teff {bound}{fmt(facts['teff_k'])} K.")
     if facts.get("period_days") is not None:
-        sentences.append(f"Orbital period {fmt(facts['period_days'])} days.")
-    if facts.get("disc_facility"):
-        sentences.append(f"Discovered by {facts['disc_facility']}.")
+        bound = _BOUND.get(facts["qualifiers"].get("period_days"), "")
+        sentences.append(f"Orbital period {bound}{fmt(facts['period_days'])} days.")
+    sentences += [s for s in (discovered(facts), distance(facts)) if s]
 
     out = ""
     for s in sentences:
@@ -270,9 +349,36 @@ _CITE = {
 _ROW = {
     "disposition": "Disposition",
     "planet_radius_re": "Planet radius (Earth radii)",
+    "planet_mass_me": "Planet mass (Earth masses)",
     "period_days": "Orbital period (days)",
+    "semi_major_axis_au": "Orbit size (au)",
     "depth_ppm": "Transit depth (ppm)",
     "teff_k": "Host Teff (K)",
+    "mstar_msun": "Host mass (solar masses)",
+    "distance_pc": "Distance (parsecs)",
+}
+
+# A planet found one of these ways was seen beside its star, or bent light there: the Archive's
+# column for the size of an orbit then holds how far apart the two are on the sky (its definition of
+# pl_orbsmax). The page says the same (web/src/lib/attributes.ts).
+_SEEN_BESIDE_THE_STAR = ("Microlensing", "Imaging")
+
+# the kinds of value a cell can hold, in the order it lists them: qualifier -> its words around
+# one value, and around several
+_CELL_KIND: dict[str | None, tuple[str, str]] = {
+    None: ("{}", "{}"),
+    "msini": ("minimum mass {}", "minimum mass {}"),
+    "calculated": ("{}, estimated from the {basis}", "{}, estimated from the {basis}"),
+    "lower_limit": ("lower limit {}", "lower limits {}"),
+    "upper_limit": ("upper limit {}", "upper limits {}"),
+}
+# what the Archive's composite table estimates a value from when nobody has measured it
+_BASIS = {"planet_radius_re": "mass", "planet_mass_me": "radius"}
+# why a claim does not count (identity/disagree.py), in the page's words (web/src/lib/claims.ts)
+_SET_ASIDE = {
+    "tess_default": "TESS default, not measured",
+    "superseded_table": "from a replaced Kepler table",
+    "larger_than_sun": "larger than the Sun",
 }
 
 # crosswalk: (owner, id_type) -> label, in the order listed
@@ -291,6 +397,10 @@ _CROSSWALK = (
 )
 
 PLANETS_LINK = {"href": "/planets", "text": "Famous exoplanets: what each archive says"}
+NOT_IN_PLANET_TABLES = (
+    "Only the Kepler KOI table calls this a confirmed planet. NASA's planet tables, where it "
+    "lists the planets it accepts today, do not include it."
+)
 
 
 def _plural(n: int, word: str) -> str:
@@ -298,9 +408,11 @@ def _plural(n: int, word: str) -> str:
 
 
 def _disposition_cell(items: list[dict]) -> str:
-    """Each value as the source writes it, with the canonical reading when it says more."""
+    """Each verdict as the source writes it, with the canonical reading when it says more. A label
+    that NASA gives to one set of values is no verdict on the planet, and is only counted."""
+    counted = _counting(items)
     parts = []
-    for raw in sorted({i["value"] for i in items}):
+    for raw in sorted({i["value"] for i in counted or items}):
         canon = {i["canonical_disposition"] for i in items
                  if i["value"] == raw and i["canonical_disposition"]}
         words = sorted(_DISPOSITION.get(c, c.lower()) for c in canon)
@@ -308,12 +420,14 @@ def _disposition_cell(items: list[dict]) -> str:
             parts.append(f"{raw} ({' / '.join(words)})")
         else:
             parts.append(raw)
-    return " / ".join(parts)
+    text = " / ".join(parts)
+    labels = len({i["value"] for i in items if i.get("set_aside")})
+    return f"{text}, {_plural(labels, 'label')} set aside" if counted and labels else text
 
 
-def _numeric_cell(items: list[dict], publications: int | None) -> str:
-    """The value as the source writes it; several values as their range (the source's own text
-    for the lowest and the highest), with how many publications (ps) or values stand behind it."""
+def _spread(items: list[dict]) -> tuple[str, int]:
+    """The value as the source writes it, several as their range (the source's own text for the
+    lowest and the highest), and how many different values there are."""
     raw = sorted({i["value"] for i in items})
     numeric = sorted(((v, r) for r in raw if (v := _num(r)) is not None), key=lambda t: t[0])
     other = [r for r in raw if _num(r) is None]
@@ -325,14 +439,34 @@ def _numeric_cell(items: list[dict], publications: int | None) -> str:
         text = f"{numeric[0][1]} to {numeric[-1][1]}"
     if other and numeric:
         text = " / ".join([text, *other])
-    if publications and publications > 1:
-        text += f" ({_plural(publications, 'publication')})"
-    else:
-        # distinct numbers, not distinct texts: "1.5" and "1.50" are one value
-        count = len({v for v, _r in numeric}) + len(other)
-        if count > 1:
-            text += f" ({_plural(count, 'value')})"
-    return text
+    # distinct numbers, not distinct texts: "1.5" and "1.50" are one value
+    return text, len({v for v, _r in numeric}) + len(other)
+
+
+def _numeric_cell(items: list[dict], references: int | None, basis: str | None) -> str:
+    """Measured values first, then minimum masses, estimates (from ``basis``) and limits, each named
+    as what it is, with how many references (ps) or values stand behind the cell. A value that does
+    not count is no end of the range: it is counted beside it, or shown with the reason when it is
+    all there is."""
+    counted = _counting(items)
+    parts, count = [], 0
+    for qualifier, words in _CELL_KIND.items():
+        group = [i for i in counted or items if i["qualifier"] == qualifier]
+        if group:
+            text, n = _spread(group)
+            count += n
+            parts.append(words[n > 1].format(text, basis=basis))
+    notes = []
+    if references and references > 1:
+        notes.append(_plural(references, "reference"))
+    elif count > 1:
+        notes.append(_plural(count, "value"))
+    aside = [i for i in items if i.get("set_aside")]
+    if aside and counted:
+        notes.append(f"{_plural(_spread(aside)[1], 'value')} set aside")
+    elif aside:
+        notes.append(_SET_ASIDE.get(aside[0]["set_aside"], "set aside"))
+    return "; ".join(parts) + (f" ({', '.join(notes)})" if notes else "")
 
 
 def archive_table(facts: dict[str, Any]) -> dict[str, Any] | None:
@@ -342,9 +476,14 @@ def archive_table(facts: dict[str, Any]) -> dict[str, Any] | None:
     if not claims:
         return None
     sources = [s for s in _COLUMN if any(c["source"] == s for c in claims)]
-    pubs = facts.get("ps_publications") or {}
+    refs = facts.get("ps_references") or {}
+    # an estimate comes from the planet's other number, and that mass is often only a minimum
+    basis = _BASIS | ({"planet_radius_re": "minimum mass"}
+                      if facts["qualifiers"].get("planet_mass_me") == "msini" else {})
     rows = []
     for attr, label in _ROW.items():
+        if attr == "semi_major_axis_au" and facts.get("discovery_method") in _SEEN_BESIDE_THE_STAR:
+            label = "Separation from its star (au)"
         per_source = {s: [c for c in claims if c["attribute"] == attr and c["source"] == s]
                       for s in sources}
         if not any(per_source.values()):
@@ -357,7 +496,8 @@ def archive_table(facts: dict[str, Any]) -> dict[str, Any] | None:
             elif attr == "disposition":
                 cells.append(_disposition_cell(items))
             else:
-                cells.append(_numeric_cell(items, pubs.get(attr) if s == "ps" else None))
+                cells.append(_numeric_cell(items, refs.get(attr) if s == "ps" else None,
+                                           basis.get(attr)))
         rows.append({"label": label, "cells": cells})
     return {"caption": "What each archive says", "columns": [_COLUMN[s] for s in sources],
             "rows": rows}
@@ -365,7 +505,7 @@ def archive_table(facts: dict[str, Any]) -> dict[str, Any] | None:
 
 def _source_of(facts: dict[str, Any], attribute: str, value: Any) -> str | None:
     """The first source, in column order, whose claim is the value the graph keeps for the
-    planet: the citation for that value in the summary sentence."""
+    planet (and the same kind of value): the citation for it in the summary sentence."""
     for s in _COLUMN:
         for c in facts["claims"]:
             if c["attribute"] != attribute or c["source"] != s:
@@ -373,14 +513,16 @@ def _source_of(facts: dict[str, Any], attribute: str, value: Any) -> str | None:
             if attribute == "disposition":
                 if c["canonical_disposition"] == value:
                     return _CITE[s]
-            elif (v := _num(c["value"])) is not None and v == value:
+            elif (_num(c["value"]) == value
+                  and c["qualifier"] == facts["qualifiers"].get(attribute)):
                 return _CITE[s]
     return None
 
 
 def summary_for(facts: dict[str, Any]) -> str | None:
-    """One sentence: the disposition, host, radius and period the dossier shows, each with the
-    source that asserts that value (once, at the end, when one source asserts them all)."""
+    """One sentence: the disposition, host, radius, mass and period the dossier shows, each with
+    the source that asserts that value (once, at the end, when one source asserts them all). A
+    mass the Archive only estimated from the radius is left to the table."""
     parts: list[tuple[str, str | None]] = []  # (text, its source; None for the host)
     if facts.get("disposition"):
         word = _DISPOSITION.get(facts["disposition"], facts["disposition"].lower())
@@ -388,12 +530,13 @@ def summary_for(facts: dict[str, Any]) -> str | None:
                       _source_of(facts, "disposition", facts["disposition"])))
     if facts.get("host"):
         parts.append((f"orbits {facts['host']}", None))  # the host needs no citation
-    if facts.get("planet_radius_re") is not None:
-        parts.append((f"has a radius of {fmt(facts['planet_radius_re'])} Earth radii",
-                      _source_of(facts, "planet_radius_re", facts["planet_radius_re"])))
-    if facts.get("period_days") is not None:
-        parts.append((f"has an orbital period of {fmt(facts['period_days'])} days",
-                      _source_of(facts, "period_days", facts["period_days"])))
+    for attribute in _QUANTITY:
+        value, qualifier = facts.get(attribute), facts["qualifiers"].get(attribute)
+        if value is None or (attribute == "planet_mass_me" and qualifier == "calculated"):
+            continue
+        phrase = said(attribute, value, qualifier)
+        parts.append((f"has {'an' if phrase[0] in 'aeio' else 'a'} {phrase}",
+                      _source_of(facts, attribute, value)))
     if not parts:
         return None
     # every value the same source's: cite it once; otherwise each value its own source, and a
@@ -405,11 +548,22 @@ def summary_for(facts: dict[str, Any]) -> str | None:
     return f"{facts['name']} {_join(texts)}."
 
 
+def only_source(facts: dict[str, Any]) -> str | None:
+    """The one source that has the planet, which has nobody to disagree with; None for several."""
+    sources = {c["source"] for c in facts["claims"]}
+    if len(sources) != 1:
+        return None
+    source = sources.pop()
+    return _CITE.get(source, source)
+
+
 def conflict_line(facts: dict[str, Any]) -> str:
     words = [_CONFLICT_WORD[a] for a in _CONFLICT_WORD if a in facts["conflict_attributes"]]
     if words:
         return f"The sources disagree on {_join(words)}."
-    return "No disagreement between these sources is recorded for this planet."
+    only = only_source(facts)
+    return (f"One source only: {only}." if only
+            else "No disagreement between these sources is recorded for this planet.")
 
 
 def crosswalk(facts: dict[str, Any]) -> list[dict[str, str]]:
@@ -431,6 +585,11 @@ def dossier_body(facts: dict[str, Any]) -> dict[str, Any]:
     summary = summary_for(facts)
     if summary:
         blocks.append({"type": "p", "text": summary})
+    if facts.get("not_in_planet_tables"):
+        blocks.append({"type": "p", "text": NOT_IN_PLANET_TABLES})
+    found = " ".join(s for s in (discovered(facts), distance(facts)) if s)
+    if found:
+        blocks.append({"type": "p", "text": found})
     table = archive_table(facts)
     if table:
         blocks.append({"type": "table", **table})
@@ -443,8 +602,9 @@ def dossier_body(facts: dict[str, Any]) -> dict[str, Any]:
 
 
 def compose(facts: dict[str, Any], origin: str, ident: str | None = None) -> dict[str, Any]:
-    """The head for one planet: ``{"title", "description", "canonical_path", "jsonld", "body"}``
-    (``body``: the prerendered dossier, ``dossier_body``).
+    """The head for one planet: ``{"title", "description", "canonical_path", "jsonld", "body",
+    "image"}`` (``body``: the prerendered dossier, ``dossier_body``; ``image``: its share card,
+    api/share_card.py, as a site-relative ``path`` and the ``alt`` that says what it shows).
 
     The canonical is the planet's preferred address; a planet with none that survives the
     rebuild (``preferred_id`` None) canonicalises to the address it was asked for, ``ident``."""
@@ -454,12 +614,17 @@ def compose(facts: dict[str, Any], origin: str, ident: str | None = None) -> dic
     path = target_path(preferred)
     title = title_for(facts)
     description = description_for(facts)
+    from api import share_card  # which reads this module's vocabulary
+
+    card = share_card.card_for(facts)
     return {
         "title": title,
         "description": description,
         "canonical_path": path,
         "jsonld": jsonld_for(facts, f"{origin}{path}", origin, title, description),
         "body": dossier_body(facts),
+        "image": {"path": f"/og{path}.png?v={share_card.version(card)}",
+                  "alt": share_card.alt(card)},
     }
 
 
@@ -482,6 +647,7 @@ class HeadCache:
         # key -> (expiry on the monotonic clock, value)
         self._items: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
         self._lock = threading.Lock()
+        self.cleared = 0  # how many times clear() was called
 
     def get(self, key: str) -> dict[str, Any] | None:
         with self._lock:
@@ -494,8 +660,14 @@ class HeadCache:
             self._items.move_to_end(key)
             return hit[1]
 
-    def put(self, key: str, value: dict[str, Any], ttl_s: float | None = None) -> None:
+    def put(self, key: str, value: dict[str, Any], ttl_s: float | None = None,
+            cleared: int | None = None) -> None:
+        """Keep ``value``. ``cleared`` is the count from before it was read: when the cache has
+        been cleared since, the value is dropped, because a rebuild does not wait for its readers
+        and this one may be of the graph before it."""
         with self._lock:
+            if cleared is not None and cleared != self.cleared:
+                return
             self._items[key] = (time.monotonic() + (self.ttl_s if ttl_s is None else ttl_s),
                                 value)
             self._items.move_to_end(key)
@@ -505,6 +677,7 @@ class HeadCache:
     def clear(self) -> None:
         with self._lock:
             self._items.clear()
+            self.cleared += 1
 
 
 head_cache = HeadCache()
@@ -522,7 +695,14 @@ def _head(facts: dict[str, Any], ident: str, origin: str) -> dict[str, Any]:
 
 def lookup(ident: str, origin: str) -> dict[str, Any] | None:
     """The composed head for ``ident``, ``MISSING`` when nothing resolves, or None when the
-    database could not be asked in time (the caller then serves the route table's generic head).
+    database could not be asked in time (the caller then serves the route table's generic
+    head)."""
+    facts = facts_for(ident)
+    return None if facts is None else _head(facts, ident, origin)
+
+
+def facts_for(ident: str) -> dict[str, Any] | None:
+    """What ``ident``'s head and share card are made of, cached; ``MISSING`` or None as above.
 
     The connection is bounded (api.deps.bounded_db): an unreachable host, the rebuild's lock or
     a slow statement makes this give up within seconds instead of holding a worker thread."""
@@ -531,7 +711,7 @@ def lookup(ident: str, origin: str) -> dict[str, Any] | None:
     if not check_stamp:
         cached = head_cache.get(key)
         if cached is not None:
-            return _head(cached, ident, origin)
+            return cached
     from api.deps import bounded_db
     from api.queries import graph_stamp as read_stamp
     from api.queries import target_head_facts
@@ -540,17 +720,16 @@ def lookup(ident: str, origin: str) -> dict[str, Any] | None:
         with bounded_db() as conn:
             if check_stamp:
                 graph_stamp.graph.observe(read_stamp(conn))
+            cleared = head_cache.cleared
             facts = head_cache.get(key)
             if facts is None:
                 facts = target_head_facts(conn, ident)
                 facts = MISSING if facts is None else facts
-                head_cache.put(key, facts, MISSING_TTL_S if facts is MISSING else None)
+                head_cache.put(key, facts, MISSING_TTL_S if facts is MISSING else None, cleared)
     except Exception:
         # a page must never fail for want of its head: the generic one is still correct, and a
         # head cached before the failure is still the best guess
         log.warning("target head for %r failed; serving the cached or generic head", ident,
                     exc_info=True)
-        facts = head_cache.get(key)
-        if facts is None:
-            return None
-    return _head(facts, ident, origin)
+        return head_cache.get(key)
+    return facts

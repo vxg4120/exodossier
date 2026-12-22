@@ -49,7 +49,8 @@ _GJ1214 = {"ra": 258.831475, "dec": 4.960211}
 _TRAPPIST1 = {"ra": 346.6263919, "dec": -5.0434618}
 _WHEN = f"{dt.date.today().year}-07-16T05:00:00Z"
 
-_PASS_KEYS = {"norad", "name", "operator", "alt_km", "closest_sep_deg", "alt_deg", "time_utc"}
+_PASS_KEYS = {"norad", "name", "operator", "alt_km", "closest_sep_deg", "alt_deg", "time_utc",
+              "sunlit", "dark"}
 
 
 @pytest.fixture
@@ -154,7 +155,9 @@ def _host(star_id, host, ids, names, disps):
             "dispositions": disps}
 
 
-def test_the_flag_and_the_slice_come_from_the_disposition_conflict_corpus():
+def test_the_flag_and_the_slice_come_from_the_disposition_conflict_corpus(monkeypatch):
+    # the lookup of the links has its own test on a planted graph (test_finding_planets.py)
+    monkeypatch.setattr(twoskies, "with_preferred_ids", lambda db, rows: None)
     # the same CTE /conflicts and /api/stats count, expanded to every twin candidate row
     assert twoskies._CONFLICTED_CANDIDATES_SQL.startswith(twoskies._DISPO_CTE)
     corpus = [{"candidate_id": 2, "dramatic": False}, {"candidate_id": 5, "dramatic": True},
@@ -235,6 +238,12 @@ def test_passes_geometry_contract(client):
     # sorted ascending by closest separation.
     seps = [p["closest_sep_deg"] for p in body["passes"]]
     assert seps == sorted(seps)
+    # 22:00 at Kitt Peak in July: the whole hour is dark (the crossings themselves are held to a
+    # sky with a known answer in tests/test_passes_geometry.py)
+    assert body["sun_alt_deg"]["start"] == pytest.approx(-25.4, abs=0.3)
+    assert body["dark"] is True
+    assert body["dark_parts"] == [{k: body["window"][k] for k in ("start_utc", "end_utc")}]
+    assert body["n_streaks"] == body["n_sunlit"] <= body["n_found"]
 
 
 @oei_required

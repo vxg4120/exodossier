@@ -4,12 +4,12 @@ Searches for these planets go to NASA, Wikipedia and the news. What ExoDossier a
 by side: what the NASA Exoplanet Archive's planet tables (composite and per publication), NASA's
 TOI table, ExoFOP and the Kepler KOI table each assert about the planet, and where they disagree.
 
-``FAMOUS`` is the one list (NASA ``pl_name`` spellings, each with the spellings people search
-for). Each name is resolved at run time through the same resolver as /target/{id}; a name that
-does not resolve is left out of the payload and named under ``missing``, never filled in. The
-payload (GET /api/planets/famous, the /planets page's prerender) is read in two statements
-(``api.queries.resolve_names`` and ``api.queries.head_facts_for``), cached, and dropped on a
-graph rebuild like the page heads (api/graph_stamp.py).
+``api.spellings.FAMOUS`` is the one list (NASA ``pl_name`` spellings, each with the spellings
+people search for, which search and every address take too). Each name is resolved at run time
+through the same resolver as /target/{id}; a name that does not resolve is left out of the payload
+and named under ``missing``, never filled in. The payload (GET /api/planets/famous, the /planets
+page's prerender) is read with ``api.queries.resolve_names`` and ``api.queries.head_facts_for``,
+cached, and dropped on a graph rebuild like the page heads (api/graph_stamp.py).
 """
 
 from __future__ import annotations
@@ -26,46 +26,22 @@ from api.entity_head import (
     HeadCache,
     _families,
     _join,
+    _measured,
     _num,
     fmt,
     target_path,
 )
+from api.spellings import FAMOUS
 
 log = logging.getLogger("api.famous")
-
-# (NASA pl_name, the spellings people search for)
-FAMOUS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("Kepler-452 b", ("Kepler-452b", "Kepler 452b")),
-    ("K2-18 b", ("K2-18b", "K2 18b")),
-    ("Kepler-22 b", ("Kepler-22b", "Kepler 22b")),
-    ("Proxima Cen b", ("Proxima b", "Proxima Centauri b")),
-    ("Kepler-186 f", ("Kepler-186f", "Kepler 186f")),
-    ("Kepler-442 b", ("Kepler-442b", "Kepler 442b")),
-    ("TRAPPIST-1 b", ("TRAPPIST-1b",)),
-    ("TRAPPIST-1 c", ("TRAPPIST-1c",)),
-    ("TRAPPIST-1 d", ("TRAPPIST-1d",)),
-    ("TRAPPIST-1 e", ("TRAPPIST-1e",)),
-    ("TRAPPIST-1 f", ("TRAPPIST-1f",)),
-    ("TRAPPIST-1 g", ("TRAPPIST-1g",)),
-    ("TRAPPIST-1 h", ("TRAPPIST-1h",)),
-    ("TOI-700 d", ("TOI-700d", "TOI 700 d")),
-    ("WASP-39 b", ("WASP-39b",)),
-    ("51 Peg b", ("51 Pegasi b", "Dimidium")),
-    ("HD 209458 b", ("HD 209458b",)),
-    ("HD 189733 b", ("HD 189733b",)),
-    ("55 Cnc e", ("55 Cancri e", "Janssen")),
-    ("LHS 1140 b", ("LHS 1140b",)),
-    ("GJ 1214 b", ("GJ 1214b", "Gliese 1214 b")),
-    ("Kepler-16 b", ("Kepler-16b",)),
-    ("Kepler-62 f", ("Kepler-62f",)),
-    ("LTT 9779 b", ("LTT 9779b",)),
-)
 
 PATH = "/planets"
 
 
 def _radius_range(claims: list[dict]) -> list[float] | None:
-    values = {v for c in claims if c["attribute"] == "planet_radius_re"
+    """The lowest and highest radius anybody measured, when they differ: a radius the Archive
+    estimated from the mass, or a limit, is not a claim that disagrees with them."""
+    values = {v for c in _measured(claims) if c["attribute"] == "planet_radius_re"
               if (v := _num(c["value"])) is not None}
     return [min(values), max(values)] if len(values) >= 2 else None
 
@@ -80,6 +56,10 @@ def entry(facts: dict[str, Any], list_name: str, aliases: tuple[str, ...]) -> di
         "host": facts.get("host"),
         "disposition": facts.get("disposition"),
         "radius_re": facts.get("planet_radius_re"),
+        # calculated | upper_limit | lower_limit when radius_re is not a measurement
+        "radius_qualifier": facts["qualifiers"].get("planet_radius_re"),
+        # the mass on file is the least the planet can have, and so is a radius worked out from it
+        "mass_is_minimum": facts["qualifiers"].get("planet_mass_me") == "msini",
         "period_days": facts.get("period_days"),
         "disc_facility": facts.get("disc_facility"),
         "sources": _families(facts["claims"]),
@@ -89,8 +69,7 @@ def entry(facts: dict[str, Any], list_name: str, aliases: tuple[str, ...]) -> di
 
 
 def compute(conn, famous: tuple[tuple[str, tuple[str, ...]], ...] = FAMOUS) -> dict[str, Any]:
-    """``{"planets", "missing"}`` for ``famous``, in list order. Two statements, plus one
-    resolver call per name that matches no planet name or designation directly."""
+    """``{"planets", "missing"}`` for ``famous``, in list order."""
     from api.queries import head_facts_for, resolve_names
 
     names = [name for name, _aliases in famous]
@@ -160,6 +139,7 @@ def payload() -> dict[str, Any]:
         _recent_failure()  # the computation this request waited on failed
         from api.deps import bounded_db
 
+        cleared = famous_cache.cleared
         try:
             with bounded_db(statement_timeout_ms=10_000) as conn:
                 value = compute(conn)
@@ -167,7 +147,7 @@ def payload() -> dict[str, Any]:
             _failed["at"], _failed["error"] = time.monotonic(), exc
             raise
         _failed["at"] = _failed["error"] = None
-        famous_cache.put(_KEY, value)
+        famous_cache.put(_KEY, value, cleared=cleared)
         return value
 
 
@@ -194,6 +174,15 @@ def range_text(lo: float, hi: float) -> tuple[str, str]:
     return (a, b) if a != b else (_plain(lo), _plain(hi))
 
 
+# the radius sentence by radius_qualifier
+_RADIUS_TEXT = {
+    None: "Radius {} Earth radii.",
+    "calculated": "Radius about {} Earth radii, estimated from the mass.",
+    "upper_limit": "Radius less than {} Earth radii.",
+    "lower_limit": "Radius more than {} Earth radii.",
+}
+
+
 def _details(p: dict[str, Any]) -> list[str]:
     out = []
     if p["aliases"]:
@@ -204,7 +193,8 @@ def _details(p: dict[str, Any]) -> list[str]:
         lo, hi = range_text(*p["radius_range"])
         out.append(f"Radius claims range from {lo} to {hi} Earth radii.")
     elif p["radius_re"] is not None:
-        out.append(f"Radius {fmt(p['radius_re'])} Earth radii.")
+        text = _RADIUS_TEXT[p["radius_qualifier"]].format(fmt(p["radius_re"]))
+        out.append(text.replace("the mass", "the minimum mass") if p["mass_is_minimum"] else text)
     if p["period_days"] is not None:
         out.append(f"Orbital period {fmt(p['period_days'])} days.")
     if p["sources"]:

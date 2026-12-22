@@ -10,8 +10,13 @@ export interface ConflictTab {
   cardSub: string;
   headline: string;
   statsKey: keyof Stats["conflicts"];
+  /** what one row is, and what several are */
+  row: [one: string, many: string];
+  /** the unit of the range; the dispositions have none */
+  unit?: string;
 }
 
+/** In tab order; the first is the one a plain /conflicts opens. */
 export const CONFLICT_TABS: ConflictTab[] = [
   {
     key: "disposition",
@@ -20,20 +25,41 @@ export const CONFLICT_TABS: ConflictTab[] = [
     cardSub: "is it even a planet?",
     statsKey: "disposition",
     headline:
-      "Candidates whose canonical disposition disagrees across catalogs. The dramatic kind — one " +
-      "archive calls it a FALSE POSITIVE while another says CONFIRMED or KNOWN PLANET — is listed " +
-      "first. Disagreements are data, not errors; this surfaces them, it does not adjudicate.",
+      "Candidates that the catalogs judge differently: a planet (confirmed or known), " +
+      "controversial, ambiguous, a candidate or a false positive. The dramatic kind, a FALSE " +
+      "POSITIVE in one catalog and a CONFIRMED or KNOWN PLANET in another, is listed first. Most " +
+      "of the rest are planets that NASA's tables confirm and a candidate list still has as a " +
+      "candidate. Disagreements are data, not errors; this surfaces them, it does not adjudicate.",
+    row: ["candidate", "candidates"],
   },
   {
     key: "radius",
     tabLabel: "Planet radius",
     cardLabel: "Radius conflicts",
-    cardSub: "rocky vs sub-Neptune flips",
+    cardSub: "can turn rocky into sub-Neptune",
     statsKey: "radius",
     headline:
-      "Same candidate, planet radius disagreeing by more than 10% across sources. Gaia parallax " +
-      "revisions propagate into stellar and planet radii — this is where rocky-vs-sub-Neptune " +
-      "classification flips. Sorted by the widest disagreement first.",
+      "The same planet, its radius more than 10% apart between sources, the widest gap first. At " +
+      "the top are fits that went wrong in automatic catalogs: one gives Kepler-444 e, half the " +
+      "size of Earth, 86.5 Earth radii. Often the gap is the star's: a transit measures the planet " +
+      "against its star, and the sources give the star different sizes.",
+    row: ["planet", "planets"],
+    unit: "R⊕",
+  },
+  {
+    key: "period",
+    tabLabel: "Period",
+    cardLabel: "Period conflicts",
+    cardSub: "can point a telescope at the wrong night",
+    statsKey: "period",
+    headline:
+      "The same planet, its orbital period more than 1% apart between sources, the widest gap " +
+      "first. A wrong period points a telescope at the wrong night. Where the longest is a whole " +
+      "number of the shortest, the row says so (8 times): TESS lists such a multiple when it saw " +
+      "too few transits to tell. Most of the others take years to go round their star, and a " +
+      "later paper that had watched for longer gave another period.",
+    row: ["planet", "planets"],
+    unit: "days",
   },
   {
     key: "teff",
@@ -44,14 +70,12 @@ export const CONFLICT_TABS: ConflictTab[] = [
     headline:
       "Host stars whose effective temperature disagrees by more than 5% across catalogs. Kane 2014: " +
       "a ~5% Teff error shifts the habitable-zone boundary ~10%, so HZ membership can depend on which " +
-      "catalog you trust. Each row deep-links to a planet of that host.",
+      "catalog you trust. The 5,780 K that the TESS lists give a star nobody measured does not count. " +
+      "Each row deep-links to a planet of that host.",
+    row: ["host star", "host stars"],
+    unit: "K",
   },
 ];
-
-export function toConflictTab(raw: string | null): ConflictType {
-  if (raw === "radius" || raw === "teff") return raw;
-  return "disposition";
-}
 
 /** The planet side of a dramatic row, in upper case. The dramatic kind pairs a FALSE POSITIVE
     with a CONFIRMED or a KNOWN PLANET claim, and the two are separate values in the taxonomy, so

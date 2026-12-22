@@ -186,12 +186,12 @@ closed port all passed; `pnpm build` clean.
 - [ ] D. On the switch day: run set_origin.py, rebuild web, restart; the Caddyfile (orbital
       repo deploy/) proxies the new host and 301s exo.vibcreates.com to it, path kept; submit
       the new sitemap in Search Console (a new property; the verification meta is per account).
-- [ ] E. The canonical-name check and the resolver match lower(name) without an index (a scan
+- [x] E. The canonical-name check and the resolver match lower(name) without an index (a scan
       of candidate and entity_identifier per uncached head); expression indexes on
       lower(canonical_name) / lower(id_value) would make both index lookups. Measure on the
       real graph first.
-- [ ] F. og:image is still the site-wide card on target pages; a per-planet card would need an
-      image renderer.
+- [x] F. og:image is still the site-wide card on target pages; a per-planet card would need an
+      image renderer. (Done 2026-12-22: api/share_card.py draws one with Pillow.)
 
 # Domain-ready SEO, review fixes, 2026-12-12 (same branch)
 
@@ -210,5 +210,176 @@ closed port all passed; `pnpm build` clean.
 - [ ] K. Which twin owns a shared name is still the lowest candidate_id (the resolver's own
       rule, shared with /api/target); a rebuild can hand the name to the other twin. Both
       canonicals stay self-consistent; a stable tie-break belongs in the resolver.
-- [ ] L. Measure the sitemap's cold compute and the head query on the real graph (E still
+- [x] L. Measure the sitemap's cold compute and the head query on the real graph (E still
       applies: the owner lookups match lower() without an index).
+
+# Testing gaps closed, 2026-12-16
+- [x] useApi has its own tests (jsdom, five cases: plain clear, kept page, new keepKey, failed run
+      and Retry, stale answer). Writing them found a latent trap: with a loader function that
+      keeps its identity across renders the hook never refetched, because useCallback(loader,
+      deps) handed the same function back; the loader is wrapped now.
+- [x] The offline fixture mode's pagers count the rows the mock can serve, not the real
+      corpus's total, so Next no longer lands on "Nothing on this page".
+- [x] CI's web job runs the Python tests that serve the built shell (they skipped in every
+      Python job, which has no build); REQUIRE_WEB_DIST turns a missing build into a failure.
+
+# The Roman Space Telescope, 2026-12-22 (spec: docs/specs/roman.md)
+
+- [x] The graph can hold what Roman will find: discovery method, year and facility, planet mass,
+      orbit size, stellar mass and distance (migration 0008), and the values of hosts that have no
+      TIC number.
+- [x] A claim says what kind of number it is (measured, calculated by the Archive, minimum mass,
+      upper or lower limit). Only measurements count as disagreements or as "the smallest planet".
+- [x] The nightly reads MAST's public list of Roman exposures and the detector outlines near
+      catalogued stars, and marks the stars inside them. On the day it was built: 7,753 of 17,512
+      stars, 1,929 of them hosts of confirmed planets, in 15,096 exposures.
+- [x] /roman, a panel on planet pages, four API routes and three agent tools.
+- [x] The image migrates the database before it serves, so a plain rebuild is the whole deploy.
+- [ ] After the first nightly with this version: the footprint backfill takes about 8 minutes once.
+      Check that `roman_footprints` ended ok in the ledger and that /roman has numbers.
+- [ ] When the Archive credits its first planet to Roman, check the facility name against the
+      pattern in api/roman.py.
+- [ ] When the mission publishes a list of candidates, write its loader and its place in
+      identity/precedence.yml.
+- [ ] MILESTONES in api/roman.py is read by hand: after 2027-01-01 confirm that science operations
+      began, and re-read the season dates each quarter.
+
+## Two reviews of it, 2026-12-22
+
+- [x] The data, the nightly and the deploy. An empty, broken or cut-off answer from MAST is an error
+      and erases nothing. A star is placed by the calibrated image's outline: MAST lists the raw file
+      under the same name, with an outline up to 9 arcsec away, and 5 stars were listed that are in
+      no calibrated image. A failed Roman step costs neither the graph nor the last coverage. The
+      ingest names the sources that failed and exits 1, and ends itself after an hour. A migration
+      that failed is tried again every five minutes.
+- [x] The pages. Links and file lists go by name, not by the number that every rebuild gives to
+      another planet; stars with twin records count once; all 23 programs are named; the map works
+      with a keyboard; the mission's dates were checked against their sources.
+- [x] Rehearsed as production will do it, from empty Roman tables: 15,448 exposures in 57 s, 2,313
+      outlines in 463 s (two errors of MAST's own on the way, each cured by the second attempt),
+      then the rebuild.
+- [ ] After the first deploy: `docker compose logs exo-api | grep '!!'` prints nothing.
+- [ ] Should a value outside a published limit count as a disagreement? TOI-2796 b shows 15.08 Earth
+      radii against "more than 17.26", TOI-3807 b 10.09 against "more than 18.49".
+- [ ] Should `/api/health` name a missing migration? It never looks at the database today.
+
+# A share card per planet, 2026-12-22 (docs/specs/share-cards.md)
+
+- [x] /og/target/{ident}.png draws a planet's name, status, numbers, disagreements and size beside
+      Earth from the facts its page head uses; og:image and twitter:image name it, with alt text.
+- [x] web/public/og.png is drawn by the same code and carries no number. The screenshot it replaces
+      showed November's counts. A test fails when it was drawn for another design or address.
+- [x] Laid out every card of the real graph once: no text leaves a card or covers another.
+- [x] /og/roman.png is the Roman page's card: its numbers and the map of the stars it has imaged.
+- [ ] After the deploy, paste a planet link into one chat app and one social network and look.
+
+# What counts as a disagreement, and a site that answers through the rebuild, 2026-12-22
+
+Two rounds of reviewers read main at d43b805 and confirmed each other's findings; the repairs were
+made in groups and reviewed again. The findings are named by their numbers in the commit bodies.
+
+## The graph
+- [x] One rule for what counts (identity/disagree.py), in words on /about and in README. The landing
+      page said the catalogs disagree about 3,437 planets; for 85 percent of them no two sources did.
+      A label NASA puts on one set of values, a Kepler table it has replaced, the 5,780 K the TESS
+      lists give an unmeasured star, and a radius larger than the Sun's are shown and do not count.
+- [x] Each planet has one page: 64 were stored twice (TOI-2010 b beside "TOI 2010.01"), and
+      Kepler-444 was two stars. NASA's own filing joins them, then the period.
+- [x] The 59 planets NASA marks as questioned are CONTROVERSIAL; six Kepler labels that had no word
+      are mapped (migration 0009).
+- [ ] After the first rebuild in production, open three planets of each conflict list. Expect about
+      470 rows for the verdict instead of 3,437.
+
+## The nightly
+- [x] Pages answer while the graph is rebuilt (they hung for up to 48 s, and a rebuild could
+      deadlock with the API's own threads), and while the database restarts.
+- [x] An error page, an empty table, a cut-off file or a pull with less than 90 percent of the last
+      good one's rows is refused, the last good data stay, and the owner hears of it.
+      EXO_ACCEPT_SHRINK=<endpoint> accepts a real shrink once.
+- [x] New planets carry the day NASA released them; the footer says how old the oldest data are.
+- [x] A page read before a rebuild is not kept after it.
+- [ ] The six graph tables level off at about twice their size (250 to 300 MB more), once.
+- [ ] Skipping the rebuild on nights without new data needs a record of what built the graph.
+- [ ] After a database outage, /planets showed its error once more after Retry.
+
+## Follow-up and light curves
+- [x] The forecast finds every crossing. It looked every 30 s, and a low satellite moves over 20
+      degrees in that time, so half of the crossings within 5 degrees were missing. Checked against
+      brute force on 16,100 synthetic satellites: none missed, none invented.
+- [x] It knows day, night and the Earth's shadow, starts on a good night and offers the next one.
+- [x] Target positions are carried from J2000 to the date in the API and on the page; they were up to
+      0.38 degrees off against the satellites.
+- [x] A missed planet's light-curve note says what the search found instead.
+- [ ] A satellite is called sunlit by its closest approach only (about 6 percent of passes at 5
+      degrees change on the way), and the next dark window can be months ahead without a word.
+- [ ] Regenerate recovery_report.md in production, where the 58-target run lives, and run one
+      forecast on real element sets.
+
+## Pages
+- [x] Links open at the top, Back returns to the place, lists keep their page and search in the
+      address, the tour closes when a page opens. Checked in Chromium only.
+- [x] /planets shows every disagreement beside the name; every page prints as ink on paper.
+- [x] Checked against outside sources: Roman's frames of September 14 were unfocused tests and its
+      first public images came on December 7; the Archive credits a place with a discovery, so the
+      page no longer says that an observatory "discovered" the planet.
+
+# The planet's page, 2026-12-22
+
+- [x] A range made by several papers was credited to one of them. A cell cites a paper only when
+      nothing else stands behind it; else it says how many references there are and whose the ends
+      are, and opens every claim, linked to its paper (source_url in /api/target).
+- [x] "Sources agree" stood beside planets that only one source knows. The page, the served text and
+      the share card now name the one source, or say that no disagreement is recorded.
+- [x] On a phone each attribute stands above its claims. The values used to lie past the edge.
+- [x] Three or more numbers that differ are drawn on one axis, a dot a claim, because a range does
+      not say whether one value is off or all of them differ. "Download CSV" gives every claim.
+- [x] The page says when a number is TESS's default, when TESS lists a multiple of the period, when
+      the same signal stands under another star, when NASA's planet tables do not list the planet,
+      and why a microlensing paper gives several values. It links to NASA's and ExoFOP's own pages.
+- [x] One paper does not disagree with itself (identity/disagree.py): 7 of 378 periods were pairs of
+      solutions that one paper gives.
+- [x] The front page stands when no TOI was alerted in any month shown, and its first chart fits on
+      paper.
+- [ ] After the deploy, open one ExoFOP link from a planet's page: that host is blocked where this
+      was built.
+
+# The conflict lists can be searched and taken away, 2026-12-22
+
+- [x] /planets shows what the sources disagree on and the archives beside the planet's name, in view
+      from 768 to 1920 px. The subject of the page was the last of nine columns. A table's first
+      column stays put while the rest scrolls, on every screen.
+- [x] /conflicts finds a planet or a host in a list by any name the search knows, can keep only the
+      false positives that another catalog confirms, and gives the rows it shows as CSV. Before, a
+      list of 3,000 rows could only be paged through. The filters are in the address; a line says how
+      many rows of how many, as of which day and from whom. The agent tool takes the same filters.
+- [x] A fourth list: orbital periods more than 1 percent apart, 371 on a graph without ExoFOP's own
+      tables. Of the first 80 rows, 31 are whole multiples of a shorter period and say so ("58
+      times"), 33 are orbits of 700 days or more that later papers measured again, 16 are others. A
+      period of 0 means unknown and never counts.
+- [x] Lists, counts, filters, file, agent tool and report read the one rule in identity/disagree.py.
+- [ ] After the first rebuild in production, look at the first page of the period list with ExoFOP's
+      rows in it.
+- [ ] Open a downloaded file once in Excel, Numbers and LibreOffice; it was checked as text only.
+
+# Finding a planet and linking to it, 2026-12-22
+
+- [x] A planet is found however its name or number is written (api/spellings.py, one list of rules
+      for search, addresses and the agent tools). Before, "Kepler-452b", "TOI-700.02" and "51 Pegasi
+      b" were "Page not found". What was typed is tried unchanged first, so all 79,859 stored names
+      open the planet they opened before; none of 68,295 other spellings opens a wrong one.
+- [x] Links last. The nightly rebuild numbers the candidates again, so every row now carries
+      preferred_id, and web/src/lib/planetLink.ts builds every link from it. A test fails when a view
+      writes one by hand. A dossier opened under a number or an alias takes the planet's own address.
+      Old numbers still answer.
+- [x] The agent tools take an id as a number or as text and say which one to keep.
+- [x] Search lists each planet once, counts planets, and its examples are disagreements that count,
+      checked against the built graph by a test.
+- [x] E and L above, measured on a copy of the real graph (old code, then new): an address 22 ms,
+      2 ms; a page head 68 ms, 13 ms; the sitemap from cold 10 to 14 s, 3 s; the broadest search
+      0.74 s, 0.15 s. Migration 0012 keeps every name without case, blanks and hyphens in an indexed
+      generated column. An index on lower() alone would not have found "Kepler-452b".
+- [x] Connections that only read switch off Postgres's query compiler (SET LOCAL jit = off): it took
+      1.2 s over a lookup that runs in 0.03 s, and a connection lives for one request.
+- [ ] K above stays open: the lowest candidate_id still owns a name that two records share.
+- [ ] After the deploy, open a few saved numeric addresses and one spelling such as
+      /target/Kepler-452b in production.

@@ -9,24 +9,33 @@ This is the conflict-aware provenance layer: it surfaces where the exoplanet arc
 with full provenance — it does not yet adjudicate or confirm.
 """
 
+import logging
 import pathlib
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+import psycopg
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from api import roman as roman_page
+from api.head_method import HeadMethod
 from api.routers import (
     attribution,
     conflicts,
     lightcurves,
     planets,
+    roman,
     search,
+    share,
     sitemap,
     stats,
     stories,
     target,
     twoskies,
 )
+
+log = logging.getLogger("api.main")
 
 
 @asynccontextmanager
@@ -38,6 +47,10 @@ async def lifespan(_app: FastAPI):
     conflicts.first_disposition_page.warm(keep_warm=True)
     # the first crawler to ask for /sitemap.xml must not wait on its full-graph scans
     sitemap.sitemap_cache.warm(keep_warm=True)
+    # else the first visitor to /roman after a rebuild gets the numbers of the visit before theirs,
+    # however many nights old
+    roman_page.summary_cache.warm(keep_warm=True)
+    roman_page.sky_cache.warm(keep_warm=True)
     yield
 
 
@@ -55,9 +68,20 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_methods=["GET", "OPTIONS"],
+    allow_methods=["GET", "HEAD", "OPTIONS"],
     allow_headers=["*"],
 )
+app.add_middleware(HeadMethod)
+
+
+@app.exception_handler(psycopg.OperationalError)
+async def database_unavailable(request: Request, exc: psycopg.OperationalError) -> JSONResponse:
+    """The database is down, or a limit of api/deps.py was hit (a lock, a slow statement). Neither
+    lasts, so the answer says when to ask again; a 500 would say that the request is broken."""
+    log.warning("%s: database unavailable: %s", request.url.path, exc)
+    return JSONResponse({"detail": "the catalog is unavailable"}, status_code=503,
+                        headers={"Retry-After": "10"})
+
 
 app.include_router(stats.router, prefix="/api")
 app.include_router(stories.router, prefix="/api")
@@ -68,8 +92,10 @@ app.include_router(attribution.router, prefix="/api")
 app.include_router(twoskies.router, prefix="/api")
 app.include_router(lightcurves.router, prefix="/api")
 app.include_router(planets.router, prefix="/api")
-# /robots.txt and /sitemap.xml at the root, ahead of the SPA mount below
+app.include_router(roman.router, prefix="/api")
+# /robots.txt, /sitemap.xml and the share cards at the root, ahead of the SPA mount below
 app.include_router(sitemap.router)
+app.include_router(share.router)
 
 
 @app.get("/api/health", tags=["health"])
@@ -111,8 +137,9 @@ if (_WEB_DIST / "index.html").exists():
         title and canonical, and a path no route matches is a real 404 with noindex, while the
         SPA inside still renders its NotFound view. A target page gets its planet's own head
         (api/entity_head.py), and an id that resolves to nothing is a 404 with noindex too; /planets
-        gets the famous planets' list (api/famous.py). When the database cannot be asked within
-        its bounds, the route's generic head is served instead."""
+        gets the famous planets' list (api/famous.py) and /roman its numbers (api/roman.py). When
+        the database cannot be asked within its bounds, the route's generic head is served
+        instead."""
         head = None
         entry = match(path)
         if entry is not None and entry["pattern"] == "/target/:id":
@@ -122,6 +149,10 @@ if (_WEB_DIST / "index.html").exists():
         elif entry is not None and entry["pattern"] == famous.PATH:
             head = await anyio.to_thread.run_sync(
                 famous.lookup_head, site_origin(), limiter=_limiter()
+            )
+        elif entry is not None and entry["pattern"] == roman_page.PATH:
+            head = await anyio.to_thread.run_sync(
+                roman_page.lookup_head, site_origin(), limiter=_limiter()
             )
         missing = head is entity_head.MISSING
         body, status = render_head(_SHELL, path, head=None if missing else head, missing=missing)

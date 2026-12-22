@@ -6,6 +6,7 @@ import { useApi } from "../hooks/useApi";
 import { DASH, fmtDate, fmtInt, fmtNum } from "../lib/format";
 import { CONFLICT_TABS, dramaticCounterpart } from "../lib/conflicts";
 import { runStatusMeta } from "../lib/dispositions";
+import { planetPath } from "../lib/planetLink";
 import {
   awaitingVerdict,
   confirmedFromCandidates,
@@ -15,12 +16,15 @@ import {
   fmtDayShort,
   fmtMonth,
   MIX_ORDER,
+  moreReleased,
+  NO_RADIUS,
   pct,
   plural,
+  releaseDay,
   ruledOutFromCandidates,
   shortFacility,
   SIZE_HINT,
-  SIZE_PLURAL,
+  sizesHeadline,
   tfopwgMeta,
   toiTotal,
 } from "../lib/stories";
@@ -29,6 +33,7 @@ import { StatTile } from "../components/StatTile";
 import { Async, Loading } from "../components/States";
 import { DataTable, type Column } from "../components/DataTable";
 import { TfopwgBadge } from "../components/DispositionBadge";
+import { Qualified } from "../components/Qualified";
 import { BarRows, MixBar, MonthBars, SnapshotSteps, type BarRow } from "../components/StoryCharts";
 
 /** How many of the dramatic cases the panel lists (dramatic rows sort first in the corpus). */
@@ -275,14 +280,13 @@ function Story({
   );
 }
 
-const targetHref = (ident: string) => `/target/${encodeURIComponent(ident)}`;
-
 /* ---- a. how the confirmed list moved ----------------------------------------------------- */
 function ConfirmedPanel({ s }: { s: Stories }) {
   const c = s.confirmed;
   const first = c.series[0];
   const last = c.series[c.series.length - 1];
   const net = last.count - first.count;
+  const more = moreReleased(c.newest, c.newest_more);
   const headline =
     net === 0
       ? `NASA's confirmed list holds ${fmtInt(last.count)} planets, the same count as on ${fmtDay(first.date)}.`
@@ -293,7 +297,7 @@ function ConfirmedPanel({ s }: { s: Stories }) {
       key: "name",
       header: "Planet",
       render: (p) => (
-        <Link to={targetHref(p.pl_name)} className="mono-hi">
+        <Link to={planetPath(p.pl_name)} className="mono-hi">
           {p.pl_name}
         </Link>
       ),
@@ -301,12 +305,37 @@ function ConfirmedPanel({ s }: { s: Stories }) {
     {
       key: "facility",
       header: "Found by",
+      // wraps, or an observatory's full name pushes the dates off a tablet's screen
       render: (p) =>
-        p.facility ? <span title={p.facility}>{shortFacility(p.facility)}</span> : <span className="dash">{DASH}</span>,
+        p.facility ? (
+          <span className="wrap-cell" title={p.facility}>
+            {shortFacility(p.facility)}
+          </span>
+        ) : (
+          <span className="dash">{DASH}</span>
+        ),
     },
-    { key: "radius", header: "Radius (R⊕)", num: true, render: (p) => <span className="num">{fmtNum(p.radius_re)}</span> },
-    { key: "period", header: "Period (d)", num: true, render: (p) => <span className="num">{fmtNum(p.period_days)}</span> },
-    { key: "seen", header: "First seen", num: true, render: (p) => <span className="num">{fmtDayShort(p.first_seen)}</span> },
+    {
+      key: "radius",
+      header: "Radius (R⊕)",
+      num: true,
+      render: (p) => (
+        <span className="num">
+          <Qualified attribute="planet_radius_re" value={p.radius_re} qualifier={p.radius_qualifier} />
+        </span>
+      ),
+    },
+    {
+      key: "period",
+      header: "Period (d)",
+      num: true,
+      render: (p) => (
+        <span className="num">
+          <Qualified attribute="period_days" value={p.period_days} qualifier={p.period_qualifier} />
+        </span>
+      ),
+    },
+    { key: "released", header: "Released by NASA", num: true, render: (p) => <span className="num">{releaseDay(p, s.as_of)}</span> },
   ];
 
   return (
@@ -325,9 +354,12 @@ function ConfirmedPanel({ s }: { s: Stories }) {
           Each point counts the planets in one retained snapshot of the archive&rsquo;s confirmed
           table. The oldest kept snapshot is the {fmtDay(first.date)} baseline; after it come the
           first pull of each month and the newest three pulls. Nothing is known between points,
-          so the line steps. &ldquo;First seen&rdquo; is the first snapshot that lists a planet;
-          arrivals inside one snapshot are in name order. A renamed planet shows up as one
-          arrival and one departure.
+          so the line steps. &ldquo;Released by NASA&rdquo; is the day the archive released the
+          planet as confirmed, by its own record; planets of one day are in name order.
+          {c.newest.some((p) => !p.released)
+            ? " Where that day is not known, two dates name the snapshots before and after the planet arrived."
+            : null}{" "}
+          A renamed planet shows up as one arrival and one departure.
         </>
       }
     >
@@ -347,6 +379,7 @@ function ConfirmedPanel({ s }: { s: Stories }) {
           ) : null}
       <h3 className="story__subhead">Newest arrivals</h3>
       <DataTable columns={columns} rows={c.newest} rowKey={(p) => p.pl_name} />
+      {more ? <p className="hint">{more}</p> : null}
     </Story>
   );
 }
@@ -355,23 +388,14 @@ function ConfirmedPanel({ s }: { s: Stories }) {
 function SizesPanel({ s }: { s: Stories }) {
   const c = s.confirmed;
   const total = c.added_since_baseline;
-  const ranked = [...c.sizes].filter((b) => b.count > 0).sort((a, b) => b.count - a.count);
-  const [top1, top2] = ranked;
-  const earth = c.sizes.find((b) => b.bin === "Earth-size");
-  let headline = `Of the ${fmtInt(total)} new planets, ${fmtInt(top1.count)} ${SIZE_PLURAL[top1.bin] ?? top1.bin}`;
-  if (top2) headline += ` and ${fmtInt(top2.count)} ${SIZE_PLURAL[top2.bin] ?? top2.bin}`;
-  if (earth && earth.count > 0 && earth !== top1 && earth !== top2) {
-    headline += `; ${earth.count === 1 ? "one is" : `${fmtInt(earth.count)} are`} Earth-size`;
-  }
-  headline += ".";
-
-  // the unknown-radius bin is listed only when some new planet has no radius
-  const bins = c.sizes.filter((b) => b.bin !== "Unknown radius" || b.count > 0);
+  // the last bin is listed only when some new planet has no measured radius
+  const bins = c.sizes.filter((b) => b.bin !== NO_RADIUS || b.count > 0);
   const rows: BarRow[] = bins.map((b) => ({
     key: b.bin,
     label: (
       <>
-        {b.bin} <span className="muted">{SIZE_HINT[b.bin]}</span>
+        {b.bin}
+        {SIZE_HINT[b.bin] ? <span className="muted"> {SIZE_HINT[b.bin]}</span> : null}
       </>
     ),
     value: b.count,
@@ -384,13 +408,14 @@ function SizesPanel({ s }: { s: Stories }) {
     <Story
       title="What the new planets look like"
       meta={`${fmtInt(total)} new since ${fmtDayShort(c.baseline_date ?? "")}`}
-      headline={headline}
+      headline={sizesHeadline(c.sizes, total)}
       how={
         <>
           Planets on the {fmtDay(c.series[c.series.length - 1].date)} list that were not on the{" "}
-          {fmtDay(c.baseline_date)} list, binned by the archive&rsquo;s radius in Earth radii. For a planet that has not been
-          seen to transit, the archive estimates radius from mass, so some of the giants are
-          estimates. Records skip planets with no radius or period.
+          {fmtDay(c.baseline_date)} list, binned by radius in Earth radii. Most planets that nobody
+          has seen cross their star have no measured radius, only one the archive estimates from the
+          mass. Those estimates, and values that are only limits, are kept out of the size bins and
+          the records.
         </>
       }
     >
@@ -451,7 +476,7 @@ function RecordTile({
         {value} <span className="story-record__unit">{unit}</span>
       </span>
       <span className="story-record__line">
-        <Link to={targetHref(rec.pl_name)}>{rec.pl_name}</Link>, {children}
+        <Link to={planetPath(rec.pl_name)}>{rec.pl_name}</Link>, {children}
       </span>
     </div>
   );
@@ -591,7 +616,7 @@ function VerdictsPanel({ s }: { s: Stories }) {
           <ul className="story-demoted__list">
             {demoted.map((d) => (
               <li key={d.toi}>
-                <Link to={targetHref(d.toi)} className="mono-hi">
+                <Link to={planetPath(d.toi)} className="mono-hi">
                   TOI-{d.toi}
                 </Link>
                 <span className="story-move" role="group" aria-label={`${tfopwgMeta(d.from).label} to ${tfopwgMeta(d.to).label}`}>
@@ -623,7 +648,8 @@ function QueuePanel({ s }: { s: Stories }) {
       headline={`${plural(waiting, "TESS candidate is", "TESS candidates are")} still waiting for a verdict, ${pct(waiting, total)} of the TOI list.`}
       how={
         <>
-          Dispositions in the {fmtDay(s.as_of)} snapshot of ExoFOP&rsquo;s TOI list. Alerts are
+          Dispositions in the {fmtDay(s.toi_verdicts.to_date ?? s.as_of)} snapshot of
+          ExoFOP&rsquo;s TOI list. Alerts are
           counted by each TOI&rsquo;s alert date on that list; months with no alerts show 0
           {partial ? `, and ${fmtMonth(partial.month)} is still in progress` : ""}.
         </>
@@ -643,7 +669,8 @@ function DisagreePanel({ s }: { s: Stats }) {
     <Panel title="Where the archives disagree" meta="disagreements are data">
       <p className="story__headline">
         The catalogs disagree on {plural(k.disposition, "candidate's disposition", "candidates' dispositions")},{" "}
-        {plural(k.radius, "planet radius", "planet radii")} and{" "}
+        {plural(k.radius, "planet radius", "planet radii")}
+        {k.period === undefined ? "" : `, ${plural(k.period, "orbital period", "orbital periods")}`} and{" "}
         {plural(k.teff, "host star temperature", "host star temperatures")}.
       </p>
       <div className="conflict-list">
@@ -677,7 +704,7 @@ function DramaticList({ rows, total }: { rows: ConflictRow[]; total: number }) {
   return (
     <div className="stack stack--sm">
       {shown.map((r) => (
-        <Link key={r.candidate_id} to={`/target/${r.candidate_id}`} className="assert-line">
+        <Link key={r.candidate_id} to={planetPath(r, r.target)} className="assert-line">
           <span className="assert-val mono-hi">{r.target}</span>
           <span className="badge badge--conflict">
             <span className="badge__glyph" aria-hidden="true" />
@@ -686,7 +713,7 @@ function DramaticList({ rows, total }: { rows: ConflictRow[]; total: number }) {
         </Link>
       ))}
       {total > shown.length ? (
-        <Link to="/conflicts?tab=disposition" className="assert-line">
+        <Link to="/conflicts?dramatic=true" className="assert-line">
           <span className="assert-val hint">
             all {fmtInt(total)} in the conflict corpus →
           </span>

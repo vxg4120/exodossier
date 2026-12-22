@@ -1,25 +1,58 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getStats } from "../api/client";
+import type { IngestRun } from "../api/types";
+import { DASH } from "../lib/format";
+
+/** The archives the record is made from, and the feeds whose age is the archive's. MAST's list of
+ *  exposures is read every day; its detector outlines only when there is something new to outline,
+ *  so their date says nothing about how fresh the data are. */
+const ARCHIVES: { name: string; href: string; feeds: (r: IngestRun) => boolean }[] = [
+  {
+    name: "NASA Exoplanet Archive",
+    href: "https://exoplanetarchive.ipac.caltech.edu/",
+    feeds: (r) => r.source === "nea",
+  },
+  {
+    name: "ExoFOP-TESS",
+    href: "https://exofop.ipac.caltech.edu/tess/",
+    feeds: (r) => r.source === "exofop",
+  },
+  {
+    name: "MAST",
+    href: "https://archive.stsci.edu/",
+    feeds: (r) => r.source === "mast" && r.endpoint === "roman_exposures",
+  },
+];
+
+const DAY_MS = 86_400_000;
+
+/** When the data were last refreshed: one date per archive (null when it was never pulled), and one
+ *  for all while they are at most a day apart. It is always the oldest pull that counts, or a feed
+ *  that fails every night would hide behind the ones that work. */
+export function refreshDates(runs: IngestRun[]): { each: (string | null)[]; all: string | null } {
+  const each = ARCHIVES.map(
+    ({ feeds }) =>
+      runs.filter(feeds).flatMap((r) => r.last_ok_at?.slice(0, 10) ?? []).sort()[0] ?? null,
+  );
+  // without a date the day is NaN, which is not within a day of anything
+  const days = each.map((d) => Date.parse(d ?? ""));
+  const together = Math.max(...days) - Math.min(...days) <= DAY_MS;
+  return { each, all: together ? [...each].sort()[0] : null };
+}
 
 /** The plate's edge-notes: every view closes under a double rule with the record's provenance
- *  in one engraved line: freshest pull, the archives the data belongs to (the exoplanet archives
+ *  in one engraved line: the last refresh, the archives the data belongs to (the exoplanet archives
  *  and MAST, then the satellite catalogs that Follow-up reads through Orbital), the correction
  *  channel. A colophon rather than a footer, as on orbital. */
 export function Colophon() {
-  const [refreshed, setRefreshed] = useState<string | null>(null);
+  const [runs, setRuns] = useState<IngestRun[] | null>(null);
 
   useEffect(() => {
     let alive = true;
     getStats()
       .then((s) => {
-        if (!alive) return;
-        const stamps = s.ingest_runs
-          .map((r) => r.last_ok_at ?? r.finished_at)
-          .filter((t): t is string => Boolean(t))
-          .sort();
-        const newest = stamps[stamps.length - 1];
-        setRefreshed(newest ? newest.slice(0, 10) : "—");
+        if (alive) setRuns(s.ingest_runs);
       })
       .catch(() => {
         /* the colophon is annotation, never an error surface */
@@ -29,25 +62,31 @@ export function Colophon() {
     };
   }, []);
 
+  return <ColophonLine runs={runs} />;
+}
+
+/** The line itself. Without `runs` (still loading, or not to be had) the date is a dash. */
+export function ColophonLine({ runs }: { runs: IngestRun[] | null }) {
+  const { all, each } = runs ? refreshDates(runs) : { all: DASH, each: [] };
   return (
     <div className="colophon">
       <span>ExoDossier</span>
+      {all ? (
+        <span>
+          refreshed <span className="num">{all}</span>
+        </span>
+      ) : null}
       <span>
-        refreshed <span className="num">{refreshed ?? "—"}</span>
-      </span>
-      <span>
-        sources:{" "}
-        <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noreferrer">
-          NASA Exoplanet Archive
-        </a>{" "}
-        ·{" "}
-        <a href="https://exofop.ipac.caltech.edu/tess/" target="_blank" rel="noreferrer">
-          ExoFOP-TESS
-        </a>{" "}
-        ·{" "}
-        <a href="https://archive.stsci.edu/" target="_blank" rel="noreferrer">
-          MAST
-        </a>
+        {all ? "sources:" : "sources, last refreshed:"}{" "}
+        {ARCHIVES.map((a, i) => (
+          <Fragment key={a.name}>
+            {i > 0 ? " · " : null}
+            <a href={a.href} target="_blank" rel="noreferrer">
+              {a.name}
+            </a>
+            {all ? null : <span className="num"> {each[i] ?? "not yet"}</span>}
+          </Fragment>
+        ))}
       </span>
       <span>
         satellites:{" "}
