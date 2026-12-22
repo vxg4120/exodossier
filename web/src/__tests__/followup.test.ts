@@ -99,6 +99,20 @@ describe("skyLine before a forecast", () => {
       better: site("paranal"),
     });
   });
+
+  it("goes by where a target stands today, and leaves none without a way out", () => {
+    // Kitt Peak sees declination -38.04 at 20 degrees. On this side of the sky the -38 of the
+    // year 2000 had become -37.85 by 2026, enough for three quarters of an hour above the limit,
+    // from 05:46 by astropy ...
+    const now = at("2026-10-10T18:00Z");
+    const rises = skyLine({ host: "Low", ra_deg: 0, dec_deg: -38 }, kitt, now, 60, null);
+    expect(rises.next).toBe(at("2026-10-11T05:55Z"));
+    // ... and on the other side -37.85 had become -38: twenty minutes, too short to plan for
+    expect(skyLine({ host: "Low", ra_deg: 180, dec_deg: -37.85 }, kitt, now, 60, null)).toEqual({
+      text: "Low never climbs above 20° at Kitt Peak. It does at Cerro Paranal.",
+      better: site("paranal"),
+    });
+  });
 });
 
 /** ... and after one: what can leave a streak, and what becomes of the rest. */
@@ -132,6 +146,23 @@ describe("skyLine after a forecast", () => {
         "HD 189733 is next up in the dark on 2026-12-23 from 01:25 UTC.",
     );
     expect(dusk.next).toBe(at("2026-12-23T01:25Z"));
+  });
+
+  it("does not call the window at hand the next one", () => {
+    // up for an hour at Kitt Peak, which on this morning is the last hour of the night
+    const low = { host: "Low", ra_deg: 0, dec_deg: -37.74 };
+    const datetime = "2027-07-27T10:40:00Z";
+    const found = cannedForecast({ ra: 0, dec: -37.74, datetime, site: "kitt_peak", window_min: 120 });
+    const line = skyLine(low, kitt, at(datetime), 120, found);
+    expect(line.text).toMatch(/^The sky at Kitt Peak is dark for only part of this window, 10:40 to /);
+    expect(line.text).not.toContain("next up");
+    expect(line.next).toBeUndefined();
+  });
+
+  it("does not deny a target that the forecast caught just above the limit", () => {
+    const low = { host: "Low", ra_deg: 180, dec_deg: -37.85 }; // 20.04 degrees at its highest
+    const found = { ...cannedForecast({ ra: 300.18, dec: 22.71, datetime: NIGHT }), n_found: 3 };
+    expect(skyLine(low, kitt, at(NIGHT), 60, found).text).toMatch(/^\d of the 3 satellites|^All 3 /);
   });
 
   it("accounts for every satellite in a dark window", () => {

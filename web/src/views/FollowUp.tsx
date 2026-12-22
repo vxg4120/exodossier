@@ -20,6 +20,7 @@ import {
   nextDarkWindow,
   nextEvening,
   ofDate,
+  PLAN_ALT_DEG,
   solarTime,
   sunAltitude,
   type SkyPoint,
@@ -109,11 +110,16 @@ export function skyLine(
   from = start,
 ): SkyLine {
   const { host } = target;
-  const next = () => nextDarkWindow(target, site, from, minutes) ?? undefined;
+  const next = () => {
+    const at = nextDarkWindow(target, site, from, minutes);
+    // the window at hand is all there is of a target that is up for less than it lasts
+    return at === null || at === start ? undefined : at;
+  };
   const later = (ms: number | undefined, subject = host) =>
     ms === undefined ? "" : ` ${subject} is next up in the dark on ${utc(ms).replace(" ", " from ")} UTC.`;
 
-  if (culmination(ofDate(target, start), site) <= MIN_ALT_DEG) {
+  // unless the forecast caught it in the few minutes for which it is just above the limit
+  if (!data?.target_visible && culmination(ofDate(target, start), site) <= PLAN_ALT_DEG) {
     const better = defaultSite(target);
     return {
       text: `${host} never climbs above ${MIN_ALT_DEG}° at ${site.place}. It does at ${better.place}.`,

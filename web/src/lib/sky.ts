@@ -13,6 +13,11 @@ const J2000_MS = Date.UTC(2000, 0, 1, 12);
 export const MIN_ALT_DEG = 20;
 /** The sky counts as dark once the Sun is this far below the horizon (DARK_SUN_ALT_DEG). */
 export const DARK_SUN_ALT_DEG = -12;
+/** The page offers a window a tenth of a degree inside both limits, so that the API never finds
+    the first minute of one on the wrong side. */
+const MARGIN_DEG = 0.1;
+/** A target that never stands higher than this at a place is offered no window there. */
+export const PLAN_ALT_DEG = MIN_ALT_DEG + MARGIN_DEG;
 
 export interface Place {
   /** Degrees, north and east positive. */
@@ -106,10 +111,8 @@ export function nextDarkWindow(
 ): number | null {
   // once for the whole search: a year moves a star by a hundredth of a degree or two
   const point = ofDate(target, from);
-  // A tenth of a degree inside both limits, so that the API never finds the first minute of the
-  // window on the wrong side of one.
-  const high = MIN_ALT_DEG + 0.1;
-  const dark = DARK_SUN_ALT_DEG - 0.1;
+  const high = PLAN_ALT_DEG;
+  const dark = DARK_SUN_ALT_DEG - MARGIN_DEG;
   const lat = at.lat * RAD;
   const dec = point.dec_deg * RAD;
   // the hour angle at which the target passes the limit on its way down
