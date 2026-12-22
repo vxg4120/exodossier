@@ -5,12 +5,12 @@ import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
 import { useSearchBox } from "../hooks/useSearchBox";
 import { planetPath } from "../lib/planetLink";
-import { plural } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { DispositionBadge } from "../components/DispositionBadge";
 import { EmptyState, ErrorState, Loading } from "../components/States";
 
-/** The API answers at most this many planets (api/routers/search.py), with no total. */
+/** The API answers at most this many rows (api/routers/search.py), with no total. A row can be a
+    candidate or a false positive, so their number is never called one of planets. */
 const SEARCH_CAP = 50;
 const LIST = { limit: SEARCH_CAP };
 
@@ -66,8 +66,8 @@ export function Search() {
         meta={
           search.data
             ? search.data.count >= SEARCH_CAP
-              ? `first ${SEARCH_CAP} planets · narrow the search`
-              : plural(search.data.count, "planet", "planets")
+              ? `first ${SEARCH_CAP} · narrow the search`
+              : `${search.data.count} found`
             : undefined
         }
         flush

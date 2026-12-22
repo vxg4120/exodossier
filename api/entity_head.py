@@ -528,8 +528,12 @@ def summary_for(facts: dict[str, Any]) -> str | None:
         word = _DISPOSITION.get(facts["disposition"], facts["disposition"].lower())
         parts.append((f"is listed as {word}",
                       _source_of(facts, "disposition", facts["disposition"])))
+    at = None
     if facts.get("host"):
-        parts.append((f"orbits {facts['host']}", None))  # the host needs no citation
+        # nothing orbits the star of a false positive
+        verb = "was seen at" if facts.get("disposition") == "FALSE_POSITIVE" else "orbits"
+        at = f"{verb} {facts['host']}"
+        parts.append((at, None))  # the host needs no citation
     for attribute in _QUANTITY:
         value, qualifier = facts.get(attribute), facts["qualifiers"].get(attribute)
         if value is None or (attribute == "planet_mass_me" and qualifier == "calculated"):
@@ -541,7 +545,7 @@ def summary_for(facts: dict[str, Any]) -> str | None:
         return None
     # every value the same source's: cite it once; otherwise each value its own source, and a
     # value no claim carries (the graph's own row) is stated without one
-    cited = {src for text, src in parts if not text.startswith("orbits ")}
+    cited = {src for text, src in parts if text != at}
     if len(cited) == 1 and None not in cited:
         return f"{facts['name']} {_join([t for t, _s in parts])}, according to {cited.pop()}."
     texts = [f"{t} ({src})" if src else t for t, src in parts]
@@ -563,7 +567,7 @@ def conflict_line(facts: dict[str, Any]) -> str:
         return f"The sources disagree on {_join(words)}."
     only = only_source(facts)
     return (f"One source only: {only}." if only
-            else "No disagreement between these sources is recorded for this planet.")
+            else "No disagreement between these sources is recorded.")
 
 
 def crosswalk(facts: dict[str, Any]) -> list[dict[str, str]]:

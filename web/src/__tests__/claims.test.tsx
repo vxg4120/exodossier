@@ -83,6 +83,23 @@ describe("WhoSaysWhat", () => {
     expect(html).toContain("estimated it from the planet&#x27;s mass");
   });
 
+  it("gives the resolved verdict in the words of the claims beside it, not as the graph's code", () => {
+    const html = renderToStaticMarkup(
+      <WhoSaysWhat
+        attributes={[
+          group({
+            attribute: "disposition",
+            kind: "disposition",
+            resolved: "FALSE_POSITIVE",
+            assertions: [claim("koi", "FALSE POSITIVE", null, null, { canonical_disposition: "FALSE_POSITIVE" })],
+          }),
+        ]}
+      />,
+    );
+    expect(html).toContain('<span class="claims__resolved">False positive</span>');
+    expect(html).not.toContain("FALSE_POSITIVE");
+  });
+
   it("does not colour an estimate as part of a disagreement it has no vote in", () => {
     const html = renderToStaticMarkup(
       <WhoSaysWhat

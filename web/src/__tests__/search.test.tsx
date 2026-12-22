@@ -86,11 +86,12 @@ it("offers examples that open the planet they tell about", () => {
 
 describe("the count", () => {
   it.each([
-    [1, "1 planet"],
-    [7, "7 planets"],
-    [50, "first 50 planets · narrow the search"],
-  ])("of %i hits says how many planets there are", async (n, words) => {
-    hits = Array.from({ length: n }, (_, i) => planet(i + 1));
+    [0, "0 found"],
+    [1, "1 found"],
+    [7, "7 found"],
+    [50, "first 50 · narrow the search"],
+  ])("of %i hits calls none of them a planet: a row can be a false positive", async (n, words) => {
+    hits = Array.from({ length: n }, (_, i) => ({ ...planet(i + 1), disposition: "FALSE_POSITIVE" }));
     const host = document.createElement("div");
     const root = createRoot(host);
     await act(async () => root.render(<MemoryRouter initialEntries={["/search?q=HD"]}><Search /></MemoryRouter>));

@@ -9,7 +9,7 @@ import {
   references,
   setAsideReason,
 } from "../lib/claims";
-import { dispositionMeta } from "../lib/dispositions";
+import { dispositionMeta, sourceName } from "../lib/dispositions";
 import { fmtExact, fmtNum, fmtValue } from "../lib/format";
 import { periodNotes } from "../lib/periods";
 import { fmtQualified, kindWord, qualifierTag, qualifierTitle } from "../lib/qualifiers";
@@ -258,6 +258,9 @@ function AttributeRow({ group, method }: { group: AttributeGroup; method?: strin
               value={group.resolved}
               qualifier={group.resolved_qualifier}
             />
+          ) : group.kind === "disposition" && group.resolved ? (
+            // in the words of the claims beside it: "False positive", not FALSE_POSITIVE
+            dispositionMeta(group.resolved).label
           ) : (
             fmtValue(group.resolved)
           )}
@@ -279,6 +282,21 @@ function AttributeRow({ group, method }: { group: AttributeGroup; method?: strin
         </div>
       </td>
     </tr>
+  );
+}
+
+/** What the codes in the table stand for, for the sources it quotes. In words on the page: a phone
+    shows no tooltip, and paper none either. */
+export function SourceKey({ attributes }: { attributes: AttributeGroup[] }) {
+  const sources = new Set(attributes.flatMap((g) => g.assertions.map((a) => a.source)));
+  return (
+    <ul className="source-key">
+      {[...sources].sort().map((s) => (
+        <li key={s}>
+          <SourceBadge source={s} /> {sourceName(s)}
+        </li>
+      ))}
+    </ul>
   );
 }
 

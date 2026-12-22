@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DispositionBadge } from "../components/DispositionBadge";
 import { dispositionMeta } from "../lib/dispositions";
+import { tfopwgMeta } from "../lib/stories";
 import targets from "../api/fixtures/targets.json";
 
 /** NASA lists 59 planets that papers have questioned. "Ambiguous" is the TESS working group's word
@@ -16,6 +17,14 @@ describe("a controversial planet", () => {
   it("leaves the badges that need no explanation without one", () => {
     expect(renderToStaticMarkup(<DispositionBadge disposition="CONFIRMED" />)).not.toContain("title");
   });
+});
+
+/** Six of ExoFOP's TOIs have no verdict; their badge was a diamond and a dash. */
+it("says of an entry that nobody has judged that there is no verdict yet, as the Overview does", () => {
+  const badge = renderToStaticMarkup(<DispositionBadge disposition={null} />);
+  expect(badge).toContain("No verdict yet");
+  expect(badge).not.toContain("—");
+  expect(tfopwgMeta(null).label).toBe(dispositionMeta(null).label);
 });
 
 describe("dispositionMeta", () => {

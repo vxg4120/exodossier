@@ -19,9 +19,12 @@ import { DispositionBadge } from "../components/DispositionBadge";
 import { Qualified } from "../components/Qualified";
 import { RomanPanel } from "../components/RomanPanel";
 import { SourceBadge } from "../components/SourceBadge";
-import { WhoSaysWhat } from "../components/WhoSaysWhat";
+import { SourceKey, WhoSaysWhat } from "../components/WhoSaysWhat";
 import { Async } from "../components/States";
 import { useDocumentTitle } from "../seo";
+
+/** The verdicts of a planet. */
+const PLANETS = ["CONFIRMED", "KNOWN_PLANET", "CONTROVERSIAL"];
 
 function groupBySource(ids: Identifier[]): [string, Identifier[]][] {
   const map = new Map<string, Identifier[]>();
@@ -38,7 +41,7 @@ function groupBySource(ids: Identifier[]): [string, Identifier[]][] {
 function siblingSummary(siblings: Sibling[]): string {
   const counts = new Map<string, number>();
   for (const s of siblings) {
-    const label = s.disposition ? dispositionMeta(s.disposition).label.toLowerCase() : "undispositioned";
+    const label = s.disposition ? dispositionMeta(s.disposition).label.toLowerCase() : "without a verdict";
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
   return Array.from(counts.entries())
@@ -90,6 +93,9 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
   // what the verdict on the badge leaves out: that NASA has dropped the planet, or what an unusual
   // word means
   const verdict = dispositionMeta(candidate.disposition).title;
+  // The graph calls every entry a candidate, and in the list of names that read as a verdict: the
+  // word stood beside a confirmed planet's own name.
+  const kind = PLANETS.includes(candidate.disposition ?? "") ? "planet" : "candidate";
 
   return (
     <div className="stack">
@@ -99,7 +105,7 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
       <header className="vhead">
         <div>
           <p className="vhead__title">Target</p>
-          <p className="vhead__desc">Every source&rsquo;s claim about one candidate, before resolution.</p>
+          <p className="vhead__desc">What every source says about one target, side by side.</p>
         </div>
         <div className="inline">
           <Link to="/search" className="hint back-link">
@@ -161,7 +167,7 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
           )}
           className="followup-link"
         >
-          Check follow-up passes — which satellites cross this sightline when you observe it ›
+          Check follow-up passes: which satellites cross this sightline&nbsp;›
         </Link>
       ) : null}
 
@@ -185,9 +191,11 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
           </button>
         </div>
         <WhoSaysWhat attributes={detail.attributes} method={detail.discovery?.method} />
-        <p className="conflict-headline" style={{ borderTop: "1px solid var(--rule)", borderBottom: "none" }}>
+        <SourceKey attributes={detail.attributes} />
+        <p className="conflict-headline" style={{ borderBottom: "none" }}>
           Highlighted rows are attributes where the catalogs disagree. &ldquo;Resolved&rdquo; is the
-          value this site shows first: its pick among the claims, not a verdict.
+          value this site shows first: its pick among the claims, not a verdict. A dash there means
+          that it picks none.
           {detail.attributes.some((g) => g.assertions.some((a) => a.set_aside)) ? (
             <>
               {" "}
@@ -228,9 +236,9 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
             </div>
             {ids.map((id, i) => (
               <div className="idpair" key={`${id.id_type}-${id.id_value}-${i}`}>
-                <span className="idpair__type">{id.id_type}</span>
+                <span className="idpair__type">{id.id_type.replace("_", " ")}</span>
                 <span className="idpair__val">{id.id_value}</span>
-                <span className="idpair__owner">{id.owner}</span>
+                <span className="idpair__owner">{id.owner === "candidate" ? kind : id.owner}</span>
               </div>
             ))}
           </div>

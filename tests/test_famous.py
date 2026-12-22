@@ -213,7 +213,7 @@ def test_a_planet_with_one_source_is_not_said_to_have_no_disagreement():
     assert line("koi") == "One source only: the Kepler KOI table."
     assert line("exofop_ctoi") == "One source only: ExoFOP's CTOI table."
     assert line("ps", "pscomppars") == (
-        "No disagreement between these sources is recorded for this planet.")
+        "No disagreement between these sources is recorded.")
     assert line("koi", "ps", conflicts=["planet_radius_re"]) == "The sources disagree on radius."
     said = [b.get("text") for b in dossier_body(_facts(
         claims=[_claim("planet_radius_re", "koi", "1.74")], conflict_attributes=[]))["blocks"]]
@@ -247,6 +247,19 @@ def test_the_summary_cites_the_source_of_each_value_it_states():
                  "radii and has an orbital period of 385 days (the Kepler KOI table).")
 
 
+def test_a_false_positive_orbits_nothing():
+    """K01611.01 is the eclipse of Kepler-16's two stars, and its page said that it orbits them."""
+    s = summary_for(_facts(
+        name="KOI K01611.01", disposition="FALSE_POSITIVE", host="Kepler-16",
+        planet_radius_re=23.2, period_days=41.077590334,
+        claims=[_claim("disposition", "koi", "FALSE POSITIVE", "FALSE_POSITIVE"),
+                _claim("planet_radius_re", "koi", "23.2"),
+                _claim("period_days", "koi", "41.077590334")]))
+    assert s == ("KOI K01611.01 is listed as false positive, was seen at Kepler-16, has a radius "
+                 "of 23.2 Earth radii and has an orbital period of 41.1 days, according to the "
+                 "Kepler KOI table.")
+
+
 def test_missing_fields_are_left_out_rather_than_filled_in():
     bare = _facts(disposition=None, planet_radius_re=None, period_days=None, host=None,
                   disc_facility=None, claims=[], identifiers=[], conflict_attributes=[],
@@ -257,7 +270,7 @@ def test_missing_fields_are_left_out_rather_than_filled_in():
     assert "table" not in kinds
     assert summary_for(bare) is None
     assert body["blocks"][0] == {
-        "type": "p", "text": "No disagreement between these sources is recorded for this planet."}
+        "type": "p", "text": "No disagreement between these sources is recorded."}
     assert body["blocks"][-1] == {"type": "list", "items": [entity_head.PLANETS_LINK]}
 
 

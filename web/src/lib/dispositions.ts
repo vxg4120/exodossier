@@ -22,7 +22,8 @@ const DISPOSITIONS: Record<string, DispositionMeta> = {
 };
 
 export function dispositionMeta(disposition: string | null | undefined): DispositionMeta {
-  if (!disposition) return { className: "disp-unknown", label: "—" };
+  // in the Overview's words: a dash in a badge says that something is missing, not what
+  if (!disposition) return { className: "disp-unknown", label: "No verdict yet" };
   return (
     DISPOSITIONS[disposition.toUpperCase()] ?? { className: "disp-unknown", label: disposition }
   );
@@ -43,6 +44,10 @@ const SOURCE_NAMES: Record<string, string> = {
   exofop_toi: "ExoFOP TOI list",
   exofop_ctoi: "ExoFOP CTOI list",
   koi: "Kepler KOI table",
+  // the families: who gave an identifier, and whose claims a famous planet has
+  nea: "NASA Exoplanet Archive",
+  nasa: "NASA Exoplanet Archive",
+  exofop: "ExoFOP",
 };
 
 export function sourceName(source: string): string {
