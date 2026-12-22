@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { getLightcurveResults, getLightcurveSummary } from "../api/client";
 import type {
   LightcurveCohort,
@@ -8,13 +7,12 @@ import type {
   LightcurveSummary,
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { useListParams } from "../hooks/useListParams";
 import { fmtDate, fmtInt, fmtNum } from "../lib/format";
 import { Panel } from "../components/Panel";
 import { Cell, DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
 import { StatTile } from "../components/StatTile";
 import { Async, EmptyState } from "../components/States";
-
-const LIMIT = 40;
 
 const COHORT_TABS: { key: LightcurveCohort | null; label: string }[] = [
   { key: null, label: "All targets" },
@@ -23,15 +21,13 @@ const COHORT_TABS: { key: LightcurveCohort | null; label: string }[] = [
   { key: "discovery", label: "Discovery slice" },
 ];
 
+const LIST = { limit: 40, filters: { cohort: COHORT_TABS.map((t) => t.key ?? "all") } };
+
 const COHORT_SHORT: Record<LightcurveCohort, string> = {
   gold_planet: "Planet",
   gold_fp: "False pos.",
   discovery: "Discovery",
 };
-
-function toCohort(v: string | null): LightcurveCohort | null {
-  return v === "gold_planet" || v === "gold_fp" || v === "discovery" ? v : null;
-}
 
 /** Verdict -> the badge's own verdict family (a square glyph), never the disposition scale or
     the conflict amber, which mean planet status and cross-source disagreement elsewhere: a match
@@ -74,20 +70,16 @@ function VerdictBadge({ verdict }: { verdict: string }) {
 }
 
 export function Lightcurves() {
-  const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const cohort = toCohort(params.get("cohort"));
-  // One page offset per cohort tab, so a tab change never first asks for the old page.
-  const [offsets, setOffsets] = useState<Record<string, number>>({});
-  const offset = offsets[cohort ?? "all"] ?? 0;
-  const setOffset = (next: number) => setOffsets((o) => ({ ...o, [cohort ?? "all"]: next }));
+  const list = useListParams(LIST);
+  const cohort = list.filters.cohort === "all" ? null : list.filters.cohort;
 
   const summary = useApi<LightcurveSummary>(() => getLightcurveSummary(), []);
   // keep: the rows stay on screen, dimmed, while the next page loads, so the pager keeps focus;
   // keyed by the cohort, so a tab change shows the loader, not the old slice's rows under the new
   const page = useApi<LightcurveResults>(
-    () => getLightcurveResults(LIMIT, offset, cohort),
-    [cohort, offset],
+    () => getLightcurveResults(LIST.limit, list.offset, cohort),
+    [cohort, list.offset],
     { keep: true, keepKey: cohort },
   );
   // A TOI the current graph no longer resolves has no target page to open (see isLinkable below).
@@ -124,7 +116,7 @@ export function Lightcurves() {
                 type="button"
                 className={`tab${cohort === t.key ? " is-active" : ""}`}
                 aria-pressed={cohort === t.key}
-                onClick={() => setParams(t.key ? { cohort: t.key } : {})}
+                onClick={() => list.openTab({ cohort: t.key ?? "all" })}
               >
                 {t.label}
                 {n !== undefined ? <span className="tab__count num">{fmtInt(n)}</span> : null}
@@ -179,11 +171,11 @@ export function Lightcurves() {
                   />
                 )}
                 <Pager
-                  offset={offset}
-                  limit={LIMIT}
+                  offset={list.offset}
+                  limit={LIST.limit}
                   total={data.total}
                   shown={page.loading ? undefined : data.rows.length}
-                  onOffset={setOffset}
+                  onOffset={list.setOffset}
                 />
               </>
             )

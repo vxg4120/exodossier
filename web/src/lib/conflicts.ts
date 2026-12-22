@@ -12,6 +12,7 @@ export interface ConflictTab {
   statsKey: keyof Stats["conflicts"];
 }
 
+/** In tab order; the first is the one a plain /conflicts opens. */
 export const CONFLICT_TABS: ConflictTab[] = [
   {
     key: "disposition",
@@ -47,11 +48,6 @@ export const CONFLICT_TABS: ConflictTab[] = [
       "catalog you trust. Each row deep-links to a planet of that host.",
   },
 ];
-
-export function toConflictTab(raw: string | null): ConflictType {
-  if (raw === "radius" || raw === "teff") return raw;
-  return "disposition";
-}
 
 /** The planet side of a dramatic row, in upper case. The dramatic kind pairs a FALSE POSITIVE
     with a CONFIRMED or a KNOWN PLANET claim, and the two are separate values in the taxonomy, so
