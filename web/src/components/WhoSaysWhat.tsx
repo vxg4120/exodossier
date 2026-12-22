@@ -14,6 +14,7 @@ import { fmtExact, fmtNum, fmtValue } from "../lib/format";
 import { fmtMargin, hasMargin, marginShown, resolvedMargin, tensionNote } from "../lib/margins";
 import { periodNotes } from "../lib/periods";
 import { fmtQualified, kindWord, qualifierTag, qualifierTitle } from "../lib/qualifiers";
+import { Citation } from "./Citation";
 import { ClaimStrip } from "./ClaimStrip";
 import { Qualified } from "./Qualified";
 import { SourceBadge } from "./SourceBadge";
@@ -171,16 +172,6 @@ function ClaimValue({ claim, group }: { claim: SourceClaim; group: AttributeGrou
         <PartValue key={p.qualifier ?? "value"} claim={claim} part={p} attribute={group.attribute} />
       ))}
     </span>
-  );
-}
-
-/** A citation, leading to the paper on its own site when the source gives a link. */
-function Citation({ text, url }: { text: string; url?: string | null }) {
-  if (!url) return <>{text}</>;
-  return (
-    <a href={url} target="_blank" rel="noreferrer noopener">
-      {text}
-    </a>
   );
 }
 

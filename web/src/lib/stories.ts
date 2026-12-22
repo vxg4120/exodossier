@@ -126,14 +126,16 @@ export function shortFacility(name: string): string {
 }
 
 /* ---- the newest planets ------------------------------------------------------------------ */
-/** The day NASA released a new planet, with its year when that is not the year of the figures. When
-    the day is not known, the two snapshots the planet arrived between. */
+/** A day of release, with its year when that is not the year of the figures. */
+export function fmtReleased(day: string, asOf: string | null): string {
+  const year = day.slice(0, 4);
+  return asOf && year !== asOf.slice(0, 4) ? `${fmtDayShort(day)}, ${year}` : fmtDayShort(day);
+}
+
+/** The day NASA released a new planet. When it is not known, the two snapshots the planet arrived
+    between. */
 export function releaseDay(p: NewPlanet, asOf: string | null): string {
-  if (p.released) {
-    const year = p.released.slice(0, 4);
-    const day = fmtDayShort(p.released);
-    return asOf && year !== asOf.slice(0, 4) ? `${day}, ${year}` : day;
-  }
+  if (p.released) return fmtReleased(p.released, asOf);
   const seen = fmtDayShort(p.first_seen);
   return p.last_absent ? `${fmtDayShort(p.last_absent)} to ${seen}` : `by ${seen}`;
 }

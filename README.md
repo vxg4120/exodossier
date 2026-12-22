@@ -92,7 +92,11 @@ copy disagrees.
   takes the planet's own address.
 - **Conflicts (`/conflicts`)** — the browsable corpus: disposition, planet-radius, orbital-period and
   host Teff disagreements, every row linking to the target. A field finds a planet or a host in a
-  list, and the rows it leaves can be downloaded as CSV.
+  list, and the rows it leaves can be downloaded as CSV. A box narrows a list to the gaps that the
+  published margins do not explain.
+- **New papers (`/papers`)** — what the papers that NASA's archive took in over the last three
+  months say of the planets: the numbers they changed, beside the paper before, the first ones they
+  gave, and the planets they added (the rule is at the head of `api/papers.py`).
 - **Famous planets (`/planets`)** — the planets people search for by name and what each archive
   says about them, and every planet that has a name of its own.
 - **Light curves (`/lightcurves`)** — the pipeline's transit-recovery results, graded against the
@@ -108,8 +112,8 @@ copy disagrees.
 - **About (`/about`)** — what the conflicts mean, how they are computed, and whose data it is.
 
 Endpoints: `/api/health`, `/api/stats`, `/api/stories`, `/api/search?q=`, `/api/target/{id}`,
-`/api/conflicts?type=disposition|radius|period|teff&q&dramatic&limit&offset`,
-`/api/conflicts.csv?type&q&dramatic`, `/api/attribution`,
+`/api/conflicts?type=disposition|radius|period|teff&q&dramatic&min_sigma&limit&offset`,
+`/api/conflicts.csv?type&q&dramatic&min_sigma`, `/api/papers`, `/api/attribution`,
 `/api/lightcurves/*`, `/api/twoskies/*`, `/api/roman`, `/api/roman/sky`,
 `/api/roman/targets?kind&limit&offset`, `/api/target/{id}/roman`. Every row that names a planet
 carries `preferred_id`, the identifier to link by: the nightly rebuild numbers the candidates again,
@@ -119,7 +123,7 @@ sections plus every named planet (confirmed, known or controversial) and every p
 recorded conflict, at its one canonical address; a sitemap index over `/sitemap-N.xml` past 45,000
 URLs), and each
 `/target/:id` is served with the planet's own title, description, canonical and JSON-LD. The
-MCP server in [`mcp/`](mcp/README.md) exposes the same graph to agents as eight read-only tools.
+MCP server in [`mcp/`](mcp/README.md) exposes the same graph to agents as nine read-only tools.
 
 CI (`.github/workflows/ci.yml`) runs ruff and the network-free unit tests, a Postgres 16 job that
 migrates the schema and runs the full suite (tests marked `graph` need a built catalog and skip on

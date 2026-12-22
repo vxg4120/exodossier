@@ -412,6 +412,76 @@ export interface VerdictWindow {
   transitions: VerdictTransition[];
 }
 
+/* ---- what the papers of the last weeks say (api/papers.py) ---- */
+/** The numbers that are followed from one paper to the next. */
+export type PaperAttribute = "planet_radius_re" | "planet_mass_me" | "period_days";
+
+/** A number as a paper gives it, and how far off it can be. */
+export interface PaperNumber {
+  value: number;
+  err_plus: number | null;
+  err_minus: number | null;
+}
+
+export interface CitedPaper {
+  paper: string | null;
+  paper_url: string | null;
+  /** The month it came out, "2026-07". */
+  published: string;
+}
+
+/** One planet in one paper. */
+export interface PaperRow extends CitedPaper {
+  candidate_id: number;
+  name: string;
+  preferred_id: string | null;
+  /** The day on which NASA's archive released the paper's numbers. */
+  released: string;
+}
+
+/** A number that no paper gave before. */
+export interface FirstNumber extends PaperRow, PaperNumber {
+  attribute: PaperAttribute;
+  qualifier: "msini" | null;
+}
+
+/** A number that is 1 % or more away from the one before. */
+export interface ChangedNumber extends FirstNumber {
+  before: PaperNumber & CitedPaper;
+  change_pct: number;
+  /** How far apart the two are by their margins; null when one of them has none. */
+  sigma: number | null;
+}
+
+/** A planet that no paper confirmed before. */
+export interface AddedPlanet extends PaperRow {
+  numbers: Partial<Record<PaperAttribute, PaperNumber & Pick<FirstNumber, "qualifier">>>;
+}
+
+export interface LatestPapers {
+  /** The newest day of release, and the first day of the lists; null before the first pull that
+      asks for the days. */
+  as_of: string | null;
+  since: string | null;
+  changed: ChangedNumber[];
+  first: FirstNumber[];
+  new: AddedPlanet[];
+}
+
+/** The same in a few lines, for the landing page. */
+export interface PapersInShort {
+  as_of: string | null;
+  since: string | null;
+  changed: number;
+  changed_planets: number;
+  /** How many of the changes the margins do not explain. */
+  unexplained: number;
+  first: number;
+  new: number;
+  /** The planets whose numbers moved the most, each by its largest step. */
+  largest: ChangedNumber[];
+}
+
 export interface Stories {
   as_of: string | null;
   confirmed: {
@@ -439,6 +509,7 @@ export interface Stories {
   toi_verdicts_month: VerdictWindow;
   toi_mix: { disposition: TfopwgCode; count: number }[];
   toi_alerts_monthly: { month: string; count: number; partial: boolean }[];
+  papers: PapersInShort;
 }
 
 /** An archive family with at least one claim about a planet (GET /api/planets/famous). */

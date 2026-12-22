@@ -15,12 +15,13 @@ import { fmtInt, fmtNum } from "../lib/format";
 import { plural } from "../lib/stories";
 import { CONFLICT_TABS, dramaticCounterpart, type ConflictTab } from "../lib/conflicts";
 import { dispositionMeta } from "../lib/dispositions";
-import { fmtSigma, SURE, tensionNote } from "../lib/margins";
+import { SURE, tensionNote } from "../lib/margins";
 import { planetPath } from "../lib/planetLink";
 import { revealActive } from "../lib/revealFocus";
 import { Panel } from "../components/Panel";
 import { DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
 import { DispositionBadge } from "../components/DispositionBadge";
+import { Sigma } from "../components/Sigma";
 import { Async, EmptyState } from "../components/States";
 
 const LIST = {
@@ -321,7 +322,7 @@ const DISPOSITION_COLS: Column<ConflictRow>[] = [
 
 /** The two values a row's σ is about, where they are not the ends of its range: beside "0.47 – 35.25"
     a 7.1σ is taken for theirs, and a phone shows no tooltip. */
-function sigmaOf({ tension, min, max }: ConflictRow) {
+function pairOf({ tension, min, max }: ConflictRow) {
   if (!tension) return null;
   const pair = `${fmtNum(tension.low.value)} and ${fmtNum(tension.high.value)}`;
   return pair === `${fmtNum(min)} and ${fmtNum(max)}` ? null : <span className="hint cell-note">{pair}</span>;
@@ -362,14 +363,8 @@ function numericCols(unit: string): Column<ConflictRow>[] {
       render: (r) =>
         r.tension ? (
           <>
-            <span
-              className="num"
-              style={r.tension.sigma >= SURE ? { color: "var(--conflict)" } : undefined}
-              title={tensionNote(r.tension) ?? undefined}
-            >
-              {fmtSigma(r.tension.sigma)}
-            </span>
-            {sigmaOf(r)}
+            <Sigma sigma={r.tension.sigma} title={tensionNote(r.tension) ?? undefined} />
+            {pairOf(r)}
           </>
         ) : (
           <span className="dash" title="No two of the values that are too far apart have margins">

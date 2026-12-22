@@ -483,3 +483,20 @@ made in groups and reviewed again. The findings are named by their numbers in th
 - [ ] ExoFOP was not reachable while this was written, so the names of its error columns come from its
       export as it was known before ("... err" and "... Error" are both read). After that nightly look
       at a TESS candidate that only ExoFOP lists: its radius should have a margin.
+
+# New papers, 2026-12-22
+
+- [x] What new papers changed, on a page of its own (`/papers`, `GET /api/papers`, MCP `new_papers`)
+  and in short on the landing page. The site showed the newest value of a planet, and not that it was
+  news: the mass of K2-105 b went from 15.4 to 5.0 Earth masses in November and no page said so. In the
+  three months to 2026-12-17 new papers moved 71 numbers of 49 known planets by 1% or more, five of them
+  further than the margins explain (the period of pi Men d by 12 sigma), and brought 9 first masses and
+  124 planets. The rule, at the head of `api/papers.py`: a paper is news on the first day on which the
+  archive had it for that planet, and its numbers are set beside those of the latest-published earlier
+  paper of the same kind. A paper older than that one is no news, and a minimum mass is only set beside
+  a minimum mass.
+- [x] On a phone such a table stands in blocks, each cell under its name (`DataTable`, `phoneBlocks`): in
+  a line that scrolls sideways the new number was past the edge, and of the new planets only a column of
+  dashes was in sight.
+- The days of release come with the first pull that asks for them (`releasedate`, asked since
+  2026-12-22). Until then the page says so and the landing page leaves the panel out.

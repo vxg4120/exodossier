@@ -24,6 +24,7 @@ from api.routers import (
     attribution,
     conflicts,
     lightcurves,
+    papers,
     planets,
     roman,
     search,
@@ -44,6 +45,7 @@ async def lifespan(_app: FastAPI):
     # first visitor after a restart (or a deploy) is served from memory like everyone else.
     stats.stats_cache.warm(keep_warm=True)
     stories.stories_cache.warm(keep_warm=True)
+    papers.papers_cache.warm(keep_warm=True)
     conflicts.first_disposition_page.warm(keep_warm=True)
     # the first crawler to ask for /sitemap.xml must not wait on its full-graph scans
     sitemap.sitemap_cache.warm(keep_warm=True)
@@ -85,6 +87,7 @@ async def database_unavailable(request: Request, exc: psycopg.OperationalError) 
 
 app.include_router(stats.router, prefix="/api")
 app.include_router(stories.router, prefix="/api")
+app.include_router(papers.router, prefix="/api")
 app.include_router(search.router, prefix="/api")
 app.include_router(target.router, prefix="/api")
 app.include_router(conflicts.router, prefix="/api")

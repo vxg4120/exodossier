@@ -1398,14 +1398,19 @@ button {
   letter-spacing: 0.03em;
 }
 .claim__ref,
-.claim__more {
+.claim__more,
+.cell-cite {
   font-size: var(--fs-xs);
   color: var(--ink-faint);
+}
+.claim__ref,
+.claim__more {
   max-width: 60ch;
 }
 /* the citation, and the line that names several of them and opens the whole list */
 .claim__ref,
-.claim__more summary {
+.claim__more summary,
+.cell-cite {
   font-style: italic;
 }
 .claim__more summary {
@@ -1417,7 +1422,8 @@ button {
   color: var(--ink-dim);
 }
 .claim__ref a,
-.claim-list a {
+.claim-list a,
+.cell-cite a {
   /* a link, not a label, told apart without a pointer: as in the colophon */
   color: var(--ink-dim);
   text-decoration: underline dotted;
@@ -1425,7 +1431,8 @@ button {
   text-underline-offset: 3px;
 }
 .claim__ref a:hover,
-.claim-list a:hover {
+.claim-list a:hover,
+.cell-cite a:hover {
   color: var(--signal);
 }
 /* the citations stand in one column, wherever their values end */
@@ -2009,6 +2016,63 @@ button {
     /* a tinted cell keeps its edge clear of what it holds */
     padding-top: 0;
   }
+  /* a table whose rows stand as blocks (DataTable, phoneBlocks), two cells side by side: in a line
+     that scrolls sideways a planet's new number stood past the phone's edge. The columns' names go
+     out of sight, as above, and each cell has its own. */
+  .dtable--blocks,
+  .dtable--blocks tbody {
+    display: block;
+  }
+  .dtable--blocks thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .dtable--blocks tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px 14px;
+    padding: 12px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .table-wrap .dtable--blocks tbody tr td {
+    position: static;
+    max-width: none;
+    padding: 0;
+    border: none;
+    box-shadow: none;
+    background: none;
+    text-align: left;
+    white-space: normal;
+  }
+  .dtable--blocks td[data-label]::before {
+    display: block;
+    content: attr(data-label) " ";
+    /* the column's name is read aloud already */
+    content: attr(data-label) " " / "";
+    color: var(--ink-faint);
+    font-size: var(--fs-xs);
+  }
+  /* the short ones on one line with their value, and the day beside the planet */
+  .dtable--blocks td:is([data-col="released"], [data-col="change"], [data-col="sigma"])::before {
+    display: inline;
+  }
+  .dtable--blocks td:is([data-col="planet"], [data-col="released"]) {
+    grid-row: 1;
+  }
+  .dtable--blocks td[data-col="paper"] {
+    grid-column: 1 / -1;
+  }
+  .table-wrap .dtable--blocks tbody tr td:has(> .dash) {
+    /* no such number */
+    display: none;
+  }
+  .story .dtable--blocks tbody tr {
+    /* in a panel with a margin of its own */
+    padding-inline: 0;
+  }
   /* panel head: meta drops to its own line instead of squeezing the title */
   .panel__head {
     flex-wrap: wrap;
@@ -2140,11 +2204,13 @@ button {
   /* a citation, and the line that opens a list of them, likewise: the box grows and nothing
      moves. In the open list the links push the lines apart. */
   .claim__more summary,
-  .claim__ref a {
+  .claim__ref a,
+  .cell-cite a {
     padding: 10px 0;
     margin: -10px 0;
   }
-  .claim__ref a {
+  .claim__ref a,
+  .cell-cite a {
     display: inline-block;
   }
   .claim-list a,

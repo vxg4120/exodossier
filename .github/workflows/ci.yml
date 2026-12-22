@@ -195,8 +195,8 @@ jobs:
 
       - name: Ask it for pages, the sitemap and data
         run: |
-          for path in / /search /conflicts /planets /roman /followup /lightcurves /about \
+          for path in / /search /conflicts /papers /planets /roman /followup /lightcurves /about \
                       /sitemap.xml /robots.txt /og.png /api/stats /api/stories /api/conflicts \
-                      /api/roman /api/lightcurves/summary; do
+                      /api/papers /api/roman /api/lightcurves/summary; do
             curl -fsS -o /dev/null -w "%{http_code} %{content_type} $path\n" "localhost:8700$path"
           done
