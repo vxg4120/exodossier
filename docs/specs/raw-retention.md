@@ -4,7 +4,7 @@
 acceptance criterion met as of 2026-10-12
 **Owner:** Vib
 **Repos touched:** exodossier (the script), space (the nightly step and runbook)
-**Last updated:** 2026-10-16
+**Last updated:** 2026-12-22
 
 ## Goal
 Every exo ingest pull lands a full copy of its source in the six `raw_*` tables, and nothing ever
@@ -161,3 +161,10 @@ that no nightly reader reads. This applies the policy that has bounded the satel
   may go to 1 is superseded. `tests/test_prune_snapshots.py` pins both without a database.
   Lesson: a spec's "no reader does X" is a constraint on future readers too, so a new reader
   must update the spec that made the claim.
+- 2026-12-22 (Claude): an 'ok' run is now a whole table. Until today an error page sent with status
+  200, or a table cut short, was ledgered as 'ok', so the rebuild read it, and this policy would have
+  counted it among the newest three or kept it as a month's first. `ingest/loaders.py` refuses such a
+  pull with status 'error' and no rows: no key column, no rows, a file that ends inside a row, or
+  fewer than 90% of the rows of the last good pull. The owner accepts a real shrink once with
+  `EXO_ACCEPT_SHRINK=<endpoint>` (README, Quickstart). The Roman lists are checked against MAST's own
+  count instead.

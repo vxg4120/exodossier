@@ -1,8 +1,16 @@
-"""Loader parsing: typed projection, verbatim `extra`, the TIC-prefix quirk, TAP error guard."""
+"""Loader parsing: typed projection, verbatim `extra`, the TIC-prefix quirk, and what is refused:
+the archives answer some failures with status 200, and such an answer must not pass for a snapshot.
+"""
+
+import runpy
+from types import SimpleNamespace
 
 import pytest
+import responses
 
+import common.db
 from ingest import loaders
+from scripts import ingest_all
 
 _TOI_CSV = (
     "TIC ID,TOI,TFOPWG Disposition,Period (days),Planet Radius (R_Earth),Stellar Eff Temp (K)\n"
@@ -49,6 +57,117 @@ def test_tic_coercion_direct():
 def test_tap_error_payload_raises():
     with pytest.raises(ValueError, match="non-CSV error"):
         loaders.parse_rows("ERROR\nORA-00904: invalid identifier\n", loaders._PS_COLS)
+
+
+COLMAPS = [loaders._EXOFOP_TOI_COLS, loaders._EXOFOP_CTOI_COLS, loaders._NEA_TOI_COLS,
+           loaders._KOI_COLS, loaders._PS_COLS, loaders._PSCOMPPARS_COLS]
+_HTML = """<!DOCTYPE html>
+<html lang="en"><head><title>Scheduled maintenance</title></head>
+<body><p>pl_name, toi, ctoi, kepid and the other tables are back at 10:00, Pacific time.</p>
+</body></html>
+"""
+
+
+@pytest.mark.parametrize("answer", [
+    _HTML, '{"error": "service unavailable", "table": "pl_name"}\n', "Bad Gateway", "", "\n"])
+@pytest.mark.parametrize("colmap", COLMAPS)
+def test_an_answer_without_the_tables_key_column_raises(answer, colmap):
+    with pytest.raises(ValueError, match="no '.*' column"):
+        loaders.parse_rows(answer, colmap)
+
+
+@pytest.mark.parametrize("colmap", COLMAPS)
+def test_a_header_alone_raises(colmap):
+    header = ",".join(source for _, source, _ in colmap)
+    with pytest.raises(ValueError, match="no rows"):
+        loaders.parse_rows(f"{header}\n", colmap)
+
+
+def test_a_table_cut_off_inside_its_last_row_raises():
+    with pytest.raises(ValueError, match="ends inside row 2"):
+        loaders.parse_rows(_TOI_CSV[:-5], loaders._EXOFOP_TOI_COLS)
+    # one that only lacks the last line end is whole
+    assert len(loaders.parse_rows(_TOI_CSV.rstrip("\n"), loaders._EXOFOP_TOI_COLS)) == 2
+
+
+def _koi_csv(rows: int) -> str:
+    return "kepid,kepoi_name\n" + "".join(f"{i},K{i:05d}.01\n" for i in range(1, rows + 1))
+
+
+@pytest.mark.db
+@responses.activate
+def test_a_pull_far_shorter_than_the_last_is_refused_until_the_owner_accepts_it(
+    empty_catalog, monkeypatch, caplog
+):
+    """A KOI table cut at 40% once passed for tonight's, and the rebuild dropped 4,941 stars."""
+    conn = empty_catalog
+
+    def pull(body):
+        responses.replace(responses.GET, loaders.NEA_TAP_URL, body=body)
+        return loaders.run_koi_cumulative(conn)
+
+    def a_day_later():
+        conn.execute("UPDATE ingest_run SET finished_at = finished_at - interval '1 day'")
+
+    def last():
+        return conn.execute(
+            "SELECT r.status, r.rows_ingested, r.notes, (SELECT count(*) FROM raw_koi_cumulative "
+            "WHERE ingest_run_id = r.ingest_run_id) FROM ingest_run r ORDER BY ingest_run_id DESC "
+            "LIMIT 1").fetchone()
+
+    responses.add(responses.GET, loaders.NEA_TAP_URL)
+    assert pull(_koi_csv(100)) == 100  # with nothing to compare it with, a first pull is taken
+    a_day_later()
+    for body in (_koi_csv(89), _HTML):
+        with pytest.raises(ValueError):
+            pull(body)
+        status, rows, notes, landed = last()
+        assert (status, rows, landed) == ("error", 0, 0)
+    assert "no 'kepid' column" in notes
+    assert pull(_koi_csv(90)) == 90  # the next run asks again, and a tenth fewer is still a table
+    a_day_later()
+    # a run from before empty tables were refused: ledgered as ok, and nothing to compare with
+    conn.execute("INSERT INTO ingest_run (source, endpoint, started_at, finished_at, status, "
+                 "rows_ingested) VALUES ('nea', 'tap_cumulative', now() - interval '1 day', "
+                 "now() - interval '1 day', 'ok', 0)")
+    with pytest.raises(ValueError, match="40 rows, and 90 in the last good pull"):
+        pull(_koi_csv(40))
+    assert "EXO_ACCEPT_SHRINK=tap_cumulative" in last()[2]
+
+    monkeypatch.setenv("EXO_ACCEPT_SHRINK", "tap_ps, tap_cumulative")
+    assert pull(_koi_csv(40)) == 40
+    assert "40 rows accepted in place of 90" in caplog.text
+    monkeypatch.delenv("EXO_ACCEPT_SHRINK")
+    a_day_later()
+    assert pull(_koi_csv(41)) == 41  # once: the accepted table is what the next is compared with
+
+
+def test_a_feed_that_fails_does_not_stop_the_others_and_fails_the_step(monkeypatch, capsys):
+    """The nightly on the server tells the owner about a step only when it exits non-zero."""
+    ran = []
+
+    def first(conn):
+        ran.append("first")
+        return 7
+
+    def broken(conn):
+        raise OSError("connection refused")
+
+    def last(conn):
+        ran.append("last")
+        return 0  # skipped as fresh, which is not a failure
+
+    def exit_code(*feeds):
+        monkeypatch.setattr(loaders, "ALL_LOADERS", feeds)
+        with pytest.raises(SystemExit) as end:
+            runpy.run_path(ingest_all.__file__, run_name="__main__")
+        return end.value.code
+
+    monkeypatch.setattr(common.db, "get_conn", lambda: SimpleNamespace(close=lambda: None))
+    assert exit_code(first, broken, last) == 1
+    assert ran == ["first", "last"]
+    assert "first: 7\nbroken: ERROR: connection refused\nlast: 0\n" in capsys.readouterr().out
+    assert exit_code(first, last) == 0
 
 
 _TOI_SEXAGESIMAL_CSV = (

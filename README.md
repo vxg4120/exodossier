@@ -118,6 +118,18 @@ make report      # regenerate the conflict report
 make test        # pytest (-W error), then `make lint`
 ```
 
+An ingest refuses an answer that is not the whole table: an error page, a header with no rows, a
+file cut off inside a row, or fewer than 90% of the rows of the last good pull. The feed's ledger row
+then says `error`, `ingest_all.py` exits 1 after trying every other feed, the graph keeps the
+previous snapshot and the next run asks again. When an archive's table really did shrink that much,
+accept it once, by the endpoint named in the message:
+
+```bash
+EXO_ACCEPT_SHRINK=tap_ps python scripts/ingest_all.py
+# on the server
+docker compose exec -T -e EXO_ACCEPT_SHRINK=tap_ps exo-api python scripts/ingest_all.py
+```
+
 ## Data sources and attribution
 
 The public repo ships **code, schema, and derived aggregates/reports only — never raw catalog
