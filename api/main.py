@@ -9,13 +9,17 @@ This is the conflict-aware provenance layer: it surfaces where the exoplanet arc
 with full provenance — it does not yet adjudicate or confirm.
 """
 
+import logging
 import pathlib
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+import psycopg
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from api import roman as roman_page
+from api.head_method import HeadMethod
 from api.routers import (
     attribution,
     conflicts,
@@ -29,6 +33,8 @@ from api.routers import (
     target,
     twoskies,
 )
+
+log = logging.getLogger("api.main")
 
 
 @asynccontextmanager
@@ -61,9 +67,20 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_methods=["GET", "OPTIONS"],
+    allow_methods=["GET", "HEAD", "OPTIONS"],
     allow_headers=["*"],
 )
+app.add_middleware(HeadMethod)
+
+
+@app.exception_handler(psycopg.OperationalError)
+async def database_unavailable(request: Request, exc: psycopg.OperationalError) -> JSONResponse:
+    """The database is down, or a limit of api/deps.py was hit (a lock, a slow statement). Neither
+    lasts, so the answer says when to ask again; a 500 would say that the request is broken."""
+    log.warning("%s: database unavailable: %s", request.url.path, exc)
+    return JSONResponse({"detail": "the catalog is unavailable"}, status_code=503,
+                        headers={"Retry-After": "10"})
+
 
 app.include_router(stats.router, prefix="/api")
 app.include_router(stories.router, prefix="/api")

@@ -477,8 +477,8 @@ def test_lookup_without_a_database_serves_the_generic_head_and_caches_nothing(mo
 
 @pytest.mark.usefixtures("_cold_head_cache")
 def test_lookup_gives_up_on_a_locked_graph_and_keeps_what_it_had(monkeypatch, fake_db):
-    # the rebuild's TRUNCATE holds its lock until commit; bounded_db's lock_timeout turns the
-    # wait into an error, and a head cached before it is still served
+    # a migration can lock a table until it commits; bounded_db's lock_timeout turns the wait into
+    # an error, and a head cached before it is still served
     clock = [0.0]
     monkeypatch.setattr(graph_stamp.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(queries, "target_head_facts", lambda conn, ident: _facts())

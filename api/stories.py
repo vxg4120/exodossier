@@ -1,6 +1,6 @@
 """The landing page's stories: what changed in the archives across the retained raw snapshots.
 
-The identity graph is rebuilt nightly with TRUNCATE, so it has no history of its own. The raw
+The identity graph is rebuilt from scratch every night, so it has no history of its own. The raw
 tables do: ``scripts/prune_snapshots.py`` keeps the first OK run of each month plus the newest
 three, and those snapshots are the only record of what the archives said before today. Every
 change story here is a diff between two of them, looked up by date at request time (run ids are
@@ -11,6 +11,8 @@ Two snapshot series feed it:
     planets joined or left the confirmed list, what they look like, and who found them.
   * ``raw_exofop_toi`` (ExoFOP, the TESS Objects of Interest list): how TFOPWG verdicts on TESS
     candidates moved, the current verdict mix, and how many TOIs were alerted each month.
+The day each new planet was released comes from the archive itself (the newest ``raw_ps``): the
+snapshots only say between which two of them it arrived, and that changes as they are pruned.
 
 The API returns facts (counts, dates, names); the SPA phrases them. Read-only throughout. The
 pure helpers below take plain Python values so they are tested without a database.
@@ -176,6 +178,30 @@ def first_seen(runs: list[int], run_dates: dict[int, str]) -> str:
     return min(run_dates[r] for r in runs if r in run_dates)
 
 
+def last_absent(seen: str, run_dates: dict[int, str]) -> str | None:
+    """The snapshot before the first that lists a planet: it arrived between the two."""
+    return max((d for d in run_dates.values() if d < seen), default=None)
+
+
+def release_day(dates: list[str], absent: str | None, seen: str) -> str | None:
+    """The day the archive released a planet: the first of its dates between the snapshot without
+    it and the one that lists it. An older date belongs to a paper that was entered before the
+    planet was on the list, a later one to a correction, which gives a row a new date."""
+    return min((d for d in dates if (absent or "") <= d <= seen), default=None)
+
+
+def newest_arrivals(rows: list[dict], n: int = NEWEST_SHOWN) -> tuple[list[dict], int]:
+    """The ``n`` newest planets, and how many more have the last one's date, so that a list cut
+    inside one day can say so. Dated by the archive's release where that is known; within a day
+    there is no finer order, so by name."""
+    def day(row: dict) -> str:
+        return row["released"] or row["first_seen"]
+
+    ranked = sorted(sorted(rows, key=lambda r: r["pl_name"]), key=day, reverse=True)
+    shown = ranked[:n]
+    return shown, sum(day(r) == day(shown[-1]) for r in ranked[n:])
+
+
 def record(rows: list[dict], key: str, largest: bool) -> dict | None:
     """The row with the smallest (or largest) non-null ``key``, ties broken by name."""
     have = [r for r in rows if r[key] is not None]
@@ -234,13 +260,34 @@ def _snapshots(cur: psycopg.Cursor) -> dict[str, list[dict]]:
     return {key: one_per_date(snaps) for key, snaps in out.items()}
 
 
+def _release_dates(cur: psycopg.Cursor, names: list[str]) -> dict[str, list[str]]:
+    """The days on which the archive released a publication that confirms each planet. Only the
+    'Published Confirmed' rows count: most new planets also have an older row, from when they were
+    candidates. A planet is missing here when the pull did not carry the dates, as none did before
+    2026-12-22."""
+    cur.execute(
+        """
+        SELECT pl_name, array_agg(DISTINCT left(extra->>'releasedate', 10)) AS dates
+        FROM raw_ps
+        WHERE ingest_run_id = (SELECT max(p.ingest_run_id) FROM raw_ps p
+                               JOIN ingest_run r USING (ingest_run_id) WHERE r.status = 'ok')
+          AND soltype = 'Published Confirmed' AND extra->>'releasedate' <> ''
+          AND pl_name = ANY(%(names)s)
+        GROUP BY pl_name
+        """,
+        {"names": names},
+    )
+    return {r["pl_name"]: r["dates"] for r in cur.fetchall()}
+
+
 def _confirmed(cur: psycopg.Cursor, snaps: list[dict]) -> dict[str, Any]:
     run_ids = [s["run"] for s in snaps]
     run_dates = {s["run"]: s["date"] for s in snaps}
     empty = {
         "series": [], "baseline_date": None, "added_since_baseline": 0,
         "removed_since_baseline": 0, "removed": [], "month_baseline_date": None,
-        "added_since_month": 0, "newest": [], "sizes": size_bins([]), "facilities": [],
+        "added_since_month": 0, "newest": [], "newest_more": 0, "sizes": size_bins([]),
+        "facilities": [],
         "records": {"smallest": None, "shortest_period": None, "longest_period": None},
     }
     if not snaps:
@@ -313,9 +360,12 @@ def _confirmed(cur: psycopg.Cursor, snaps: list[dict]) -> dict[str, Any]:
             }
             for r in cur.fetchall()
         ]
-    # newest first; inside one snapshot there is no finer arrival order, so by name
-    rows.sort(key=lambda r: r["pl_name"])
-    rows.sort(key=lambda r: r["first_seen"], reverse=True)
+        dates = _release_dates(cur, added)
+        for r in rows:
+            seen, absent = r["first_seen"], last_absent(r["first_seen"], run_dates)
+            r["last_absent"] = absent
+            r["released"] = release_day(dates.get(r["pl_name"], []), absent, seen)
+    shown, more = newest_arrivals(rows)
     timed = [r for r in rows if r["period_qualifier"] is None]  # a limit holds no record
 
     return {
@@ -328,7 +378,8 @@ def _confirmed(cur: psycopg.Cursor, snaps: list[dict]) -> dict[str, Any]:
         ],
         "month_baseline_date": mbase["date"] if mbase else None,
         "added_since_month": len(added_month),
-        "newest": rows[:NEWEST_SHOWN],
+        "newest": shown,
+        "newest_more": more,
         "sizes": size_bins([measured_radius(r) for r in rows]),
         "facilities": facility_counts(rows),
         "records": {
@@ -469,7 +520,8 @@ def catalog_stories(db: psycopg.Connection) -> dict[str, Any]:
         confirmed = _confirmed(cur, snaps["pscomppars"])
         toi = _toi(cur, snaps["toi"])
     return {
-        "as_of": max(s[-1]["date"] for s in snaps.values()),
+        # the older of the two: a feed that has stopped must not pass for today's
+        "as_of": min(s[-1]["date"] for s in snaps.values()),
         "confirmed": confirmed,
         **toi,
     }

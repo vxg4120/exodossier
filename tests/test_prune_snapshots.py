@@ -136,7 +136,7 @@ def test_every_raw_table_in_the_migrations_is_pruned():
 
 
 def test_only_raw_landing_tables_are_pruned():
-    """source_assertion and the rest of the graph are derived: identity/build.py truncates and
+    """source_assertion and the rest of the graph are derived: identity/build.py empties and
     rebuilds them from the newest runs every night, so they never accumulate copies."""
     assert all(t.startswith("raw_") for t in SNAPSHOT_TABLES)
 

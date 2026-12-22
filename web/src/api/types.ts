@@ -292,6 +292,10 @@ export interface NewPlanet {
   period_days: number | null;
   period_qualifier?: Qualifier | null;
   first_seen: string;
+  /** The day the NASA Exoplanet Archive released it as a confirmed planet. Null when that is not
+      known; the planet then arrived after `last_absent`'s snapshot and by `first_seen`'s. */
+  released?: string | null;
+  last_absent?: string | null;
 }
 
 export interface PlanetRecord {
@@ -324,6 +328,8 @@ export interface Stories {
     month_baseline_date: string | null;
     added_since_month: number;
     newest: NewPlanet[];
+    /** How many more planets have the date of the last one in `newest`. */
+    newest_more?: number;
     sizes: { bin: string; count: number }[];
     facilities: { facility: string; count: number }[];
     records: {

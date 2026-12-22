@@ -101,7 +101,8 @@ def put_back(conn) -> int:
 def cover(conn) -> dict:
     """Refill star_roman. No commit: the caller owns the transaction."""
     with conn.cursor() as cur:
-        cur.execute("TRUNCATE star_roman")
+        # not TRUNCATE, which would lock the API's readers out until the caller commits
+        cur.execute("DELETE FROM star_roman")
         cur.execute(
             "SELECT star_id, ra_deg::float8, dec_deg::float8 FROM star "
             "WHERE ra_deg IS NOT NULL AND dec_deg IS NOT NULL ORDER BY star_id"

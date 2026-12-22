@@ -994,8 +994,8 @@ def target_conflicts(db: psycopg.Connection, ident: str | int) -> dict[str, Any]
 # ---------------------------------------------------------------------------------------------
 # Every identifier of a planet resolves to the same dossier (TOI, KOI, TIC, planet name, the
 # numeric id), so each page needs ONE canonical address, and it must name the same planet after
-# the nightly rebuild. The numeric candidate_id cannot be one: identity/build.py renumbers
-# candidates (TRUNCATE ... RESTART IDENTITY). The graph's canonical_name is the preferred
+# the nightly rebuild. The numeric candidate_id cannot be one: identity/build.py numbers the
+# candidates from 1 again every night. The graph's canonical_name is the preferred
 # designation (identity.normalize.canonical_candidate_name: published planet name > TOI > KOI >
 # CTOI) and is the address when _resolve_candidate_id brings it back to the same planet; failing
 # that, the planet's own TOI, KOI or CTOI designation is, under the same condition. A planet with

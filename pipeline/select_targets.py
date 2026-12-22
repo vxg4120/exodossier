@@ -175,8 +175,8 @@ def persist(conn, selection: list[dict]) -> None:
     """Upsert the selection into `target` (stable target_id per TOI) and delete any target no longer
     selected. Committed by the caller / here.
 
-    The TOI is the key, not candidate_id: the nightly graph rebuild truncates `candidate` with
-    RESTART IDENTITY, so candidate ids are renumbered while TOIs and TICs are not (migration 0007).
+    The TOI is the key, not candidate_id: the nightly graph rebuild numbers the candidates from 1
+    again, while TOIs and TICs stay what they are (migration 0007).
     candidate_id is refreshed here as a cached hint only."""
     with conn.cursor() as cur:
         for r in selection:
