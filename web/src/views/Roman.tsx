@@ -115,6 +115,10 @@ export function RomanPage({ s }: { s: RomanSummary }) {
   );
 }
 
+/** By name: the graph's own numbers change with every nightly rebuild, and a page left open over
+    one would send its visitor to another star. */
+const targetHref = (name: string) => `/target/${encodeURIComponent(name)}`;
+
 function Discoveries({ s }: { s: RomanSummary }) {
   return (
     <Panel
@@ -123,7 +127,7 @@ function Discoveries({ s }: { s: RomanSummary }) {
       flush
     >
       {s.discoveries.map((d) => (
-        <Link key={d.name} to={`/target/${encodeURIComponent(d.name)}`} className="assert-line">
+        <Link key={d.name} to={targetHref(d.name)} className="assert-line">
           <span className="assert-val mono-hi">{d.name}</span>
           <span className="hint">{[d.method, d.year].filter(Boolean).join(", ")}</span>
         </Link>
@@ -321,7 +325,7 @@ const STAR_COLUMNS: Column<RomanTarget>[] = [
     key: "host",
     header: "Star",
     render: (r) => (
-      <Link to={`/target/${r.candidates[0].candidate_id}`} className="mono-hi">
+      <Link to={targetHref(r.candidates[0].name)} className="mono-hi">
         {r.host}
       </Link>
     ),
@@ -351,7 +355,7 @@ function Planets({ row }: { row: RomanTarget }) {
     <span className="inline">
       {row.candidates.slice(0, PLANETS_SHOWN).map((c) => (
         <span className="inline" key={c.candidate_id}>
-          <Link to={`/target/${c.candidate_id}`} className="mono-hi">
+          <Link to={targetHref(c.name)} className="mono-hi">
             {c.name}
           </Link>
           <DispositionBadge disposition={c.disposition} />

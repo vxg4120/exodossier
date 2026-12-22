@@ -1657,8 +1657,10 @@ button {
     padding-right: 36px;
   }
   /* by-source chips stay on one line: wrapped, the off-screen "Who says what" column made
-     every conflicts row 150-180px tall for a reason the visitor could not see */
-  .dtable .bysrc {
+     every conflicts row 150-180px tall for a reason the visitor could not see. The planets of an
+     imaged star and the archives of a famous planet did the same to theirs. */
+  .dtable .bysrc,
+  .dtable .inline {
     flex-wrap: nowrap;
   }
   /* the light-curve note, for the same reason: its column starts past the phone's right edge, so
@@ -2793,4 +2795,8 @@ button {
 }
 .roman-programs {
   margin: 18px 0 8px;
+}
+/* a planet's name keeps its badge beside it, however narrow the column gets */
+.dtable .inline .inline {
+  flex-wrap: nowrap;
 }
