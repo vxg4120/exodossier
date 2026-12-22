@@ -70,7 +70,9 @@ def test_a_tool_reads_one_graph_from_start_to_end():
     spec.loader.exec_module(server)
     with server._ro_db() as db:
         level = db.execute("SHOW transaction_isolation").fetchone()["transaction_isolation"]
+        jit = db.execute("SHOW jit").fetchone()["jit"]
     assert level == "repeatable read"
+    assert jit == "off"  # as for the API: tests/test_finding_planets.py
 
 
 @pytest.mark.graph

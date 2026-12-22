@@ -108,6 +108,15 @@ def test_target_404():
     assert r.status_code == 404
 
 
+def test_a_nul_character_finds_nothing():
+    """Postgres refuses the character, and the scanners that send it got a server error."""
+    for q in ("%00", "TOI%00"):
+        r = client.get(f"/api/search?q={q}")
+        assert (r.status_code, r.json()["results"]) == (200, [])
+    for path in ("/api/target/%00", "/api/target/TOI-700%00", "/api/target/%00/roman"):
+        assert client.get(path).status_code == 404, path
+
+
 def test_attribution_lists_sources():
     r = client.get("/api/attribution")
     assert r.status_code == 200

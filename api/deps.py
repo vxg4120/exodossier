@@ -52,6 +52,9 @@ def bounded_db(
             # SET LOCAL lasts for the transaction the first statement opened: this one's
             cur.execute(f"SET LOCAL lock_timeout = {int(lock_timeout_ms)}")
             cur.execute(f"SET LOCAL statement_timeout = {int(statement_timeout_ms)}")
+            # Postgres compiled the lookup of a full page of planets for 1.2 s, to run it for
+            # 0.03 s, and threw the result away with the connection, which lives for one request.
+            cur.execute("SET LOCAL jit = off")
         yield conn
     finally:
         conn.close()

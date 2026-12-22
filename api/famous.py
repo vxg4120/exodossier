@@ -4,12 +4,12 @@ Searches for these planets go to NASA, Wikipedia and the news. What ExoDossier a
 by side: what the NASA Exoplanet Archive's planet tables (composite and per publication), NASA's
 TOI table, ExoFOP and the Kepler KOI table each assert about the planet, and where they disagree.
 
-``FAMOUS`` is the one list (NASA ``pl_name`` spellings, each with the spellings people search
-for). Each name is resolved at run time through the same resolver as /target/{id}; a name that
-does not resolve is left out of the payload and named under ``missing``, never filled in. The
-payload (GET /api/planets/famous, the /planets page's prerender) is read in two statements
-(``api.queries.resolve_names`` and ``api.queries.head_facts_for``), cached, and dropped on a
-graph rebuild like the page heads (api/graph_stamp.py).
+``api.spellings.FAMOUS`` is the one list (NASA ``pl_name`` spellings, each with the spellings
+people search for, which search and every address take too). Each name is resolved at run time
+through the same resolver as /target/{id}; a name that does not resolve is left out of the payload
+and named under ``missing``, never filled in. The payload (GET /api/planets/famous, the /planets
+page's prerender) is read with ``api.queries.resolve_names`` and ``api.queries.head_facts_for``,
+cached, and dropped on a graph rebuild like the page heads (api/graph_stamp.py).
 """
 
 from __future__ import annotations
@@ -31,36 +31,9 @@ from api.entity_head import (
     fmt,
     target_path,
 )
+from api.spellings import FAMOUS
 
 log = logging.getLogger("api.famous")
-
-# (NASA pl_name, the spellings people search for)
-FAMOUS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("Kepler-452 b", ("Kepler-452b", "Kepler 452b")),
-    ("K2-18 b", ("K2-18b", "K2 18b")),
-    ("Kepler-22 b", ("Kepler-22b", "Kepler 22b")),
-    ("Proxima Cen b", ("Proxima b", "Proxima Centauri b")),
-    ("Kepler-186 f", ("Kepler-186f", "Kepler 186f")),
-    ("Kepler-442 b", ("Kepler-442b", "Kepler 442b")),
-    ("TRAPPIST-1 b", ("TRAPPIST-1b",)),
-    ("TRAPPIST-1 c", ("TRAPPIST-1c",)),
-    ("TRAPPIST-1 d", ("TRAPPIST-1d",)),
-    ("TRAPPIST-1 e", ("TRAPPIST-1e",)),
-    ("TRAPPIST-1 f", ("TRAPPIST-1f",)),
-    ("TRAPPIST-1 g", ("TRAPPIST-1g",)),
-    ("TRAPPIST-1 h", ("TRAPPIST-1h",)),
-    ("TOI-700 d", ("TOI-700d", "TOI 700 d")),
-    ("WASP-39 b", ("WASP-39b",)),
-    ("51 Peg b", ("51 Pegasi b", "Dimidium")),
-    ("HD 209458 b", ("HD 209458b",)),
-    ("HD 189733 b", ("HD 189733b",)),
-    ("55 Cnc e", ("55 Cancri e", "Janssen")),
-    ("LHS 1140 b", ("LHS 1140b",)),
-    ("GJ 1214 b", ("GJ 1214b", "Gliese 1214 b")),
-    ("Kepler-16 b", ("Kepler-16b",)),
-    ("Kepler-62 f", ("Kepler-62f",)),
-    ("LTT 9779 b", ("LTT 9779b",)),
-)
 
 PATH = "/planets"
 
@@ -94,8 +67,7 @@ def entry(facts: dict[str, Any], list_name: str, aliases: tuple[str, ...]) -> di
 
 
 def compute(conn, famous: tuple[tuple[str, tuple[str, ...]], ...] = FAMOUS) -> dict[str, Any]:
-    """``{"planets", "missing"}`` for ``famous``, in list order. Two statements, plus one
-    resolver call per name that matches no planet name or designation directly."""
+    """``{"planets", "missing"}`` for ``famous``, in list order."""
     from api.queries import head_facts_for, resolve_names
 
     names = [name for name, _aliases in famous]

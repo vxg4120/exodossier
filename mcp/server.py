@@ -55,6 +55,7 @@ def _ro_db() -> Iterator[psycopg.Connection]:
         # one snapshot per call: a rebuild that commits meanwhile must not put two graphs in one
         # answer
         conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
+        conn.execute("SET LOCAL jit = off")  # it costs more than it saves here: see api/deps.py
         yield conn
     finally:
         conn.close()

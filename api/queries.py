@@ -42,6 +42,7 @@ from urllib.parse import urlsplit
 
 import psycopg
 
+from api.spellings import Reading, fold, readings, squash, strip_catalog_prefix
 from identity.disagree import (
     NUM_RE,
     PLANET_VERDICTS,
@@ -240,13 +241,17 @@ _TWINS_CTE: dict[str, str] = {
 }
 
 
-_CATALOG_PREFIX = re.compile(r"^(?:tic|kic|epic|gaia(?:\s+dr\d)?)[\s-]+(?=\d)", re.I)
-
-
-def strip_catalog_prefix(q: str) -> str:
-    """"TIC 278892590" / "tic-278892590" -> "278892590": identifiers are stored bare, so the
-    catalog's own prefix would otherwise match nothing (the site's own examples failed)."""
-    return _CATALOG_PREFIX.sub("", q.strip())
+# Every name the graph holds and the candidate or the star it belongs to. ``search_key`` is the
+# name without case, blanks and hyphens (``api.spellings.squash``): a stored column with an index
+# (db/migrations/0012), so an address is an index lookup.
+_NAMES = """
+    SELECT candidate_id, NULL::bigint AS star_id, 'name' AS id_type,
+           canonical_name AS name, search_key
+    FROM candidate
+    UNION ALL
+    SELECT NULL, star_id, 'name', canonical_name, search_key FROM star
+    UNION ALL
+    SELECT candidate_id, star_id, id_type, id_value, search_key FROM entity_identifier"""
 
 
 def like_escape(text: str) -> str:
@@ -422,43 +427,53 @@ def count_numeric_conflicts(db: psycopg.Connection, ctype: str) -> int:
 # ---------------------------------------------------------------------------------------------
 # search
 # ---------------------------------------------------------------------------------------------
-def search_targets(db: psycopg.Connection, q: str, limit: int = 50) -> list[dict[str, Any]]:
-    """Resolve any TIC / TOI / CTOI / KOI / planet-name / host to candidate targets.
+# How a name can match what was typed, best first. A planet's own name comes before its star's.
+_EXACT, _READ_AS, _BEGINS, _CONTAINS, _CONTAINS_KEY = 0, 2, 4, 5, 6
 
-    A host match (star name or a star-level identifier like a TIC) expands to every candidate of
-    its guarded host group, so every result deep-links to a target. Exact matches rank first, then
-    prefix, then substring; ties break on name.
+
+def search_targets(db: psycopg.Connection, q: str, limit: int = 50) -> list[dict[str, Any]]:
+    """The planets that a TIC / TOI / CTOI / KOI number, a planet's name or a star's name finds,
+    one row per planet, so every row has a page of its own to link to.
+
+    First what the text means exactly, in any of its spellings (``api.spellings.readings``, the
+    list the resolver goes down). Then the names that begin with it, those that contain it, and
+    those that contain it but for blanks and hyphens. Ties break on name. A host match (star name
+    or a star-level identifier like a TIC) expands to every candidate of its guarded host group.
     """
-    q = strip_catalog_prefix(q)
-    if not q:
+    meanings = readings(q)
+    if not meanings:
         return []
-    esc = like_escape(q)
-    params = {"ex": q, "prefix": esc + "%", "like": "%" + esc + "%", "limit": limit}
+    text = strip_catalog_prefix(fold(q))
+    key = like_escape(squash(text))
+    number = next((r for r in meanings if r.id_type), None)
+    params = {
+        "texts": sorted({r.text.lower() for r in meanings if r.text}),
+        "keys": sorted({k for r in meanings if not r.id_type for k in r.keys}),
+        "id_type": number.id_type if number else None,
+        "numbers": list(number.keys) if number else [],
+        "text": text.lower(),
+        "limit": 2 * limit,  # a planet that the graph holds twice takes two rows
+    }
+    read_as = """(n.search_key = ANY(%(keys)s)
+                  OR n.id_type = %(id_type)s AND n.search_key = ANY(%(numbers)s))"""
     sql = f"""
-    WITH host_matches AS (
-        SELECT star_id, 2 AS rank FROM star WHERE canonical_name ILIKE %(like)s
-        UNION ALL
-        SELECT star_id,
-               CASE WHEN lower(id_value) = lower(%(ex)s) THEN 0
-                    WHEN id_value ILIKE %(prefix)s THEN 1 ELSE 2 END AS rank
-        FROM entity_identifier
-        WHERE star_id IS NOT NULL AND id_value ILIKE %(like)s
+    WITH named AS MATERIALIZED (
+        SELECT candidate_id, star_id,
+               CASE WHEN {read_as}
+                    THEN CASE WHEN lower(name) = ANY(%(texts)s) THEN {_EXACT} ELSE {_READ_AS} END
+                         + (star_id IS NOT NULL)::int
+                    ELSE CASE strpos(lower(name), %(text)s)
+                         WHEN 1 THEN {_BEGINS} WHEN 0 THEN {_CONTAINS_KEY} ELSE {_CONTAINS} END
+               END AS rank
+        FROM ({_NAMES}) n
+        WHERE n.search_key LIKE %(like)s OR {read_as}
+    ),
+    host_matches AS (
+        SELECT star_id, min(rank) AS rank FROM named WHERE star_id IS NOT NULL GROUP BY star_id
     ),
     {_identity_cte('search')},
     matches AS (
-        -- candidate canonical name
-        SELECT c.candidate_id AS cid,
-               CASE WHEN lower(c.canonical_name) = lower(%(ex)s) THEN 0
-                    WHEN c.canonical_name ILIKE %(prefix)s THEN 1 ELSE 2 END AS rank
-        FROM candidate c
-        WHERE c.canonical_name ILIKE %(like)s
-        UNION ALL
-        -- candidate-level identifier (toi / ctoi / koi / name)
-        SELECT ei.candidate_id AS cid,
-               CASE WHEN lower(ei.id_value) = lower(%(ex)s) THEN 0
-                    WHEN ei.id_value ILIKE %(prefix)s THEN 1 ELSE 2 END AS rank
-        FROM entity_identifier ei
-        WHERE ei.candidate_id IS NOT NULL AND ei.id_value ILIKE %(like)s
+        SELECT candidate_id AS cid, rank FROM named WHERE candidate_id IS NOT NULL
         UNION ALL
         -- Host matches expand through the same guard as exact lookup, including aliases
         -- without candidates; an ambiguous null-TIC alias cannot borrow foreign candidates.
@@ -469,26 +484,31 @@ def search_targets(db: psycopg.Connection, q: str, limit: int = 50) -> list[dict
         JOIN candidate c ON c.star_id = t.star_id
     ),
     best AS (SELECT cid, min(rank) AS rank FROM matches GROUP BY cid)
-    SELECT c.candidate_id, c.canonical_name AS target, c.disposition,
-           s.canonical_name AS host, s.tic_id, b.rank
-    FROM best b
-    JOIN candidate c ON c.candidate_id = b.cid
-    JOIN star s ON s.star_id = c.star_id
+    SELECT b.cid, b.rank
+    FROM best b JOIN candidate c ON c.candidate_id = b.cid
     ORDER BY b.rank, c.canonical_name, c.candidate_id
     LIMIT %(limit)s
     """
     with db.cursor() as cur:
-        cur.execute(sql, params)
-        rows = cur.fetchall()
+        # An index finds the names that begin with the text. When they fill the list, as they do
+        # for a text as short as "1", nothing else has to be looked at.
+        for like in (f"{key}%", f"%{key}%"):
+            cur.execute(sql, params | {"like": like})
+            hits = cur.fetchall()
+            if len(hits) == params["limit"] and hits[-1]["rank"] <= _BEGINS:
+                break
+    rows = planets_of(db, [h["cid"] for h in hits])
+    planets = {rows[h["cid"]]["eid"]: rows[h["cid"]] for h in hits}  # in the order of the hits
     return [
         {
-            "candidate_id": r["candidate_id"],
-            "target": r["target"],
-            "host": r["host"],
-            "tic_id": str(r["tic_id"]) if r["tic_id"] is not None else None,
-            "disposition": r["disposition"],
+            "candidate_id": p["eid"],
+            "target": p["name"],
+            "host": p["host"],
+            "tic_id": str(p["tic_id"]) if p["tic_id"] is not None else None,
+            "disposition": p["disposition"],
+            "preferred_id": p["preferred_id"],
         }
-        for r in rows
+        for p in list(planets.values())[:limit]
     ]
 
 
@@ -498,62 +518,56 @@ def search_targets(db: psycopg.Connection, q: str, limit: int = 50) -> list[dict
 def _resolve_candidate_id(db: psycopg.Connection, ident: str) -> int | None:
     """Resolve a path token to a candidate_id.
 
-    Order: exact candidate_id (integer) -> candidate-level identifier / candidate name -> host
-    (star name or star-level identifier), returning that star's first candidate as the target.
+    Order: exact candidate_id (integer), then what the token can mean, best reading first
+    (``api.spellings.readings``: as typed, then in the spellings of the catalogs). The integer is
+    only ever the bare token: "TIC 4351" is a star's number, and never row 4351.
     """
-    ident = ident.strip()
     with db.cursor() as cur:
-        as_id = ascii_int(ident)
+        as_id = ascii_int(ident.strip())
         if as_id is not None:
             cur.execute("SELECT candidate_id FROM candidate WHERE candidate_id = %s", (as_id,))
             row = cur.fetchone()
             if row:
                 return row["candidate_id"]
-        # candidate-level identifier or candidate name (exact, case-insensitive)
-        cur.execute(
-            """
-            SELECT c.candidate_id
-            FROM candidate c
-            LEFT JOIN entity_identifier ei
-              ON ei.candidate_id = c.candidate_id AND lower(ei.id_value) = lower(%(ex)s)
-            WHERE ei.candidate_id IS NOT NULL OR lower(c.canonical_name) = lower(%(ex)s)
-            ORDER BY c.candidate_id
-            LIMIT 1
-            """,
-            {"ex": ident},
-        )
-        row = cur.fetchone()
-        if row:
-            return row["candidate_id"]
-        # Match hosts before looking for a candidate: an identifier can belong to a pooled
-        # alias with no candidates of its own. Expansion must use the same guarded host group.
-        cur.execute(
-            """
-            SELECT DISTINCT s.star_id
-            FROM star s
-            LEFT JOIN entity_identifier ei
-              ON ei.star_id = s.star_id AND lower(ei.id_value) = lower(%(ex)s)
-            WHERE lower(s.canonical_name) = lower(%(ex)s) OR ei.star_id IS NOT NULL
-            """,
-            {"ex": ident},
-        )
-        sids = [r["star_id"] for r in cur.fetchall()]
-        if not sids:
-            return None
-        cur.execute(
-            f"""
-            WITH {_identity_cte('star_id')}
-            SELECT c.candidate_id
-            FROM host_identity r
-            JOIN host_identity t ON t.host_id = r.host_id
-            JOIN candidate c ON c.star_id = t.star_id
-            WHERE r.star_id = ANY(%(ids)s)
-            ORDER BY c.candidate_id LIMIT 1
-            """,
-            {"ids": sids},
-        )
-        row = cur.fetchone()
-        return row["candidate_id"] if row else None
+        for reading in readings(ident):
+            cid = _candidate_read_as(cur, reading)
+            if cid is not None:
+                return cid
+    return None
+
+
+def _candidate_read_as(cur: psycopg.Cursor, reading: Reading) -> int | None:
+    """The candidate whose own name or number ``reading`` is, or the first candidate of the host
+    it names (star name or star-level identifier). The lowest candidate_id wins."""
+    cur.execute(
+        f"""
+        SELECT candidate_id, star_id FROM ({_NAMES}) n
+        WHERE n.search_key = ANY(%(keys)s)
+          AND (%(text)s::text IS NULL OR lower(n.name) = lower(%(text)s))
+          AND (%(id_type)s::text IS NULL OR n.id_type = %(id_type)s)
+        ORDER BY n.search_key, candidate_id
+        """,
+        {"keys": list(reading.keys), "text": reading.text, "id_type": reading.id_type},
+    )
+    rows = cur.fetchall()
+    if not rows or rows[0]["candidate_id"] is not None:  # NULLs sort last
+        return rows[0]["candidate_id"] if rows else None
+    # Match hosts before looking for a candidate: an identifier can belong to a pooled
+    # alias with no candidates of its own. Expansion must use the same guarded host group.
+    cur.execute(
+        f"""
+        WITH {_identity_cte('star_id')}
+        SELECT c.candidate_id
+        FROM host_identity r
+        JOIN host_identity t ON t.host_id = r.host_id
+        JOIN candidate c ON c.star_id = t.star_id
+        WHERE r.star_id = ANY(%(ids)s)
+        ORDER BY c.candidate_id LIMIT 1
+        """,
+        {"ids": [r["star_id"] for r in rows]},
+    )
+    row = cur.fetchone()
+    return row["candidate_id"] if row else None
 
 
 def _identity_group(cur: psycopg.Cursor, cid: int) -> tuple[list[int], list[int]]:
@@ -1258,16 +1272,12 @@ def target_conflicts(db: psycopg.Connection, ident: str | int) -> dict[str, Any]
 # none of these (a second, unanchored "Kepler-9 b" with no designation of its own) has no stable
 # address: its pages canonicalise to themselves and it stays out of the sitemap.
 
-# The name lookup _resolve_candidate_id performs for a token, as a correlated expression over a
+# The first lookup _resolve_candidate_id performs for a token, as a correlated expression over a
 # name column: the lowest candidate whose canonical name or candidate-level identifier matches.
-_NAME_OWNER_SQL = """
-    (SELECT min(x.candidate_id) FROM (
-         SELECT c2.candidate_id FROM candidate c2
-         WHERE lower(c2.canonical_name) = lower({col})
-         UNION ALL
-         SELECT ei2.candidate_id FROM entity_identifier ei2
-         WHERE ei2.candidate_id IS NOT NULL AND lower(ei2.id_value) = lower({col})
-     ) x)"""
+# Through ``search_key``, whose index narrows it to a row or two before the names are compared.
+_NAME_OWNER_SQL = f"""
+    (SELECT min(x.candidate_id) FROM ({_NAMES}) x
+     WHERE x.search_key = translate(lower({{col}}), ' -', '') AND lower(x.name) = lower({{col}}))"""
 
 _FALLBACK_NAME = re.compile(r"^star \d+$")
 
@@ -1307,6 +1317,61 @@ def preferred_target_id(
         if _path_token(d["id_value"]) and d["owner_eid"] == eid:
             return d["id_value"]
     return None
+
+
+def planets_of(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[str, Any]]:
+    """The planet that each candidate row stands for, keyed by the candidate_id asked for: its
+    representative's ``eid``, ``name``, ``disposition``, ``host`` and ``tic_id``, and the
+    ``preferred_id`` its page is linked by. One statement, whatever the number of rows, so that a
+    list can give every row a link that outlives the nightly rebuild."""
+    if not cids:
+        return {}
+    with db.cursor() as cur:
+        cur.execute(
+            f"""
+            WITH {_identity_cte('candidate_id')},
+            asked AS (
+                SELECT candidate_id, eid FROM candidate_identity WHERE candidate_id = ANY(%(ids)s)
+            ),
+            goes_by AS (
+                SELECT candidate_id AS eid, 'name' AS id_type, canonical_name AS id_value
+                FROM candidate WHERE candidate_id IN (SELECT eid FROM asked)
+                UNION
+                SELECT ci.eid, ei.id_type, ei.id_value
+                FROM candidate_identity ci
+                JOIN entity_identifier ei ON ei.candidate_id = ci.candidate_id
+                WHERE ci.eid IN (SELECT eid FROM asked) AND ei.id_type IN ('toi', 'koi', 'ctoi')
+            ),
+            owned AS (
+                SELECT g.*, {_NAME_OWNER_SQL.format(col='g.id_value')} AS owner FROM goes_by g
+            )
+            SELECT a.candidate_id AS asked, a.eid, rep.canonical_name AS name, rep.disposition,
+                   s.canonical_name AS host, s.tic_id,
+                   min(oi.eid) FILTER (WHERE o.id_type = 'name') AS name_owner_eid,
+                   json_agg(json_build_object('id_type', o.id_type, 'id_value', o.id_value,
+                                              'owner_eid', oi.eid)) AS designations
+            FROM asked a
+            JOIN candidate rep ON rep.candidate_id = a.eid
+            JOIN star s ON s.star_id = rep.star_id
+            JOIN owned o ON o.eid = a.eid
+            LEFT JOIN candidate_identity oi ON oi.candidate_id = o.owner
+            GROUP BY a.candidate_id, a.eid, rep.candidate_id, s.star_id
+            """,
+            {"ids": cids},
+        )
+        rows = cur.fetchall()
+    return {
+        r["asked"]: {
+            "eid": r["eid"],
+            "name": r["name"],
+            "disposition": r["disposition"],
+            "host": r["host"],
+            "tic_id": r["tic_id"],
+            "preferred_id": preferred_target_id(r["eid"], r["name"], r["name_owner_eid"],
+                                                r["designations"]),
+        }
+        for r in rows
+    }
 
 
 def graph_stamp(db: psycopg.Connection) -> str | None:
@@ -1469,39 +1534,10 @@ def _head_facts(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def resolve_names(db: psycopg.Connection, names: list[str]) -> dict[str, int]:
-    """Each name's candidate_id as ``_resolve_candidate_id`` finds it, for a list of names at
-    once: one statement matches them all against candidate names and candidate-level
-    identifiers (the lowest candidate_id wins, as in the resolver); a name that matches neither
-    goes through the resolver itself (its numeric and host steps). Names that resolve to
-    nothing are absent."""
-    if not names:
-        return {}
-    with db.cursor() as cur:
-        cur.execute(
-            """
-            WITH n AS (
-                SELECT DISTINCT name, lower(trim(name)) AS key
-                FROM unnest(%(names)s::text[]) AS u(name)
-            ),
-            hits AS (
-                SELECT n.name, c.candidate_id FROM n
-                JOIN candidate c ON lower(c.canonical_name) = n.key
-                UNION ALL
-                SELECT n.name, ei.candidate_id FROM n
-                JOIN entity_identifier ei ON lower(ei.id_value) = n.key
-                WHERE ei.candidate_id IS NOT NULL
-            )
-            SELECT name, min(candidate_id) AS cid FROM hits GROUP BY name
-            """,
-            {"names": list(names)},
-        )
-        found = {r["name"]: r["cid"] for r in cur.fetchall()}
-    for name in names:
-        if name not in found:
-            cid = _resolve_candidate_id(db, name)
-            if cid is not None:
-                found[name] = cid
-    return found
+    """Each name's candidate_id as ``_resolve_candidate_id`` finds it, for a list of names. Names
+    that resolve to nothing are absent."""
+    found = {name: _resolve_candidate_id(db, name) for name in names}
+    return {name: cid for name, cid in found.items() if cid is not None}
 
 
 # Confirmed planets whose canonical name is a designation, not a name, stay out of the sitemap:

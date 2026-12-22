@@ -684,6 +684,13 @@ def test_target_head_facts_from_any_identifier(graph):
 
 
 @pytest.mark.db
+@pytest.mark.usefixtures("_cold_head_cache")
+def test_a_page_whose_address_has_a_nul_character_is_not_found():
+    """It got the head that stands in while the database is down, and with it a 200."""
+    assert entity_head.lookup("TOI-700\0", ORIGIN) is entity_head.MISSING
+
+
+@pytest.mark.db
 def test_the_head_agrees_with_the_dossier_on_conflicts(graph):
     with graph.cursor() as cur:
         ids = _plant(cur)

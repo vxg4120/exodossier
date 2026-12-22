@@ -76,8 +76,9 @@ copy disagrees.
 - **Overview (`/`)** — what changed across the retained archive snapshots: the confirmed list's
   growth, what the new planets look like and who found them, TESS follow-up verdicts, the
   candidate queue, the conflict corpus and the dramatic cases, then the graph under the hood.
-- **Search (`/search`)** — resolve any star or candidate by TIC, TOI, CTOI, KOI, planet name or
-  host name.
+- **Search (`/search`)** — find a planet by its name, its host's name or a TIC, TOI, CTOI, KOI or
+  KIC number, however it is written: `Kepler-452b`, `TOI-700.02`, `51 Pegasi b` (the rules are in
+  `api/spellings.py`, and the same ones open `/target/…` and answer the MCP tools).
 - **Target (`/target/:id`)** — one candidate and its host: the identifier crosswalk with links to
   the archives' own pages, what every source asserts about each attribute (the who-says-what table:
   each value with its paper, the claims drawn on one axis, all of it as a CSV file), and where they
