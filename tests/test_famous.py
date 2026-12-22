@@ -72,7 +72,7 @@ def _facts(**over):
             _claim("depth_ppm", "koi", "195.6"),
             _claim("teff_k", "pscomppars", "5757"),
         ],
-        "ps_publications": {"planet_radius_re": 3},
+        "ps_references": {"planet_radius_re": 3},
         "identifiers": [
             {"id_type": "koi", "id_value": "K07016.01", "owner": "candidate"},
             {"id_type": "name", "id_value": "Kepler-452 b", "owner": "candidate"},
@@ -116,8 +116,8 @@ def test_the_archive_table_has_a_row_per_attribute_and_a_column_per_source():
     assert list(rows) == ["Disposition", "Planet radius (Earth radii)", "Orbital period (days)",
                           "Transit depth (ppm)", "Host Teff (K)"]
     assert rows["Disposition"] == ["Confirmed", "", "CANDIDATE"]
-    # the per-publication table: its range and how many publications, not every row
-    assert rows["Planet radius (Earth radii)"] == ["1.63", "1.5 to 1.63 (3 publications)", "1.09"]
+    # the per-publication table: its range and how many references, not every row
+    assert rows["Planet radius (Earth radii)"] == ["1.63", "1.5 to 1.63 (3 references)", "1.09"]
     assert rows["Orbital period (days)"] == ["384.843", "", "384.847"]
     assert rows["Transit depth (ppm)"] == ["", "", "195.6"]
 
@@ -128,13 +128,13 @@ def test_a_disposition_cell_keeps_the_sources_word_and_adds_the_canonical_one_wh
     assert t["rows"][0]["cells"] == ["FP (false positive) / PC (candidate)"]
 
 
-def test_one_publication_shows_its_value_alone_and_values_without_citations_are_counted():
+def test_one_reference_shows_its_value_alone_and_values_without_citations_are_counted():
     t = archive_table(_facts(claims=[_claim("planet_radius_re", "ps", "1.5")],
-                             ps_publications={"planet_radius_re": 1}))
+                             ps_references={"planet_radius_re": 1}))
     assert t["rows"][0]["cells"] == ["1.5"]
     t = archive_table(_facts(claims=[_claim("planet_radius_re", "exofop_toi", "1.5"),
                                      _claim("planet_radius_re", "exofop_toi", "1.7")],
-                             ps_publications={}))
+                             ps_references={}))
     assert t["rows"][0]["cells"] == ["1.5 to 1.7 (2 values)"]
 
 
@@ -142,7 +142,7 @@ def test_a_cell_names_each_kind_of_value_it_holds():
     """51 Peg b's radius: one paper measured it, the composite worked it out from the mass."""
     def cell(attribute, *claims):
         facts = _facts(claims=[_claim(attribute, *c[:2], qualifier=c[2]) for c in claims],
-                       ps_publications={}, conflict_attributes=[])
+                       ps_references={}, conflict_attributes=[])
         return archive_table(facts)["rows"][0]["cells"][0]
 
     assert cell("planet_radius_re", ("pscomppars", "13.2", "calculated")) == (
@@ -155,6 +155,53 @@ def test_a_cell_names_each_kind_of_value_it_holds():
     assert cell("planet_radius_re", ("ps", "20", "upper_limit"), ("ps", "30", "upper_limit"),
                 ("ps", "1", "lower_limit")) == (
         "lower limit 1; upper limits 20 to 30 (3 values)")
+
+
+def test_what_does_not_count_is_no_end_of_a_cells_range():
+    """Kepler-1999 b was served as "3.29 to 4282.98" and as four verdicts of one table, while the
+    page above it said that nobody disagrees on either."""
+    def cells(*claims, **over):
+        return archive_table(_facts(claims=[
+            {**_claim(*c[:4]), "set_aside": c[4]} for c in claims], **over))["rows"][0]["cells"]
+
+    assert cells(("planet_radius_re", "ps", "3.29", None, None),
+                 ("planet_radius_re", "ps", "4282.98", None, "superseded_table"),
+                 ps_references={"planet_radius_re": 2}) == [
+        "3.29 (2 references, 1 value set aside)"]
+    assert cells(("teff_k", "ps", "2520", None, None), ("teff_k", "ps", "2566", None, None),
+                 ("teff_k", "ps", "5780", None, "tess_default"),
+                 ps_references={"teff_k": 5}) == [
+        "2520 to 2566 (5 references, 1 value set aside)"]
+    # nothing else to show: the value, and why it does not count
+    assert cells(("teff_k", "nea_toi", "5780", None, "tess_default")) == [
+        "5780 (TESS default, not measured)"]
+    assert cells(("planet_radius_re", "koi", "412", None, "larger_than_sun")) == [
+        "412 (larger than the Sun)"]
+    # a reason newer than this text
+    assert cells(("teff_k", "koi", "1", None, "of_the_future")) == ["1 (set aside)"]
+    assert cells(("disposition", "ps", "Published Confirmed", "CONFIRMED", None),
+                 ("disposition", "ps", "Kepler Project Candidate (q1_q17_dr24_koi)", "CANDIDATE",
+                  "solution_label"),
+                 ("disposition", "ps", "Published Candidate", "CANDIDATE", "solution_label")) == [
+        "Published Confirmed (confirmed), 2 labels set aside"]
+
+
+def test_a_planet_with_one_source_is_not_said_to_have_no_disagreement():
+    """One table has nobody to disagree with, so "no disagreement" says nothing about it."""
+    def line(*sources, conflicts=()):
+        return entity_head.conflict_line(_facts(
+            claims=[_claim("planet_radius_re", s, "1.5") for s in sources],
+            conflict_attributes=list(conflicts)))
+
+    assert line("koi") == "One source only: the Kepler KOI table."
+    assert line("exofop_ctoi") == "One source only: ExoFOP's CTOI table."
+    assert line("ps", "pscomppars") == (
+        "No disagreement between these sources is recorded for this planet.")
+    assert line("koi", "ps", conflicts=["planet_radius_re"]) == "The sources disagree on radius."
+    said = [b.get("text") for b in dossier_body(_facts(
+        claims=[_claim("planet_radius_re", "koi", "1.74")], conflict_attributes=[]))["blocks"]]
+    assert "One source only: the Kepler KOI table." in said
+    assert not any("No disagreement" in text for text in said if text)
 
 
 def test_the_summary_says_what_kind_of_value_it_gives_and_cites_that_value():
@@ -186,7 +233,7 @@ def test_the_summary_cites_the_source_of_each_value_it_states():
 def test_missing_fields_are_left_out_rather_than_filled_in():
     bare = _facts(disposition=None, planet_radius_re=None, period_days=None, host=None,
                   disc_facility=None, claims=[], identifiers=[], conflict_attributes=[],
-                  ps_publications={})
+                  ps_references={})
     body = dossier_body(bare)
     kinds = [b["type"] for b in body["blocks"]]
     assert body["heading"] == "Kepler-452 b"
@@ -204,7 +251,7 @@ def test_the_dossier_body_is_rendered_into_the_prerender_with_the_site_nav():
     body = _body(out)
     assert body.startswith('<div id="root"><div class="prerender"><h1>Kepler-452 b</h1><p>')
     assert "<caption>What each archive says</caption>" in body
-    assert "<td>1.5 to 1.63 (3 publications)</td>" in body
+    assert "<td>1.5 to 1.63 (3 references)</td>" in body
     assert "<p>The sources disagree on disposition and radius.</p>" in body
     assert "<li>KOI: K07016.01</li>" in body and "<li>Gaia DR3: 2130629395488380672</li>" in body
     assert "<li>KIC: 8311864</li>" in body
@@ -248,7 +295,7 @@ def test_render_body_refuses_hrefs_a_browser_reads_as_another_host():
 def test_the_archive_table_counts_distinct_numbers_not_distinct_texts():
     facts = _facts(claims=[_claim("planet_radius_re", "exofop_toi", "1.5"),
                            _claim("planet_radius_re", "exofop_toi", "1.50")],
-                   ps_publications={})
+                   ps_references={})
     table = archive_table(facts)
     assert table["rows"][0]["cells"] == ["1.5"]
     facts["claims"].append(_claim("planet_radius_re", "exofop_toi", "1.6"))
@@ -699,10 +746,10 @@ def test_the_famous_payload_from_a_planted_graph(graph):
     facts = queries.head_facts_for(graph, [ids["b"], ids["d"]])
     assert facts[ids["b"]] == queries.target_head_facts(graph, "Kepler-452 b")
     assert facts[ids["d"]] == queries.target_head_facts(graph, "700.01")
-    # three distinct publications behind two distinct per-publication radii
-    assert facts[ids["b"]]["ps_publications"] == {"planet_radius_re": 3}
+    # three distinct references behind two distinct per-publication radii
+    assert facts[ids["b"]]["ps_references"] == {"planet_radius_re": 3}
     cell = archive_table(facts[ids["b"]])["rows"][1]["cells"]
-    assert cell == ["1.63", "1.5 to 1.63 (3 publications)", "1.09"]
+    assert cell == ["1.63", "1.5 to 1.63 (3 references)", "1.09"]
 
 
 @pytest.mark.db

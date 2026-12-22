@@ -299,6 +299,32 @@ def test_of_equal_solutions_the_one_nasa_made_its_default_is_shown(built, arrive
 
 
 @pytest.mark.db
+def test_the_served_table_counts_the_references_behind_the_claims_that_count(built):
+    """Kepler-1999 b and TRAPPIST-1 in one: what a crawler reads in the table is what the page
+    says, a range of the claims that count and how many references gave them."""
+    conn, _ = built(
+        ps=[{**CONFIRMED, "pl_rade": "3.29", "st_teff": "2520", "st_refname": DOE},
+            {**PLANET, "soltype": "Published Confirmed", "pl_refname": ROE, "pl_rade": "3.31",
+             "st_teff": "2566", "st_refname": ROE},
+            {**PLANET, "soltype": "Kepler Project Candidate (q1_q17_dr24_koi)",
+             "pl_refname": _edition("Q1-Q17 DR24 KOI Table"), "pl_rade": "4282.98"},
+            {**PLANET, "soltype": "TESS Project Candidate", "pl_refname": _edition("ExoFOP"),
+             "st_refname": _edition("ExoFOP"), "st_teff": "5780"}],
+        toi={**TOI, "st_teff": "5780"})
+    facts = queries.target_head_facts(conn, "Test-1 b")
+    assert {a: facts["ps_references"][a] for a in ("planet_radius_re", "teff_k")} == {
+        "planet_radius_re": 2, "teff_k": 2}
+    table = entity_head.archive_table(facts)
+    said = {row["label"]: dict(zip(table["columns"], row["cells"], strict=True))
+            for row in table["rows"]}
+    assert said["Planet radius (Earth radii)"]["NASA Archive, per publication"] == (
+        "3.29 to 3.31 (2 references, 1 value set aside)")
+    assert said["Host Teff (K)"] == {
+        "NASA Archive, per publication": "2520 to 2566 (2 references, 1 value set aside)",
+        "NASA TOI table": "5780 (TESS default, not measured)"}
+
+
+@pytest.mark.db
 @pytest.mark.parametrize(("others", "alone"), [
     ({}, True),
     ({"toi": {**TOI, "tfopwg_disp": "FP"}}, True),  # another list, but not one that says planet

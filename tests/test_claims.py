@@ -132,6 +132,25 @@ def test_the_composite_cites_the_paper_each_value_came_from(empty_catalog):
 
 
 @pytest.mark.db
+def test_a_claim_carries_its_citation_and_the_papers_address(empty_catalog):
+    """The page links each value to its paper. NASA's word for a value it worked out itself comes
+    with a link inside its own site, which is not an address to send anybody to."""
+    land(empty_catalog, "pscomppars", {
+        **PLANET, "pl_rade": "13.2", "pl_rade_reflink": CALCULATED,
+        "pl_orbper": "4.2", "pl_orbper_reflink": DOE})
+    _build(empty_catalog)
+    empty_catalog.row_factory = dict_row
+    target = queries.resolve_target(empty_catalog, "Test-1 b")
+    cited = {a["attribute"]: [(c["source_ref"], c["source_url"]) for c in a["assertions"]]
+             for a in target["attributes"]}
+    assert cited == {
+        "disposition": [(None, None)],
+        "period_days": [("Doe et al. 2027", "https://ui.adsabs.harvard.edu/abs/x")],
+        "planet_radius_re": [("Calculated Value", None)],
+    }
+
+
+@pytest.mark.db
 def test_a_host_without_a_tic_number_keeps_its_star_values(empty_catalog):
     """Joined by TIC alone, all 299 such hosts (nearly every microlensing host) had no
     temperature, mass or distance."""

@@ -58,6 +58,9 @@ export interface Assertion {
   value: string;
   canonical_disposition: string | null;
   source_ref: string | null;
+  /** Where the citation leads: an https address on a host NASA's references use (_ref_url in
+      api/queries.py), else null. Optional so an older API or fixture still renders. */
+  source_url?: string | null;
   observed_at: string | null;
   /** null for a plain value. Optional so an older API or fixture still renders. */
   qualifier?: Qualifier | null;
