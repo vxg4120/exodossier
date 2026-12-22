@@ -45,8 +45,10 @@ FAMOUS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("LTT 9779 b", ("LTT 9779b",)),
 )
 
-# Three neighbors of the Sun that NASA's planet names call something else, whatever the planet.
-STARS = {"Proxima": "Proxima Cen", "Barnard's Star": "Barnard", "Kapteyn's Star": "Kapteyn"}
+# Neighbors of the Sun and what NASA's planet names call them, whatever the planet. They are found
+# without their apostrophe too, which is how the last one comes to be in the list.
+STARS = {"Proxima": "Proxima Cen", "Barnard's Star": "Barnard", "Kapteyn's Star": "Kapteyn",
+         "Teegarden's Star": "Teegarden's Star"}
 
 # A constellation as the full name of a star has it, and the IAU's abbreviation, which is what
 # the catalogs write: Beta Pictoris b is "bet Pic b".
@@ -132,7 +134,8 @@ def strip_catalog_prefix(q: str) -> str:
 
 
 _ALIASES = {squash(alias): squash(name) for name, aliases in FAMOUS for alias in aliases}
-_SHORT_STARS = {squash(name): squash(short) for name, short in STARS.items()}
+_SHORT_STARS = {squash(typed): squash(short) for name, short in STARS.items()
+                for typed in (name, name.replace("'", ""))}
 _SHORT_PLACES = {squash(name): squash(short) for name, short in CONSTELLATIONS.items()}
 _SHORT_LETTERS = {name: short for _letter, name, short in GREEK}
 _LETTER_NAMES = str.maketrans({letter: name for letter, name, _short in GREEK} | {"ς": "sigma"})
