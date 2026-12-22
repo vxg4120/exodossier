@@ -1515,8 +1515,10 @@ button {
 .strip__dot.is-aside {
   opacity: 0.55;
 }
-/* how far off a value can be, by its source: a thin line through its dot */
+/* how far off a value can be, by its source: a thin line through its dot, and an arrow where the
+   picture has no room for the end of it */
 .chart-margin {
+  fill: none;
   stroke: color-mix(in srgb, var(--dot) 62%, transparent);
   stroke-width: 1.5;
 }

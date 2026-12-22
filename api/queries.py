@@ -975,20 +975,26 @@ def _attribute_tension(attr: str, meta: dict, items: list[dict]) -> dict[str, An
     claims = (Claim(v, it["err_plus"], it["err_minus"], it["source_ref"] or it["source"])
               for v, it in _numbers_that_count(attr, items))
     found = tension(claims, meta["threshold"])
-    return found and _tension(
-        found.sigma, found.low.value, found.low.err_plus or found.low.err_minus,
-        found.low.reference, found.high.value, found.high.err_minus or found.high.err_plus,
-        found.high.reference)
+    return found and _tension(found.sigma, low=found.low, high=found.high)
 
 
-def _tension(sigma, low, low_margin, low_ref, high, high_margin, high_ref) -> dict[str, Any]:
-    """A tension as the API gives it. ``margin`` is the one that faces the other claim, and ``by``
-    a paper, or the name of a source that cites none."""
-    return {
-        "sigma": _f(sigma),
-        "low": {"value": _f(low), "margin": _f(low_margin), "by": _clean_ref(low_ref)},
-        "high": {"value": _f(high), "margin": _f(high_margin), "by": _clean_ref(high_ref)},
-    }
+def _tension(sigma, **claims) -> dict[str, Any]:
+    """A tension as the API gives it. ``by`` is a paper, or the name of a source that cites none."""
+    return {"sigma": _f(sigma), **{
+        end: {"value": _f(value), "err_plus": _f(up), "err_minus": _f(down), "by": _clean_ref(ref)}
+        for end, (value, up, down, ref) in claims.items()}}
+
+
+# The columns in which identity/disagree.TENSION_SQL returns its two claims.
+_TENSION_COLUMNS = {end: (end, f"{end}_up", f"{end}_down", f"{end}_ref") for end in ("low", "high")}
+
+
+def _tension_of(row: dict) -> dict[str, Any] | None:
+    """The tension of a row of the list."""
+    if row["sigma"] is None:
+        return None
+    return _tension(row["sigma"], **{
+        end: [row[c] for c in columns] for end, columns in _TENSION_COLUMNS.items()})
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1233,8 +1239,9 @@ def _list_numeric(
     cte = _numeric_conflict_cte(level, with_tension=True)
     # the canonical columns are named after the attribute
     owner = "c" if level == "candidate_id" else "s"
-    columns = (f"x.mn, x.mx, x.spread, x.n_sources, x.sigma, x.low, x.low_margin, x.low_ref, "
-               f"x.high, x.high_margin, x.high_ref, {owner}.{attr} AS resolved_value, "
+    apart = ", ".join(f"x.{c}" for columns in _TENSION_COLUMNS.values() for c in columns)
+    columns = (f"x.mn, x.mx, x.spread, x.n_sources, x.sigma, {apart}, "
+               f"{owner}.{attr} AS resolved_value, "
                f"{owner}.qualifiers->>'{attr}' AS resolved_qualifier")
     if ctype == "period":
         cte += _MULTIPLE_CTE
@@ -1261,8 +1268,7 @@ def _list_numeric(
             "min": _f(r["mn"]),
             "max": _f(r["mx"]),
             "spread_pct": round(float(r["spread"]) * 100, 1),
-            "tension": None if r["sigma"] is None else _tension(*(r[k] for k in (
-                "sigma", "low", "low_margin", "low_ref", "high", "high_margin", "high_ref"))),
+            "tension": _tension_of(r),
             "times": int(r["times"]) if r.get("times") is not None else None,
             "n_sources": r["n_sources"],
             "found_as": r["found_as"],

@@ -319,6 +319,14 @@ const DISPOSITION_COLS: Column<ConflictRow>[] = [
   },
 ];
 
+/** The two values a row's σ is about, where they are not the ends of its range: beside "0.47 – 35.25"
+    a 7.1σ is taken for theirs, and a phone shows no tooltip. */
+function sigmaOf({ tension, min, max }: ConflictRow) {
+  if (!tension) return null;
+  const pair = `${fmtNum(tension.low.value)} and ${fmtNum(tension.high.value)}`;
+  return pair === `${fmtNum(min)} and ${fmtNum(max)}` ? null : <span className="hint cell-note">{pair}</span>;
+}
+
 function numericCols(unit: string): Column<ConflictRow>[] {
   return [
     { key: "target", header: "Candidate", render: (r) => <Candidate row={r} /> },
@@ -353,13 +361,16 @@ function numericCols(unit: string): Column<ConflictRow>[] {
       num: true,
       render: (r) =>
         r.tension ? (
-          <span
-            className="num"
-            style={r.tension.sigma >= SURE ? { color: "var(--conflict)" } : undefined}
-            title={tensionNote(r.tension) ?? undefined}
-          >
-            {fmtSigma(r.tension.sigma)}
-          </span>
+          <>
+            <span
+              className="num"
+              style={r.tension.sigma >= SURE ? { color: "var(--conflict)" } : undefined}
+              title={tensionNote(r.tension) ?? undefined}
+            >
+              {fmtSigma(r.tension.sigma)}
+            </span>
+            {sigmaOf(r)}
+          </>
         ) : (
           <span className="dash" title="No two of the values that are too far apart have margins">
             —

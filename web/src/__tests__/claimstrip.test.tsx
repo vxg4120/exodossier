@@ -43,11 +43,13 @@ function draw(g: AttributeGroup) {
     aside: el.classList.contains("is-aside"),
   }));
   const resolved = box.querySelector(".strip__resolved");
-  const lines = [...box.querySelectorAll(".chart-margin")].map((el) => ({
+  const lines = [...box.querySelectorAll("line.chart-margin")].map((el) => ({
     from: num(el, "x1"),
     to: num(el, "x2"),
     y: num(el, "y1"),
     aside: el.classList.contains("is-aside"),
+    /** the x of the tip of each arrow at its ends */
+    arrows: [...(el.nextElementSibling?.getAttribute("d") ?? "").matchAll(/L([\d.]+),[\d.]+L/g)].map((m) => Number(m[1])),
   }));
   return {
     svg: box.querySelector("svg"),
@@ -181,6 +183,18 @@ describe("the drawing", () => {
     const xs = dots.map((d) => d.x);
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(130); // of a plot of some 270 px
     expect(lines[0].to).toBeLessThanOrEqual(Number(svg!.getAttribute("width")));
+  });
+
+  it("ends a line in an arrow where it goes on beyond the picture, and only there", () => {
+    const others = [["ps", "2000"], ["koi", "3000"]] as [string, string][];
+    const arrows = (over: Partial<Assertion>) => {
+      const [line] = draw(group(["ps", "1900", over], ...others)).lines;
+      return line.arrows.map((x) => (x === line.from ? "left" : x === line.to ? "right" : x));
+    };
+    expect(arrows({ err_plus: 300, err_minus: 300 })).toEqual([]);
+    expect(arrows({ err_plus: 90_000, err_minus: 300 })).toEqual(["right"]);
+    expect(arrows({ err_plus: 300, err_minus: 1_899 })).toEqual(["left"]);
+    expect(arrows({ err_plus: 90_000, err_minus: 1_899 })).toEqual(["left", "right"]);
   });
 
   it("reaches the left end of a log scale for a value that can be nothing at all", () => {

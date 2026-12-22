@@ -29,9 +29,13 @@ PERIODS = {
     "target": "HD 106315 c", "host": "HD 106315", "tic_id": "56815340", "resolved": "CONFIRMED",
     "resolved_value": 21.05704, "resolved_qualifier": None, "min": 21.05603,
     "max": 1221.27097726164, "spread_pct": 98.3, "times": 58, "unit": "days",
-    "tension": {"sigma": 405341.9, "low": {"value": 21.056614, "margin": 5.4e-05,
-                                           "by": "Kokori et al. 2023"},
-                "high": {"value": 1221.2709773, "margin": 0.0029605, "by": "nea_toi"}},
+    # the margins that face each other: the upper one of the lower value, and of the higher the only
+    # one that there is
+    "tension": {"sigma": 405341.9,
+                "low": {"value": 21.056614, "err_plus": 5.4e-05, "err_minus": 0.2,
+                        "by": "Kokori et al. 2023"},
+                "high": {"value": 1221.2709773, "err_plus": 0.0029605, "err_minus": None,
+                         "by": "nea_toi"}},
     "by_source": [
         {"source": "ps", "min": 21.05603, "max": 1221.27097726164, "n": 8},
         {"source": "pscomppars", "min": 21.05704, "max": 21.05704, "n": 1},

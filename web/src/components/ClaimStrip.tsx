@@ -5,6 +5,7 @@ import { claimLine, claimNumber, inOrder, isLimit, rangeInWords } from "../lib/c
 import { sourceClass } from "../lib/dispositions";
 import { fmtNum } from "../lib/format";
 import { hasMargin, spanOf, withRoom } from "../lib/margins";
+import { MarginLine, reachIn, type Reach } from "./MarginLine";
 
 /* One attribute's claims on one axis: a lane for each source, a dot for each claim, a line at the
    resolved value. "2,520 to 5,780" looks like chaos; drawn, it is five papers side by side and one
@@ -29,8 +30,8 @@ interface Dot {
   value: number;
   x: number;
   row: number;
-  /** the ends of the line that shows its margin, in the picture; null without one */
-  line: [number, number] | null;
+  /** the line that shows its margin; null without one */
+  line: Reach | null;
 }
 interface Lane {
   source: string;
@@ -90,7 +91,10 @@ function layout(group: AttributeGroup, claims: Numbered[], width: number): Strip
         return [claim, [log && lowest <= 0 ? -Infinity : scale(lowest), scale(highest)]];
       }),
   );
-  const [from, to] = withRoom([scale(min) - slack, scale(max) + slack], [...spans.values()]);
+  const [from, to] = withRoom(
+    [scale(min) - slack, scale(max) + slack],
+    claims.map(({ claim, value }) => spans.get(claim) ?? [scale(value), scale(value)]),
+  );
 
   // the sources in the order the cell lists them
   const sources = [...new Set(group.assertions.map((a) => a.source))].filter((s) =>
@@ -109,11 +113,9 @@ function layout(group: AttributeGroup, claims: Numbered[], width: number): Strip
       .filter((c) => c.claim.source === source)
       .map((c): Dot => {
         const cx = x(c.value);
-        const reach = spans.get(c.claim);
-        const line: Dot["line"] = reach
-          ? [Math.max(px(reach[0]), left), Math.min(px(reach[1]), right)]
-          : null;
-        const [begin, end] = line ?? [cx - R, cx + R];
+        const span = spans.get(c.claim);
+        const line = span ? reachIn([px(span[0]), px(span[1])], [left, right]) : null;
+        const [begin, end] = line ? [line.from, line.to] : [cx - R, cx + R];
         // a row where neither the dots nor the lines touch, or else only the lines do
         const row =
           ROWS.find((r) => begin >= (ends.get(r) ?? -Infinity)) ??
@@ -261,14 +263,7 @@ function Drawing({ group, claims, method }: { group: AttributeGroup; claims: Num
               </text>
               {l.dots.map((d, i) =>
                 d.line ? (
-                  <line
-                    key={i}
-                    className={`chart-margin${d.claim.set_aside ? " is-aside" : ""}`}
-                    x1={d.line[0]}
-                    x2={d.line[1]}
-                    y1={mid + d.row * ROW}
-                    y2={mid + d.row * ROW}
-                  />
+                  <MarginLine key={i} reach={d.line} at={mid + d.row * ROW} aside={Boolean(d.claim.set_aside)} />
                 ) : null,
               )}
               {l.dots.map((d, i) => (

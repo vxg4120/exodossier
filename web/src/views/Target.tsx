@@ -220,8 +220,9 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
           {detail.attributes.some((g) => g.tension) ? (
             <>
               {" "}
-              A margin is how far off its source says a value can be, and σ counts how many of them two
-              values are apart: from {SURE}σ on, the margins do not explain the gap.
+              A margin is how far off a value probably is, by its own source: the true one lies within
+              it about two times in three. σ counts how many margins two values are apart, and from{" "}
+              {SURE}σ on the margins do not explain the gap.
             </>
           ) : null}
           {detail.attributes.some((g) => g.assertions.some((a) => a.set_aside)) ? (

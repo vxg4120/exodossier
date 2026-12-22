@@ -17,8 +17,10 @@ export function fmtMargin({ err_plus, err_minus }: Margins): string | null {
   return [up && `+${up}`, down && `−${down}`].filter(Boolean).join(" ") || null;
 }
 
-/** What the last of the digits stands for that `fmtNum` prints. */
-const lastDigit = (n: number) => Math.min(10 ** (Math.floor(Math.log10(Math.abs(n))) - 3), n >= 1e5 ? 0.1 : 1);
+/** What the last of the digits stands for that `fmtNum` prints: tens in "10,170", and tenths from
+    100,000 on, where it prints every digit. */
+const lastDigit = (n: number) =>
+  Math.abs(n) >= 1e5 ? 0.1 : 10 ** (Math.floor(Math.log10(Math.abs(n))) - 3);
 
 /** The margin to print beside a number of four digits: that of the claims it stands for, when they
     agree on one and it is no smaller than what the digits leave out. "21.06 ± 0.000054" would claim
@@ -51,8 +53,8 @@ export const SURE = 3;
 /** "5.8", or "> 100": beyond that, the number says nothing more. */
 export const fmtSigma = (sigma: number) => (sigma > 100 ? "> 100" : sigma.toFixed(1));
 
-function told({ value, margin, by }: Tension["low"]): string {
-  const shown = marginShown(value, [{ err_plus: margin, err_minus: margin }]);
+function told({ value, by, ...margins }: Tension["low"]): string {
+  const shown = marginShown(value, [margins]);
   // a line that breaks inside "0.475 ± 0.04" leaves half a number at its end
   return `${fmtNum(value)}${shown ? ` ${shown}`.replaceAll(" ", "\u00a0") : ""} (${sourceName(by)})`;
 }
@@ -79,13 +81,20 @@ export function spanOf(claim: Margins, value: number): [low: number, high: numbe
 
 export const hasMargin = ({ err_plus, err_minus }: Margins) => Boolean(err_plus || err_minus);
 
-/** How much of an axis may be added at either end for the lines to end in the picture. */
+/** How much of an axis may be added at either end for the lines to end in the picture: this share of
+    it, or as much as the usual claim needs and a bit. */
 const WIDER = 0.35;
+const USUAL = 1.2;
 
-/** An axis with room for those lines. One that is far longer than the others runs out of the
-    picture: it must not squeeze all the values into a corner. */
+/** An axis with room for the `spans` of its claims, of which one without a line is as long as its
+    value. A line far longer than the others runs out of the picture: it must not squeeze all the
+    values into a corner. */
 export function withRoom([from, to]: [number, number], spans: [number, number][]): [number, number] {
-  const room = WIDER * (to - from);
+  const beyond = spans
+    .map(([low, high]) => Math.max(from - low, high - to, 0))
+    .filter(Number.isFinite) // a lower end below zero, on an axis of logarithms
+    .sort((a, b) => a - b);
+  const room = Math.max(WIDER * (to - from), USUAL * (beyond[beyond.length >> 1] ?? 0));
   return [
     Math.max(Math.min(from, ...spans.map(([low]) => low)), from - room),
     Math.min(Math.max(to, ...spans.map(([, high]) => high)), to + room),

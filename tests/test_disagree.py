@@ -439,8 +439,9 @@ def test_the_two_claims_that_fit_together_least(claims, expected):
 
 @pytest.mark.db
 def test_the_list_and_the_page_say_how_far_apart_the_margins_leave_them(built):
-    """In the list, on the page and for an agent. 1.2 and 1.4 with margins of 0.03 and 0.04 are four
-    sigma apart; the 2.0 nobody gave a margin is the highest value and in no pair."""
+    """In the list, on the page and for an agent. 1.2 and 1.4 with margins of 0.03 and 0.04 to each
+    other's side are four sigma apart; the 2.0 nobody gave a margin is the highest value and in no
+    pair."""
     radius = {"pl_radeerr1": "0.03", "pl_radeerr2": "-0.05"}
     conn, _ = built(
         ps=[{**CONFIRMED, "pl_rade": "1.2", **radius},
@@ -448,8 +449,9 @@ def test_the_list_and_the_page_say_how_far_apart_the_margins_leave_them(built):
              "pl_refname": ROE}],
         pscomppars={**PLANET, "pl_rade": "1.2", **radius, "pl_rade_reflink": DOE},
         toi={**TOI, "pl_rade": "2"})
-    apart = {"sigma": 4.0, "low": {"value": 1.2, "margin": 0.03, "by": "Doe et al. 2027"},
-             "high": {"value": 1.4, "margin": 0.04, "by": "Roe et al. 2028"}}
+    apart = {"sigma": 4.0, "low": {"value": 1.2, "err_plus": 0.03, "err_minus": 0.05,
+                                   "by": "Doe et al. 2027"},
+             "high": {"value": 1.4, "err_plus": 0.05, "err_minus": 0.04, "by": "Roe et al. 2028"}}
     (row,) = queries.list_conflicts(conn, "radius")["rows"]
     assert (row["min"], row["max"], row["tension"]) == (1.2, 2.0, apart)
     page = queries.resolve_target(conn, "Test-1 b")
@@ -480,8 +482,9 @@ def test_what_does_not_count_is_in_no_pair_either(built):
                     **exact})
     groups = {a["attribute"]: a for a in queries.resolve_target(conn, "Test-1 b")["attributes"]}
     assert groups["planet_radius_re"]["tension"] == {
-        "sigma": 1.0, "low": {"value": 1.2, "margin": 0.01, "by": "Doe et al. 2027"},
-        "high": {"value": 1.7, "margin": 0.5, "by": "koi"}}
+        "sigma": 1.0,
+        "low": {"value": 1.2, "err_plus": 0.01, "err_minus": 0.01, "by": "Doe et al. 2027"},
+        "high": {"value": 1.7, "err_plus": 0.3, "err_minus": 0.5, "by": "koi"}}
     assert groups["planet_mass_me"]["tension"] is groups["epoch_bjd"]["tension"] is None
 
 
@@ -532,10 +535,8 @@ def test_the_list_and_the_page_agree_on_every_planet(db_conn, attribute):
     if not verdict:  # and how far apart the two least compatible claims are
         cte = queries._numeric_conflict_cte(level, with_tension=True)
         for row in db_conn.execute(cte + "SELECT * FROM conflicted", params):
-            in_sql = None if row["sigma"] is None else queries._tension(*(row[k] for k in (
-                "sigma", "low", "low_margin", "low_ref", "high", "high_margin", "high_ref")))
             in_python = queries._attribute_tension(attribute, spec, claims[row["eid"]])
-            assert in_python == in_sql, row["eid"]
+            assert in_python == queries._tension_of(row), row["eid"]
 
     chance = random.Random(attribute)
     for eid in [e for some in (listed, claims.keys() - listed)

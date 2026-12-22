@@ -138,10 +138,11 @@ def too_far(low: Decimal, high: Decimal, threshold: float) -> bool:
 # margin to one side only is taken to mean both. Within the row, so that no plan can compare the
 # claims of one planet with those of all others.
 TENSION_SQL = """
-    SELECT low, high, low_margin, high_margin, low_ref, high_ref, round(sigma::numeric, 1) AS sigma
+    SELECT low, low_up, low_down, low_ref, high, high_up, high_down, high_ref,
+           round(sigma::numeric, 1) AS sigma
     FROM (
-        SELECT a.v AS low, coalesce(a.up, a.down) AS low_margin, a.ref AS low_ref,
-               b.v AS high, coalesce(b.down, b.up) AS high_margin, b.ref AS high_ref,
+        SELECT a.v AS low, a.up AS low_up, a.down AS low_down, a.ref AS low_ref,
+               b.v AS high, b.up AS high_up, b.down AS high_down, b.ref AS high_ref,
                (b.v - a.v)::float8 / sqrt(coalesce(a.up, a.down)::float8 ^ 2
                                           + coalesce(b.down, b.up)::float8 ^ 2) AS sigma
         FROM unnest(vs, ups, downs, refs) a (v, up, down, ref)

@@ -25,9 +25,12 @@ describe("a margin in words", () => {
     expect(marginShown(21.05619, [off(0.000054)])).toBeNull();
     expect(marginShown(21.05619, [off(0.004)])).toBeNull();
     expect(marginShown(21.05619, [off(0.006)])).toBe("± 0.006");
-    // four digits are more than the last one of a large number
     expect(marginShown(5780.4, [off(0.4)])).toBeNull();
     expect(marginShown(5780.4, [off(12)])).toBe("± 12");
+    // "10,170" is good to the ten, and from 100,000 on every digit is printed
+    expect(marginShown(10_168, [off(0.635)])).toBeNull();
+    expect(marginShown(10_168, [off(12)])).toBe("± 12");
+    expect(marginShown(123_456.7, [off(0.6)])).toBe("± 0.6");
     expect(marginShown(0, [off(0.1)])).toBe("± 0.1");
   });
 
@@ -62,8 +65,8 @@ describe("the margin of the resolved value", () => {
 describe("what the margins say of a gap", () => {
   const tension = (sigma: number): Tension => ({
     sigma,
-    low: { value: 21.05619, margin: 0.000054, by: "Kokori et al. 2023" },
-    high: { value: 1221, margin: 0.4, by: "nea_toi" },
+    low: { value: 21.05619, ...off(0.000054), by: "Kokori et al. 2023" },
+    high: { value: 1221, ...off(0.4), by: "nea_toi" },
   });
 
   it("is that they explain it, or that they do not", () => {
@@ -73,6 +76,15 @@ describe("what the margins say of a gap", () => {
     expect(tensionNote(tension(SURE))).toMatch(/^The margins do not explain the gap: .* are 3\.0σ apart$/);
     expect(tensionNote(null)).toBeNull();
     expect(tensionNote(undefined)).toBeNull();
+  });
+
+  it("quotes each value as its paper does, with both sides of its margin", () => {
+    const { low, high } = tension(4.2);
+    const quoted = { sigma: 4.2, low: { ...low, value: 0.89, err_plus: 68.9, err_minus: 0.15 }, high: { ...high, ...off(12, null) } };
+    expect(tensionNote(quoted)).toBe(
+      "The margins do not explain the gap: 0.89\u00a0+69\u00a0−0.15 (Kokori et al. 2023) and " +
+        "1,221\u00a0+12 (NASA TOI table) are 4.2σ apart",
+    );
   });
 
   it("names a catalog in words, and a number beyond all doubt as one", () => {
@@ -103,7 +115,10 @@ describe("the lines in a chart", () => {
     expect(withRoom([0, 10], [])).toEqual([0, 10]);
     expect(withRoom([0, 10], [[2, 8]])).toEqual([0, 10]);
     expect(withRoom([0, 10], [[-1, 12]])).toEqual([-1, 12]);
-    expect(withRoom([0, 10], [[-Infinity, 900]])).toEqual([-3.5, 13.5]);
+    // one far longer than the others is cut off ...
+    expect(withRoom([0, 10], [[0, 0], [5, 5], [-Infinity, 900]])).toEqual([-3.5, 13.5]);
+    // ... and no line is, where they are all about as long
+    expect(withRoom([0, 10], [[-20, 20], [-16, 26], [-14, 34]])).toEqual([-20, 34]);
   });
 
   it("never push the axis of positive numbers below zero", () => {

@@ -214,21 +214,24 @@ describe("the list of periods", () => {
   it("says how sure each gap is, and which two values say so", async () => {
     const tension = {
       sigma: 7.31,
-      low: { value: 2391, margin: 100, by: "Gregory & Fischer 2010" },
-      high: { value: 7586, margin: 727, by: "Wittenmyer et al. 2007" },
+      low: { value: 2391, err_plus: 100, err_minus: 87, by: "Gregory & Fischer 2010" },
+      high: { value: 7586, err_plus: 727, err_minus: 727, by: "Wittenmyer et al. 2007" },
     };
     const rows = [
-      { ...period.rows[0], target: "sure b", tension },
-      { ...period.rows[1], target: "unsure b", tension: { ...tension, sigma: 1.8 } },
+      { ...period.rows[0], target: "sure b", tension, min: 2391, max: 7586.4 },
+      // the highest value has no margin, and the σ is not its own
+      { ...period.rows[1], target: "unsure b", tension: { ...tension, sigma: 1.8 }, min: 2391, max: 9900 },
       { ...period.rows[2], target: "bare b", tension: null },
     ];
     answer = () => ({ rows, total: 3, unfiltered_total: 3 });
     await open("/conflicts?tab=period");
-    expect(["sure b", "unsure b", "bare b"].map((name) => row(name)[3])).toEqual(["7.3", "1.8", "—"]);
-    const cells = [...host.querySelectorAll<HTMLElement>("tbody td:nth-child(4) > span")];
+    expect(["sure b", "unsure b", "bare b"].map((name) => row(name)[3])).toEqual([
+      "7.3", "1.82,391 and 7,586", "—",
+    ]);
+    const cells = [...host.querySelectorAll<HTMLElement>("tbody td:nth-child(4) > span:not(.cell-note)")];
     expect(cells.map((c) => c.style.color)).toEqual(["var(--conflict)", "", ""]);
     expect(cells.map((c) => c.title)).toEqual([
-      "The margins do not explain the gap: 2,391\u00a0±\u00a0100 (Gregory & Fischer 2010) and 7,586\u00a0±\u00a0730 (Wittenmyer et al. 2007) are 7.3σ apart",
+      "The margins do not explain the gap: 2,391\u00a0+100\u00a0−87 (Gregory & Fischer 2010) and 7,586\u00a0±\u00a0730 (Wittenmyer et al. 2007) are 7.3σ apart",
       expect.stringMatching(/^Of the values that disagree and have margins, these two .* are 1\.8σ apart, which their margins can explain$/),
       "No two of the values that are too far apart have margins",
     ]);

@@ -149,14 +149,17 @@ describe("paper by paper", () => {
     ]);
     const plot = box.querySelector("figure")!;
     const y = (el: Element, name: string) => Number(el.getAttribute(name));
-    const [first, second, ...others] = plot.querySelectorAll(".chart-margin");
+    const [first, second, ...others] = plot.querySelectorAll("line.chart-margin");
     expect(others).toHaveLength(0);
     const at = y(plot.querySelector("circle")!, "cy");
-    expect((at - y(first, "y2")) / (y(first, "y1") - at)).toBeCloseTo(2, 5);
+    expect((at - y(first, "y1")) / (y(first, "y2") - at)).toBeCloseTo(2, 5);
     for (const end of ["y1", "y2"]) {
       expect(y(second, end)).toBeGreaterThanOrEqual(0);
       expect(y(second, end)).toBeLessThanOrEqual(120);
     }
+    // cut off at both ends, and it says so
+    expect(plot.querySelectorAll("path.chart-margin")).toHaveLength(1);
+    expect(second.nextElementSibling!.getAttribute("d")).toMatch(/^M.+M/);
     // and the values still use the picture
     const ys = [...plot.querySelectorAll("circle")].map((c) => y(c, "cy"));
     expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(25);
@@ -178,6 +181,17 @@ describe("paper by paper", () => {
     expect(key).toContain("minimum or estimate");
     expect(key).toContain("less than this");
     expect(key).not.toContain("more than this");
+  });
+
+  it("sets papers of one year side by side whose lines would run into each other", () => {
+    const columns = (off: number) => {
+      const values = ["10", "11", "12"].map((v) => claim(v, 2005, { err_plus: off, err_minus: off }));
+      const plot = draw([group("teff_k", [claim("9", 2001), claim("9", 2003), ...values])]);
+      return new Set([...plot.querySelectorAll("figure circle")].slice(2).map((c) => c.getAttribute("cx"))).size;
+    };
+    expect(columns(0.2)).toBe(1);
+    expect(columns(0.7)).toBe(2); // the first and the third do not touch
+    expect(columns(1.5)).toBe(3);
   });
 
   it("sets papers of one year with nearly one value side by side", () => {

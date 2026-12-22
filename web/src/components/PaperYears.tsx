@@ -5,6 +5,7 @@ import { claimLine, isLimit, rangeInWords, references } from "../lib/claims";
 import { fmtNum } from "../lib/format";
 import { hasMargin, spanOf } from "../lib/margins";
 import { histories, valueAxis, yearTicks, type Axis, type History, type PaperValue } from "../lib/papers";
+import { MarginLine, reachIn, type Reach } from "./MarginLine";
 import { Panel } from "./Panel";
 
 /* How a planet's numbers moved from paper to paper: a small picture for each attribute, all on one
@@ -32,27 +33,37 @@ function Mark({ x, y, qualifier }: { x: number; y: number; qualifier?: Qualifier
 interface Dot extends PaperValue {
   x: number;
   y: number;
-  /** the ends of the line that shows its margin, in the picture; null without one */
-  line: [number, number] | null;
+  /** the line that shows its margin; null without one */
+  line: Reach | null;
 }
 
 /** A limit's own margin would be drawn around a value that nobody claims. */
 const drawsMargin = (claim: Assertion) => hasMargin(claim) && !isLimit(claim.qualifier);
 
+const COLUMNS = [0, -1, 1];
+
 /** Every value in its place. Those of one year that would hide each other stand side by side, in
     three columns at most, and never closer to another year than to their own: on an axis of forty
     years a dot is as wide as a year. */
 function place(values: PaperValue[], x: (year: number) => number, y: (value: number) => number): Dot[] {
-  const inside = (value: number) => Math.min(Math.max(y(value), TOP), TOP + PLOT);
-  const last = new Map<string, number>();
+  // from the lowest value of a year up: the last dot of each column, and how high its lines reach
+  const last = new Map<string, { dot: number; top: number }>();
   const step = Math.min(2 * R, (x(1) - x(0)) / 3);
   return values.map((v) => {
     const at = y(v.value);
-    const free = [0, -1, 1].find((c) => (last.get(`${v.year} ${c}`) ?? Infinity) - at >= 2 * R) ?? 0;
-    last.set(`${v.year} ${free}`, at);
     const [low, high] = spanOf(v.claim, v.value);
-    const line: Dot["line"] = drawsMargin(v.claim) ? [inside(low), inside(high)] : null;
-    return { ...v, x: x(v.year) + free * step, y: at, line };
+    const line = drawsMargin(v.claim) ? reachIn([y(high), y(low)], [TOP, TOP + PLOT]) : null;
+    const below = (c: number) => last.get(`${v.year} ${c}`) ?? { dot: Infinity, top: Infinity };
+    const clear = COLUMNS.filter((c) => below(c).dot - at >= 2 * R);
+    // a column where neither the dots nor the lines touch, or else the one where they do the least
+    const column =
+      clear.find((c) => below(c).top >= (line?.to ?? at + R)) ??
+      (clear.length > 0 ? clear : COLUMNS).reduce((a, b) => (below(b).top > below(a).top ? b : a));
+    last.set(`${v.year} ${column}`, {
+      dot: at,
+      top: Math.min(line?.from ?? Infinity, at - R, below(column).top),
+    });
+    return { ...v, x: x(v.year) + column * step, y: at, line };
   });
 }
 
@@ -116,11 +127,7 @@ function Plot({ row, method, span, left }: { row: Drawn; method?: string | null;
         {typeof group.resolved === "number" ? (
           <line className="strip__resolved" x1={left} x2={W} y1={y(group.resolved)} y2={y(group.resolved)} />
         ) : null}
-        {dots.map((d, i) =>
-          d.line ? (
-            <line key={i} className="chart-margin" x1={d.x} x2={d.x} y1={d.line[0]} y2={d.line[1]} />
-          ) : null,
-        )}
+        {dots.map((d, i) => (d.line ? <MarginLine key={i} reach={d.line} at={d.x} upright /> : null))}
         {dots.map((d, i) => (
           <Mark key={i} x={d.x} y={d.y} qualifier={d.claim.qualifier} />
         ))}
@@ -184,7 +191,9 @@ export function PaperYears({ attributes, method }: { attributes: AttributeGroup[
   const rows = histories(attributes).map((h): Drawn => {
     const { resolved } = h.group;
     const numbers = h.values.map((v) => v.value);
-    const spans = h.values.filter((v) => drawsMargin(v.claim)).map((v) => spanOf(v.claim, v.value));
+    const spans = h.values.map((v): [number, number] =>
+      drawsMargin(v.claim) ? spanOf(v.claim, v.value) : [v.value, v.value],
+    );
     return { ...h, axis: valueAxis(typeof resolved === "number" ? [...numbers, resolved] : numbers, spans) };
   });
   if (rows.length === 0) return null;

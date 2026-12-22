@@ -91,8 +91,8 @@ export interface Tension {
 }
 interface TensionEnd {
   value: number;
-  /** the one that faces the other value */
-  margin: number;
+  err_plus: number | null;
+  err_minus: number | null;
   /** the paper, or the source when it cites none */
   by: string;
 }

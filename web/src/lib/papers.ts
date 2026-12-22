@@ -105,7 +105,7 @@ function roundNumbers(from: number, to: number): { step: number; at: number[] } 
 const SHORTEST = 0.1;
 
 /** An axis for positive numbers, in logarithms when they span more than a factor of ten, with room
-    for what their margins `spans`. */
+    for the `spans` of their margins (lib/margins.ts). */
 export function valueAxis(numbers: number[], spans: [number, number][] = []): Axis {
   const [min, max] = [Math.min(...numbers), Math.max(...numbers)];
   if (min > 0 && max / min > 10) {

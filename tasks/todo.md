@@ -469,6 +469,14 @@ made in groups and reviewed again. The findings are named by their numbers in th
 - [x] With NASA's tables of 2026-12-22, and without ExoFOP's: 445 of 2,996 radius gaps are 3 sigma or
       more, 159 of 371 period gaps and 120 of 768 temperature gaps. 268, 21 and 47 have no two values
       with margins that are too far apart.
+- [x] Two reviews, one of the numbers and one as a first-time visitor. The numbers held: no difference
+      in any margin, and the same sigma for 8,523 conflicts by a second program. Repaired since:
+      a note no longer turns one side of a margin into a "±" ("0.89 ± 69" for +69 −0.15), so
+      `tension` gives both sides of both; a list names the two values its sigma is about where they are
+      not the ends of the range (1,200 rows of 3,799); "10,170 ± 0.63" shows no margin finer than the
+      number; lines of one year no longer fall on each other in Paper by paper (1,998 to 16); and the
+      charts leave room for the usual line, so half as many run out of the picture (41,043 to 20,919
+      of 176,562), with an arrow at each end that still does.
 - [ ] The margins arrive with the first nightly after the deploy, which asks NASA for its tables again
       because the last pull lacks the new columns. Until then the column says a dash and the switch
       leaves an empty list.

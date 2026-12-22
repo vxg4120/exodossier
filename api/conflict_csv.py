@@ -42,7 +42,8 @@ def cell(value: Any) -> str:
 
 
 # The two claims that fit together least and how far apart they are (identity/disagree.py), each
-# with the margin that faces the other. Empty where the claims have no margins.
+# with the margin that faces the other: the upper one of the lower value, the lower one of the
+# higher, or the only one that its source gives. Empty where the claims have no margins.
 TENSION = {column: column for column in (
     "sigma", "sigma_low", "sigma_low_margin", "sigma_low_by",
     "sigma_high", "sigma_high_margin", "sigma_high_by")}
@@ -51,10 +52,12 @@ TENSION = {column: column for column in (
 def _flat(tension: dict[str, Any] | None) -> dict[str, Any]:
     if not tension:
         return dict.fromkeys(TENSION)
-    return {"sigma": tension["sigma"], **{
-        f"sigma_{end}{suffix}": tension[end][key]
-        for end in ("low", "high") for suffix, key in (("", "value"), ("_margin", "margin"),
-                                                       ("_by", "by"))}}
+    flat = {"sigma": tension["sigma"]}
+    for end, facing, other in (("low", "err_plus", "err_minus"), ("high", "err_minus", "err_plus")):
+        claim = tension[end]
+        flat |= {f"sigma_{end}": claim["value"], f"sigma_{end}_by": claim["by"],
+                 f"sigma_{end}_margin": claim[facing] or claim[other]}
+    return flat
 
 
 def _said(source: dict[str, Any]) -> str:

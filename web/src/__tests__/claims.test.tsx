@@ -293,12 +293,12 @@ describe("the margins in the table", () => {
   it("are followed by what they say of a disagreement", () => {
     const tension = {
       sigma: 3.2,
-      low: { value: 1.789, margin: 0.11, by: "Berger et al. 2018" },
-      high: { value: 2.196, margin: 0.065, by: "Leleu et al. 2023" },
+      low: { value: 1.789, err_plus: 0.11, err_minus: 0.08, by: "Berger et al. 2018" },
+      high: { value: 2.196, err_plus: 0.065, err_minus: 0.065, by: "Leleu et al. 2023" },
     };
     const html = table({ conflict: true, tension, assertions: [claim("koi", "1.7"), claim("ps", "2.2")] });
     expect(html).toContain(
-      '<p class="claims__note">The margins do not explain the gap: 1.789\u00a0±\u00a00.11 (Berger et al. 2018) ' +
+      '<p class="claims__note">The margins do not explain the gap: 1.789\u00a0+0.11\u00a0−0.08 (Berger et al. 2018) ' +
         "and 2.196\u00a0±\u00a00.065 (Leleu et al. 2023) are 3.2σ apart.</p>",
     );
     // an API from before the margins says nothing of them

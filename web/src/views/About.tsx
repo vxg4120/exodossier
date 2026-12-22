@@ -114,10 +114,12 @@ export function About() {
           </p>
           <h3>Margins, and how sure a gap is</h3>
           <p>
-            Most papers and tables also say how far off a value can be. That margin stands beside the
-            value, and in the charts as a line through its dot. Where values disagree, σ counts how
-            many margins two of them are apart: the gap, divided by the two margins that face each
-            other, added as squares. From 3σ on, the margins do not explain the gap. A page names the
+            Most papers and tables also say how far off a value probably is: the true one lies within
+            that margin about two times in three. It stands beside the value, and in the charts as a
+            line through its dot, with an arrow where it goes on beyond the picture. Where values
+            disagree, σ counts how many margins two of them are apart: the gap, divided by the root of
+            the sum of the squares of the two margins that face each other. Two values can be 1σ or 2σ
+            apart by chance; from 3σ on, the margins do not explain the gap. A page names the
             pair with the most σ, out of the values by different papers that have margins and are
             further apart than the threshold above, and each list can be narrowed to the gaps of 3σ
             or more.
