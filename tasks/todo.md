@@ -444,10 +444,11 @@ made in groups and reviewed again. The findings are named by their numbers in th
 - [x] Icons for phones, bookmarks and link previews, and a manifest.
 - [x] Pages keep their place while they load: the shift on a slow phone line was 0.304 on a planet's
       page and is 0.000.
-- [x] Three independent reviews of these, for the server, for the web and as a first-time visitor. Of
-      16 findings two were found twice and all were real: Back to a forecast's address showed another
-      planet's forecast, "pro" filtered a list down to every named planet, "KOI" opened XO-4 b, whose
-      star is Koit, a dot stood at another paper's year, and a window two months away was the "next".
+- [x] Three independent reviews of these, for the server, for the web and as a first-time visitor.
+      They came to 16 findings, four of them made by two reviewers, and all are repaired: Back to a
+      forecast's address showed another planet's forecast, "pro" filtered a list down to every named
+      planet, "KOI" opened XO-4 b, whose star is Koit, a dot stood at another paper's year, and a
+      night that was over was called the next one.
 - [ ] Run `scripts/collect_proper_names.py` again when the IAU has named more worlds.
 - [ ] The values are kept without their uncertainties, so no picture can show error bars. NASA's tables
       give them (`…err1`, `…err2`); `source_assertion` would need two more columns.
