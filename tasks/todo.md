@@ -409,3 +409,24 @@ made in groups and reviewed again. The findings are named by their numbers in th
       count once any list says more (`community_report` in `identity/disagree.py`), which leaves 199
       rows, and 197 once two KOIs no longer share a planet. Before the deploy the site says 3,437,
       so the number falls once.
+
+# What a first-time visitor found on the merged version, 2026-12-22
+
+- [x] Every page was opened at 390, 768, 1024 and 1440 px by somebody who had never seen the site.
+      Twenty commits came of it: values that NASA's own limit rules out no longer open a page, a
+      star's planets come before its false positives in the search, the source codes are explained,
+      the follow-up page opens with the forecast, an unknown planet gets a way on, and the tour
+      points at what it tells about.
+- [x] Compared with NASA's own tables of that day: all 6,488 planets open under their name and lead
+      with its composite value for period, orbit, temperature, star and distance. Mass, radius and
+      log g differ only where NASA gives a limit and a measured value fits it.
+- [ ] After the first nightly in production, open Kepler-323 b: it should say "< 3.9" Earth masses.
+      The corrected values, the joined twins and the new counts come with that rebuild, not with the
+      deploy.
+- [ ] TESS names are written "TOI-4462.01" in two places and "TOI 7858.01" in titles, pages and
+      addresses. The literature has the hyphen; names, shared links and the sitemap would change.
+- [ ] "WD 1856 b", "PSR B1257 12 b" and "BD 20 2457" are found only with their plus sign. The rule
+      stands twice, in api/spellings.py and in migration 0012's generated columns.
+- [ ] On a phone the caveats stand before the forecast form, and a conflict list begins 820 px down.
+- [ ] On a slow phone line (1.6 Mbit/s) the page stays black for about 1.8 s, although its text has
+      been served: it is hidden on purpose until the script runs.
