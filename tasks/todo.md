@@ -521,3 +521,6 @@ made in groups and reviewed again. The findings are named by their numbers in th
   that confirmed a known planet was gone, the numbers of the next one were in no list (they are first
   numbers); "Largest change in percent first" did not go by percent; and from January on the landing
   page would have said "since July 15" of a day in the year before.
+- [x] Firefox 162 and WebKitGTK 2.52, which is Safari's engine, for the first time: all pages at 1,280 and
+  390 px show the same text as Chromium, without a script error or a sideways scroll, and searching,
+  filters, paging, Back, the tour, the fold-outs and a forecast work. A real phone is still to be tried.
