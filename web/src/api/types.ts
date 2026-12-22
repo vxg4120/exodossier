@@ -22,6 +22,8 @@ export interface Stats {
     disposition: number;
     disposition_dramatic: number;
     radius: number;
+    /** optional while an API from before this list can still answer */
+    period?: number;
     teff: number;
   };
   ingest_runs: IngestRun[];
@@ -156,7 +158,7 @@ export interface TargetDetail {
   same_signal?: SameSignal[];
 }
 
-export type ConflictType = "disposition" | "radius" | "teff";
+export type ConflictType = "disposition" | "radius" | "period" | "teff";
 
 export interface BySourceDisposition {
   source: string;
@@ -181,17 +183,36 @@ export interface ConflictRow {
   dispositions?: string[];
   dramatic?: boolean;
   // numeric rows
+  /** the value the dossier leads with */
+  resolved_value?: number | null;
   min?: number | null;
   max?: number | null;
   spread_pct?: number;
+  /** how many of the shortest period the longest is, when every source gives a whole number of it */
+  times?: number | null;
   n_sources?: number;
+  /** the name or number the filter found the row by, when the row does not show it */
+  found_as?: string | null;
   by_source: (BySourceDisposition | BySourceRange)[];
+}
+
+/** What narrows a conflict list. */
+export interface ConflictFilters {
+  /** part of a planet's or a host's name, or the beginning of a catalog number */
+  q?: string;
+  /** only a false positive against a confirmed or known planet (the disposition list) */
+  dramatic?: boolean;
 }
 
 export interface ConflictsResponse {
   type: ConflictType;
   rows: ConflictRow[];
+  /** the rows that the filters keep */
   total: number;
+  /** The whole list. An API from before the filters leaves it out, and has not applied them. */
+  unfiltered_total?: number;
+  /** the day the graph was built */
+  as_of?: string | null;
   limit: number;
   offset: number;
 }

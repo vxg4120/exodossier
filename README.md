@@ -82,8 +82,9 @@ copy disagrees.
   the archives' own pages, what every source asserts about each attribute (the who-says-what table:
   each value with its paper, the claims drawn on one axis, all of it as a CSV file), and where they
   disagree.
-- **Conflicts (`/conflicts`)** — the browsable corpus: disposition, planet-radius and host Teff
-  disagreements, every row linking to the target.
+- **Conflicts (`/conflicts`)** — the browsable corpus: disposition, planet-radius, orbital-period and
+  host Teff disagreements, every row linking to the target. A field finds a planet or a host in a
+  list, and the rows it leaves can be downloaded as CSV.
 - **Light curves (`/lightcurves`)** — the pipeline's transit-recovery results, graded against the
   catalog period.
 - **Follow-up (`/followup`)** — for a candidate you want to confirm from the ground, which tracked
@@ -96,7 +97,8 @@ copy disagrees.
 - **About (`/about`)** — what the conflicts mean, how they are computed, and whose data it is.
 
 Endpoints: `/api/health`, `/api/stats`, `/api/stories`, `/api/search?q=`, `/api/target/{id}`,
-`/api/conflicts?type=disposition|radius|teff&limit&offset`, `/api/attribution`,
+`/api/conflicts?type=disposition|radius|period|teff&q&dramatic&limit&offset`,
+`/api/conflicts.csv?type&q&dramatic`, `/api/attribution`,
 `/api/lightcurves/*`, `/api/twoskies/*`, `/api/roman`, `/api/roman/sky`,
 `/api/roman/targets?kind&limit&offset`, `/api/target/{id}/roman`. For crawlers, `/robots.txt` and `/sitemap.xml` (the
 sections plus every named planet (confirmed, known or controversial) and every planet or host with a

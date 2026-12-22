@@ -72,15 +72,18 @@ export function About() {
             describes the values and not the planet, so it does not count when the same table has a
             confirmed row for the planet.
           </p>
-          <h3>Numeric conflicts (radius, host Teff)</h3>
+          <h3>Numeric conflicts (radius, period, host Teff)</h3>
           <p>
             A numeric attribute is in conflict when at least two <em>distinct sources</em> report
             values whose relative spread, <code>(max − min) / max</code>, exceeds a threshold: 10% for
-            planet radius, 5% for host effective temperature (Kane 2014 — a ~5% Teff error shifts the
-            habitable-zone boundary ~10%, so HZ membership can flip). A source that holds several
-            publications keeps their full range. A transit measures a planet against its star, so a
-            new size for the star moves the planet&rsquo;s radius too, and in about half of the
-            radius conflicts that explains most of the gap.
+            planet radius, 1% for the orbital period, 5% for host effective temperature (Kane 2014 — a
+            ~5% Teff error shifts the habitable-zone boundary ~10%, so HZ membership can flip). A
+            source that holds several publications keeps their full range. A transit measures a planet
+            against its star, so a new size for the star moves the planet&rsquo;s radius too, and in
+            about half of the radius conflicts that explains most of the gap. When TESS sees two
+            transits far apart, the time between them is a whole number of orbits, and nobody can yet
+            say how many. So where the longest period is a whole number of the shortest, the list says
+            how many times it is.
           </p>
           <p>
             Only values that a source gives outright take part. Where no publication gives a
@@ -106,8 +109,13 @@ export function About() {
               <>
                 {" "}— at last load <span className="num">{fmtInt(live.disposition)}</span>{" "}
                 disposition conflicts (<span className="num">{live.disposition_dramatic}</span> of
-                the dramatic kind), <span className="num">{fmtInt(live.teff)}</span> host Teff and{" "}
-                <span className="num">{fmtInt(live.radius)}</span> radius conflicts
+                the dramatic kind), <span className="num">{fmtInt(live.teff)}</span> host Teff
+                {live.period === undefined ? null : (
+                  <>
+                    , <span className="num">{fmtInt(live.period)}</span> period
+                  </>
+                )}{" "}
+                and <span className="num">{fmtInt(live.radius)}</span> radius conflicts
               </>
             ) : null}
             . The frozen v0 conflict report (generated 2026-07-15) recorded 3,274 disposition

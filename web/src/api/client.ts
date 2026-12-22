@@ -8,6 +8,7 @@
 
 import type {
   Attribution,
+  ConflictFilters,
   ConflictsResponse,
   ConflictType,
   FamousPlanetsResponse,
@@ -31,6 +32,7 @@ import searchFixture from "./fixtures/search.json";
 import targetsFixture from "./fixtures/targets.json";
 import conflictsDisposition from "./fixtures/conflicts_disposition.json";
 import conflictsRadius from "./fixtures/conflicts_radius.json";
+import conflictsPeriod from "./fixtures/conflicts_period.json";
 import conflictsTeff from "./fixtures/conflicts_teff.json";
 import attributionFixture from "./fixtures/attribution.json";
 import storiesFixture from "./fixtures/stories.json";
@@ -117,6 +119,7 @@ const targetData = targetsFixture as unknown as {
 const conflictFixtures: Record<ConflictType, ConflictsResponse> = {
   disposition: conflictsDisposition as ConflictsResponse,
   radius: conflictsRadius as ConflictsResponse,
+  period: conflictsPeriod as ConflictsResponse,
   teff: conflictsTeff as ConflictsResponse,
 };
 
@@ -157,13 +160,36 @@ function mockTarget(id: string): TargetDetail {
   throw new ApiError(`No target resolves for ${id} (mock)`, 404);
 }
 
-function mockConflicts(type: ConflictType, limit: number, offset: number): ConflictsResponse {
+/** A name as the API's filter compares it: without case, blanks and hyphens. */
+const bare = (name: string) => name.toLowerCase().replace(/[\s\u2010-\u2015\u2212-]+/g, "");
+
+function mockConflicts(
+  type: ConflictType,
+  limit: number,
+  offset: number,
+  { q = "", dramatic = false }: ConflictFilters,
+): ConflictsResponse {
   const f = conflictFixtures[type];
+  const typed = bare(q);
+  // as the API matches: a name anywhere in it, a catalog number from its beginning
+  const rows = f.rows.flatMap((r) => {
+    if (dramatic && !r.dramatic) return [];
+    if ([r.target, r.host].some((name) => bare(name).includes(typed))) return [r];
+    const byTic = r.tic_id && [r.tic_id, `tic${r.tic_id}`].some((id) => id.startsWith(typed));
+    return byTic ? [{ ...r, found_as: `TIC ${r.tic_id}` }] : [];
+  });
   // The fixture keeps the real corpus's total (thousands) but ships one page of rows, so the
   // pager would offer pages the mock cannot fill and land on "Nothing on this page", a state
-  // that means the list shrank. The total here counts the rows the mock can serve, as the
+  // that means the list shrank. The totals here count the rows the mock can serve, as the
   // light-curve mock already does; the tab badges still show the snapshot's counts.
-  return { ...f, rows: f.rows.slice(offset, offset + limit), total: f.rows.length, limit, offset };
+  return {
+    ...f,
+    rows: rows.slice(offset, offset + limit),
+    total: rows.length,
+    unfiltered_total: f.rows.length,
+    limit,
+    offset,
+  };
 }
 
 /* ---- public API ----------------------------------------------------------- */
@@ -198,13 +224,28 @@ export function getTarget(id: string): Promise<TargetDetail> {
   return realGet<TargetDetail>(`/target/${encodeURIComponent(id)}`);
 }
 
+/** The query of a conflict list: which one, and the filters that are set. */
+function conflictParams(type: ConflictType, { q, dramatic }: ConflictFilters) {
+  const params: Record<string, string> = { type };
+  if (q?.trim()) params.q = q.trim();
+  // the API refuses it on a list that has no such kind
+  if (dramatic && type === "disposition") params.dramatic = "true";
+  return params;
+}
+
 export function getConflicts(
   type: ConflictType,
   limit: number,
   offset: number,
+  filters: ConflictFilters = {},
 ): Promise<ConflictsResponse> {
-  if (MOCK) return delay(mockConflicts(type, limit, offset));
-  return realGet<ConflictsResponse>("/conflicts", { type, limit, offset });
+  if (MOCK) return delay(mockConflicts(type, limit, offset, filters));
+  return realGet<ConflictsResponse>("/conflicts", { ...conflictParams(type, filters), limit, offset });
+}
+
+/** Every row of a conflict list as a CSV file. The API makes it, so offline there is none. */
+export function conflictsCsvUrl(type: ConflictType, filters: ConflictFilters): string | null {
+  return MOCK ? null : `/api/conflicts.csv?${new URLSearchParams(conflictParams(type, filters))}`;
 }
 
 export function getAttribution(): Promise<Attribution> {

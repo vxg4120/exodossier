@@ -932,6 +932,61 @@ button {
      is right padding, not max-width (a max-width cut the rule short) */
   padding-right: max(14px, calc(100% - 80ch));
 }
+/* between the headline and its table: what narrows the list, and what is left of it */
+.listbar,
+.listline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--rule);
+}
+.listbar .searchbar {
+  flex: 1 1 260px;
+  max-width: 460px;
+}
+.listbar .searchbar input {
+  min-width: 0;
+  padding: 7px 0;
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: var(--fs-sm);
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+.check:hover {
+  color: var(--ink);
+}
+.check input {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--signal);
+  cursor: pointer;
+}
+.listline {
+  font-size: var(--fs-xs);
+  color: var(--ink-dim);
+}
+.listline p {
+  /* wraps beside the button while there is room for both, and on a phone stands above it */
+  flex: 1 1 240px;
+  margin: 0;
+}
+.listline__count {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+/* a second line in a cell, under what it is about */
+.cell-note {
+  display: block;
+  white-space: normal;
+}
 .wrap-cell {
   /* the light-curve note wraps, but never under ~28 characters a line: squeezed to its longest
      word by a narrow table it ran to 4–7 lines (132px rows) in a column already scrolled off the
@@ -1923,6 +1978,12 @@ button {
   .disagree {
     max-width: 24ch;
   }
+  /* figures end at the right of their column and seldom fill it, so the gap on its left can be
+     small: a conflict's spread and its range then both fit beside the pinned name */
+  .dtable th.is-num,
+  .dtable td.is-num {
+    padding-left: 4px;
+  }
   /* the light-curve note stands beside that name, on screen, and wraps to the room left there */
   .dtable .result-note {
     min-width: 20ch;
@@ -1954,6 +2015,11 @@ button {
   }
   .tab {
     padding: 11px 16px;
+  }
+  .check {
+    /* the box and its words are one target; the bar's own padding holds what this one adds */
+    padding: 12px 0;
+    margin: -8px 0;
   }
   .navlink {
     padding-top: 12px;
@@ -3152,7 +3218,9 @@ button {
   .pager button,
   .followup-link,
   .sky__readout,
-  .hm-tip {
+  .hm-tip,
+  /* a list's filters print when they are set, to say why it is short */
+  .listbar:not(:has(:checked, [type="search"]:not(:placeholder-shown))) {
     display: none !important;
   }
   .app {

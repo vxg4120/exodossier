@@ -42,7 +42,7 @@ const STEPS: DriveStep[] = [
     popover: {
       title: "Where to go",
       description:
-        "Search finds any star or candidate · Conflicts lists where the archives disagree on disposition, planet radius and host temperature · Follow-up checks it against tonight's sky.",
+        "Search finds any star or candidate · Conflicts lists where the archives disagree on disposition, planet radius, orbital period and host temperature · Follow-up checks it against tonight's sky.",
       side: "right",
       align: "start",
     },

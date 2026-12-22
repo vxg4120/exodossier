@@ -670,7 +670,8 @@ function DisagreePanel({ s }: { s: Stats }) {
     <Panel title="Where the archives disagree" meta="disagreements are data">
       <p className="story__headline">
         The catalogs disagree on {plural(k.disposition, "candidate's disposition", "candidates' dispositions")},{" "}
-        {plural(k.radius, "planet radius", "planet radii")} and{" "}
+        {plural(k.radius, "planet radius", "planet radii")}
+        {k.period === undefined ? "" : `, ${plural(k.period, "orbital period", "orbital periods")}`} and{" "}
         {plural(k.teff, "host star temperature", "host star temperatures")}.
       </p>
       <div className="conflict-list">
@@ -713,7 +714,7 @@ function DramaticList({ rows, total }: { rows: ConflictRow[]; total: number }) {
         </Link>
       ))}
       {total > shown.length ? (
-        <Link to="/conflicts?tab=disposition" className="assert-line">
+        <Link to="/conflicts?dramatic=true" className="assert-line">
           <span className="assert-val hint">
             all {fmtInt(total)} in the conflict corpus →
           </span>
