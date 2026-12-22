@@ -132,7 +132,7 @@ const COLUMNS: Column<FamousPlanet>[] = [
   { key: "period", header: "Period (d)", num: true, render: (p) => fmtNum(p.period_days) },
   {
     key: "facility",
-    header: "Discovered by",
+    header: "Discovery facility",
     render: (p) =>
       p.disc_facility ? (
         <span className="planets__found" title={p.disc_facility}>

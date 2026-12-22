@@ -79,11 +79,10 @@ export function About() {
             planet radius, 1% for the orbital period, 5% for host effective temperature (Kane 2014 — a
             ~5% Teff error shifts the habitable-zone boundary ~10%, so HZ membership can flip). A
             source that holds several publications keeps their full range. A transit measures a planet
-            against its star, so a new size for the star moves the planet&rsquo;s radius too, and in
-            about half of the radius conflicts that explains most of the gap. When TESS sees two
-            transits far apart, the time between them is a whole number of orbits, and nobody can yet
-            say how many. So where the longest period is a whole number of the shortest, the list says
-            how many times it is.
+            against its star, so a new size for the star moves the planet&rsquo;s radius too, and
+            often that explains most of the gap. When TESS sees two transits far apart, the time
+            between them is a whole number of orbits, and nobody can yet say how many. So where the
+            longest period is a whole number of the shortest, the list says how many times it is.
           </p>
           <p>
             Only values that a source gives outright take part. Where no publication gives a
@@ -92,10 +91,10 @@ export function About() {
             these are shown and labeled for what they are, and none of them counts as a disagreement.
           </p>
           <p>
-            Mass, orbit size, host mass and distance are listed with their sources and compared for
-            no planet. For one found by microlensing, several published solutions far apart often
-            fit the same event, which is one measurement with more than one reading, not two
-            archives at odds.
+            Mass, orbit size, host mass and distance are listed with their sources, but not compared.
+            For a planet found by microlensing, several published solutions far apart often fit the
+            same event, which is one measurement with more than one reading, not two archives at
+            odds. No rule here tells the two cases apart yet, so these four count for no planet.
           </p>
           <p>
             Three kinds of value are shown and do not count either: one that the Archive copied from

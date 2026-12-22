@@ -41,8 +41,8 @@ export const CONFLICT_TABS: ConflictTab[] = [
     headline:
       "The same planet, its radius more than 10% apart between sources, the widest gap first. At " +
       "the top are fits that went wrong in automatic catalogs: one gives Kepler-444 e, half the " +
-      "size of Earth, 86.5 Earth radii. In about half of the list the gap is the star's: a transit " +
-      "measures the planet against its star, and the sources give the star different sizes.",
+      "size of Earth, 86.5 Earth radii. Often the gap is the star's: a transit measures the planet " +
+      "against its star, and the sources give the star different sizes.",
     row: ["planet", "planets"],
     unit: "R⊕",
   },

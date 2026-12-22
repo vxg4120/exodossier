@@ -231,9 +231,9 @@ def generate_report(conn) -> str:
     out.append("\n## 2. Same candidate, conflicting planet radius (> 10% across sources)\n\n")
     out.append(
         f"Count: **{len(radius_conf):,}** candidates. The widest are failed fits in automatic "
-        "catalogs. In about half of all of them the gap is the star's: a transit measures the "
-        "planet against its star, and the sources give the star different sizes. A gap that "
-        "crosses 1.6 Earth radii decides between a rocky planet and a small Neptune.\n\n"
+        "catalogs. Often the gap is the star's: a transit measures the planet against its star, "
+        "and the sources give the star different sizes. A gap that crosses 1.6 Earth radii "
+        "decides between a rocky planet and a small Neptune.\n\n"
     )
     out.append(_md_table(["candidate", "host", "disposition", "spread", "R_Earth by source"],
                          planets(radius_conf)))

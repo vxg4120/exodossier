@@ -156,7 +156,7 @@ def test_one_reference_shows_its_value_alone_and_values_without_citations_are_co
 
 
 def test_a_cell_names_each_kind_of_value_it_holds():
-    """51 Peg b's radius: one paper measured it, the composite worked it out from the mass."""
+    """51 Peg b's radius: one paper gives it, the composite worked it out from the mass."""
     def cell(attribute, *claims):
         facts = _facts(claims=[_claim(attribute, *c[:2], qualifier=c[2]) for c in claims],
                        ps_references={}, conflict_attributes=[])
