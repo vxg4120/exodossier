@@ -105,7 +105,9 @@ MCP server in [`mcp/`](mcp/README.md) exposes the same graph to agents as eight 
 
 CI (`.github/workflows/ci.yml`) runs ruff and the network-free unit tests, a Postgres 16 job that
 migrates the schema and runs the full suite (tests marked `graph` need a built catalog and skip on
-the empty database), and the web build.
+the empty database), and the web build. A last job builds the Docker image, starts it with its own
+command on an empty database and runs the nightly's steps in it, because that image is what the
+server runs.
 
 The image brings the database up to date before it serves (`python scripts/migrate.py --wait 60`),
 so `docker compose up -d --build` is the whole deploy. The first nightly refresh after it fills any
