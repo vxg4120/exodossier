@@ -217,7 +217,7 @@ def test_the_list_the_dossier_and_the_report_agree_on_what_is_a_disagreement(emp
 
 @pytest.mark.db
 def test_masses_and_distances_are_shown_and_not_flagged(empty_catalog):
-    """A microlensing planet often has several published solutions, a factor of two apart or more."""
+    """A microlensing planet often has several published solutions, a factor of two apart."""
     row = {**PLANET, "tic_id": "", "discoverymethod": "Microlensing", "pl_bmassprov": "Mass"}
     land(empty_catalog, "ps", {**row, "pl_bmasse": "3", "sy_dist": "4000", "pl_refname": DOE},
          {**row, "pl_bmasse": "9", "sy_dist": "7000", "pl_refname": ROE})
