@@ -247,3 +247,21 @@ def test_every_migration_can_run_inside_one_transaction():
         sql = re.sub(r"--[^\n]*", "", path.read_text())
         assert not re.search(r"\b(CONCURRENTLY|VACUUM|COMMIT|ROLLBACK|BEGIN\s*;)", sql, re.I), (
             path.name)
+
+
+def test_a_new_column_of_the_graph_comes_with_its_statistics():
+    """Until a table is analyzed the planner takes a new column for 99.5% filled, and the lists of
+    disagreements, which read 700,000 claims, become too slow to answer until the next rebuild."""
+    graph = {"star", "candidate", "entity_identifier", "source_assertion"}
+    widened = {}
+    for path in sorted(migrate.MIGRATIONS_DIR.glob("*.sql")):
+        sql = re.sub(r"--[^\n]*", "", path.read_text())
+        if "0008" > path.name:
+            continue  # applied everywhere long before anybody looked at this
+        got = {t for t, does in re.findall(r"ALTER TABLE (?:ONLY )?(\w+)([^;]*);", sql)
+               if "ADD COLUMN" in does} & graph
+        analyzed = {t for tables in re.findall(r"\bANALYZE ([^;]+);", sql)
+                    for t in re.findall(r"\w+", tables)}
+        assert got <= analyzed, f"{path.name}: ANALYZE {', '.join(sorted(got - analyzed))}"
+        widened[path.name[:4]] = got
+    assert widened["0008"] and widened["0012"], "the search for ALTER TABLE finds nothing"
