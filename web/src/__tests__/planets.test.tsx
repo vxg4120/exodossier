@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { StaticRouter } from "react-router-dom/server";
 import type { FamousPlanet, FamousPlanetsResponse } from "../api/types";
 import fixture from "../api/fixtures/famous.json";
-import { PlanetList, rangeText } from "../views/Planets";
+import { NamedPlanets, PlanetList, rangeText } from "../views/Planets";
 import { TargetCard } from "../views/Target";
 import { famousEntry } from "../lib/famous";
 import targets from "../api/fixtures/targets.json";
@@ -41,6 +41,21 @@ describe("famous planets list", () => {
   it("links each row to the path the API gave", () => {
     const html = render(<PlanetList planets={data.planets} />);
     for (const p of data.planets) expect(html).toContain(`href="${p.path}"`);
+  });
+
+  it("lists the planets with a name of their own under that name", () => {
+    const html = render(
+      <NamedPlanets
+        planets={[
+          { name: "Dimidium", planet: "51 Peg b", host: "51 Peg", host_name: "Helvetios", path: "/target/51%20Peg%20b" },
+          { name: "Smertrios", planet: "HD 149026 b", host: "HD 149026", host_name: null, path: "/target/HD%20149026%20b" },
+        ]}
+      />,
+    );
+    expect(html).toContain("2 planets");
+    const items = [...html.matchAll(/<li>(.*?)<\/li>/g)].map((m) => m[1].replace(/<[^>]+>/g, "|"));
+    expect(items).toEqual(["|Dimidium||51 Peg b, around Helvetios|", "|Smertrios||HD 149026 b|"]);
+    expect(html).toContain('href="/target/51%20Peg%20b"');
   });
 
   it("shows the radius range only when the API sent one", () => {

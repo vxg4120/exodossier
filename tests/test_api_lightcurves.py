@@ -386,7 +386,7 @@ def test_results_survive_the_graph_rebuild(planted, lc_db):
     assert s["gold_planets"]["recovered"] == 1
     gone = client.get("/api/lightcurves/results", params={"limit": 200}).json()["rows"]
     assert len(gone) == 6 and all(r["candidate_id"] is None for r in gone)
-    assert {r["name"] for r in gone} >= {"TOI-9001.01"}  # renders without a link
+    assert {r["name"] for r in gone} >= {"TOI 9001.01"}  # renders without a link
 
     # The rebuild re-inserts the planet; push the identity past the old ids so it gets a new one.
     with lc_db.cursor() as cur:

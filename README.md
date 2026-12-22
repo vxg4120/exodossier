@@ -78,7 +78,10 @@ copy disagrees.
   candidate queue, the conflict corpus and the dramatic cases, then the graph under the hood.
 - **Search (`/search`)** — find a planet by its name, its host's name or a TIC, TOI, CTOI, KOI or
   KIC number, however it is written: `Kepler-452b`, `TOI-700.02`, `51 Pegasi b` (the rules are in
-  `api/spellings.py`, and the same ones open `/target/…` and answer the MCP tools).
+  `api/spellings.py`, and the same ones open `/target/…` and answer the MCP tools). The planets and
+  stars with a name of their own are found by it too: `Poltergeist` is PSR B1257+12 c.
+  `scripts/collect_proper_names.py` reads those names from NASA's archive into
+  `identity/proper_names.json`; run it again when the IAU has named more.
 - **Target (`/target/:id`)** — one candidate and its host: the identifier crosswalk with links to
   the archives' own pages, what every source asserts about each attribute (the who-says-what table:
   each value with its paper, the claims drawn on one axis, all of it as a CSV file), where they
@@ -87,6 +90,8 @@ copy disagrees.
 - **Conflicts (`/conflicts`)** — the browsable corpus: disposition, planet-radius, orbital-period and
   host Teff disagreements, every row linking to the target. A field finds a planet or a host in a
   list, and the rows it leaves can be downloaded as CSV.
+- **Famous planets (`/planets`)** — the planets people search for by name and what each archive
+  says about them, and every planet that has a name of its own.
 - **Light curves (`/lightcurves`)** — the pipeline's transit-recovery results, graded against the
   catalog period.
 - **Follow-up (`/followup`)** — for a candidate you want to confirm from the ground, which tracked

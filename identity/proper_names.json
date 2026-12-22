@@ -1,0 +1,983 @@
+{
+ "read": "2026-12-22",
+ "planets": {
+  "14 And b": [
+   "Spe"
+  ],
+  "18 Del b": [
+   "Arion"
+  ],
+  "42 Dra b": [
+   "Orbitar"
+  ],
+  "47 UMa b": [
+   "Taphao Thong"
+  ],
+  "47 UMa c": [
+   "Taphao Kaew"
+  ],
+  "51 Peg b": [
+   "Dimidium"
+  ],
+  "55 Cnc b": [
+   "Galileo"
+  ],
+  "55 Cnc c": [
+   "Brahe"
+  ],
+  "55 Cnc d": [
+   "Lipperhey",
+   "Lippershey"
+  ],
+  "55 Cnc e": [
+   "Janssen"
+  ],
+  "55 Cnc f": [
+   "Harriot"
+  ],
+  "8 UMi b": [
+   "Halla"
+  ],
+  "BD+14 4559 b": [
+   "Pirx"
+  ],
+  "BD-17 63 b": [
+   "Finlay"
+  ],
+  "GJ 1214 b": [
+   "Enaiposha"
+  ],
+  "GJ 3470 b": [
+   "Phailinsiam"
+  ],
+  "GJ 367 b": [
+   "Tahay"
+  ],
+  "GJ 436 b": [
+   "Awohali"
+  ],
+  "GJ 486 b": [
+   "Su"
+  ],
+  "HAT-P-12 b": [
+   "Puli"
+  ],
+  "HAT-P-14 b": [
+   "Sissi"
+  ],
+  "HAT-P-15 b": [
+   "Tryzub"
+  ],
+  "HAT-P-2 b": [
+   "Magor"
+  ],
+  "HAT-P-21 b": [
+   "Bambaruush"
+  ],
+  "HAT-P-23 b": [
+   "Jebus"
+  ],
+  "HAT-P-26 b": [
+   "Guataubá"
+  ],
+  "HAT-P-29 b": [
+   "Surt"
+  ],
+  "HAT-P-3 b": [
+   "Teberda"
+  ],
+  "HAT-P-34 b": [
+   "Ġgantija"
+  ],
+  "HAT-P-36 b": [
+   "Bran"
+  ],
+  "HAT-P-38 b": [
+   "Hiisi"
+  ],
+  "HAT-P-40 b": [
+   "Vytis"
+  ],
+  "HAT-P-42 b": [
+   "Iolaus"
+  ],
+  "HAT-P-5 b": [
+   "Kráľomoc"
+  ],
+  "HAT-P-6 b": [
+   "Nachtwacht"
+  ],
+  "HAT-P-9 b": [
+   "Alef"
+  ],
+  "HATS-72 b": [
+   "Zembretta"
+  ],
+  "HD 100655 b": [
+   "Sazum"
+  ],
+  "HD 100777 b": [
+   "Laligurans"
+  ],
+  "HD 102117 b": [
+   "Leklsullun"
+  ],
+  "HD 102195 b": [
+   "Lete"
+  ],
+  "HD 102956 b": [
+   "Isagel"
+  ],
+  "HD 104985 b": [
+   "Meztli"
+  ],
+  "HD 108147 b": [
+   "Tumearandu"
+  ],
+  "HD 109246 b": [
+   "Fold"
+  ],
+  "HD 117618 b": [
+   "Noifasui"
+  ],
+  "HD 118203 b": [
+   "Staburags"
+  ],
+  "HD 130322 b": [
+   "Eiger"
+  ],
+  "HD 131496 b": [
+   "Madriu"
+  ],
+  "HD 136418 b": [
+   "Awasis"
+  ],
+  "HD 137388 b": [
+   "Kererū"
+  ],
+  "HD 145457 b": [
+   "Chura"
+  ],
+  "HD 148427 b": [
+   "Tondra"
+  ],
+  "HD 149026 b": [
+   "Smertrios"
+  ],
+  "HD 149143 b": [
+   "Riosar"
+  ],
+  "HD 1502 b": [
+   "Indépendance"
+  ],
+  "HD 152581 b": [
+   "Ganja"
+  ],
+  "HD 153950 b": [
+   "Trimobe"
+  ],
+  "HD 156411 b": [
+   "Sumajmajta"
+  ],
+  "HD 160691 b": [
+   "Quijote"
+  ],
+  "HD 160691 c": [
+   "Dulcinea"
+  ],
+  "HD 160691 d": [
+   "Rocinante"
+  ],
+  "HD 160691 e": [
+   "Sancho"
+  ],
+  "HD 16175 b": [
+   "Abol"
+  ],
+  "HD 164604 b": [
+   "Caleuche"
+  ],
+  "HD 168746 b": [
+   "Onasilos"
+  ],
+  "HD 17156 b": [
+   "Mulchatna"
+  ],
+  "HD 173416 b": [
+   "Wangshu"
+  ],
+  "HD 175541 b": [
+   "Kavian"
+  ],
+  "HD 179949 b": [
+   "Mastika"
+  ],
+  "HD 181342 b": [
+   "Dopere"
+  ],
+  "HD 181720 b": [
+   "Toge"
+  ],
+  "HD 18742 b": [
+   "Bagan"
+  ],
+  "HD 192263 b": [
+   "Beirut"
+  ],
+  "HD 192699 b": [
+   "Khomsa"
+  ],
+  "HD 205739 b": [
+   "Samagiya"
+  ],
+  "HD 206610 b": [
+   "Naron"
+  ],
+  "HD 208487 b": [
+   "Mintome"
+  ],
+  "HD 20868 b": [
+   "Baiduri"
+  ],
+  "HD 212771 b": [
+   "Victoriapeak"
+  ],
+  "HD 218566 b": [
+   "Ugarit"
+  ],
+  "HD 221287 b": [
+   "Pipitea"
+  ],
+  "HD 224693 b": [
+   "Xólotl"
+  ],
+  "HD 23079 b": [
+   "Guarani"
+  ],
+  "HD 231701 b": [
+   "Babylonia"
+  ],
+  "HD 28678 b": [
+   "Tassili"
+  ],
+  "HD 30856 b": [
+   "Nakanbé"
+  ],
+  "HD 32518 b": [
+   "Neri"
+  ],
+  "HD 38283 b": [
+   "Yanyan"
+  ],
+  "HD 4208 b": [
+   "Xolotlan"
+  ],
+  "HD 43197 b": [
+   "Equiano"
+  ],
+  "HD 45350 b": [
+   "Peitruss"
+  ],
+  "HD 45652 b": [
+   "Viriato"
+  ],
+  "HD 48265 b": [
+   "Naqaỹa"
+  ],
+  "HD 49674 b": [
+   "Eburonia"
+  ],
+  "HD 52265 b": [
+   "Cayahuanca"
+  ],
+  "HD 62509 b": [
+   "Thestias"
+  ],
+  "HD 63454 b": [
+   "Ibirapitá"
+  ],
+  "HD 63765 b": [
+   "Yvaga"
+  ],
+  "HD 6434 b": [
+   "Eyeke"
+  ],
+  "HD 68988 b": [
+   "Albmi"
+  ],
+  "HD 7199 b": [
+   "Hairu"
+  ],
+  "HD 73534 b": [
+   "Drukyul"
+  ],
+  "HD 75898 b": [
+   "Veles"
+  ],
+  "HD 81688 b": [
+   "Arkas"
+  ],
+  "HD 82886 b": [
+   "Arber"
+  ],
+  "HD 83443 b": [
+   "Buru"
+  ],
+  "HD 85390 b": [
+   "Madalitso"
+  ],
+  "HD 8574 b": [
+   "Bélisama"
+  ],
+  "HD 86081 b": [
+   "Santamasa"
+  ],
+  "HD 93083 b": [
+   "Melquíades"
+  ],
+  "HD 95086 b": [
+   "Levantes"
+  ],
+  "HD 96063 b": [
+   "Ramajay"
+  ],
+  "HD 98219 b": [
+   "Ixbalanque"
+  ],
+  "HD 99109 b": [
+   "Perwana"
+  ],
+  "HIP 12961 b": [
+   "Aumatex"
+  ],
+  "HIP 65426 b": [
+   "Najsakopajk"
+  ],
+  "HIP 79431 b": [
+   "Barajeel"
+  ],
+  "L 168-9 b": [
+   "Qingluan"
+  ],
+  "LHS 3844 b": [
+   "Kua'kua"
+  ],
+  "LTT 9779 b": [
+   "Cuancoá"
+  ],
+  "PSR B1257+12 b": [
+   "Draugr"
+  ],
+  "PSR B1257+12 c": [
+   "Poltergeist"
+  ],
+  "PSR B1257+12 d": [
+   "Phobetor"
+  ],
+  "TrES-3 b": [
+   "Umbäässa"
+  ],
+  "WASP-121 b": [
+   "Tylos"
+  ],
+  "WASP-13 b": [
+   "Cruinlagh"
+  ],
+  "WASP-15 b": [
+   "Asye"
+  ],
+  "WASP-161 b": [
+   "Isli"
+  ],
+  "WASP-166 b": [
+   "Catalineta"
+  ],
+  "WASP-17 b": [
+   "Ditsö"
+  ],
+  "WASP-19 b": [
+   "Banksia"
+  ],
+  "WASP-21 b": [
+   "Bendida"
+  ],
+  "WASP-22 b": [
+   "Koyopa̕"
+  ],
+  "WASP-32 b": [
+   "Viculus"
+  ],
+  "WASP-34 b": [
+   "Haik"
+  ],
+  "WASP-38 b": [
+   "Iztok"
+  ],
+  "WASP-39 b": [
+   "Bocaprins"
+  ],
+  "WASP-43 b": [
+   "Astrolábos"
+  ],
+  "WASP-50 b": [
+   "Maeping"
+  ],
+  "WASP-52 b": [
+   "Göktürk"
+  ],
+  "WASP-6 b": [
+   "Boinayel"
+  ],
+  "WASP-60 b": [
+   "Vlasina"
+  ],
+  "WASP-62 b": [
+   "Krotoa"
+  ],
+  "WASP-63 b": [
+   "Regoč"
+  ],
+  "WASP-64 b": [
+   "Agouto"
+  ],
+  "WASP-69 b": [
+   "Makombé"
+  ],
+  "WASP-71 b": [
+   "Tanzanite"
+  ],
+  "WASP-72 b": [
+   "Cuptor"
+  ],
+  "WASP-79 b": [
+   "Pollera"
+  ],
+  "WASP-80 b": [
+   "Wadirum"
+  ],
+  "WD 0806-661 b": [
+   "Ahra"
+  ],
+  "XO-1 b": [
+   "Negoiu"
+  ],
+  "XO-4 b": [
+   "Hämarik"
+  ],
+  "XO-5 b": [
+   "Makropulos"
+  ],
+  "eps Eri b": [
+   "AEgir"
+  ],
+  "eps Tau b": [
+   "Amateru"
+  ],
+  "gam Cep b": [
+   "Tadmor"
+  ],
+  "iot Dra b": [
+   "Hypatia"
+  ],
+  "ups And b": [
+   "Saffar"
+  ],
+  "ups And c": [
+   "Samh"
+  ],
+  "ups And d": [
+   "Majriti"
+  ],
+  "xi Aql b": [
+   "Fortitudo"
+  ]
+ },
+ "stars": {
+  "14 And": [
+   "Veritate"
+  ],
+  "18 Del": [
+   "Musica"
+  ],
+  "42 Dra": [
+   "Fafnir"
+  ],
+  "47 UMa": [
+   "Chalawan"
+  ],
+  "51 Peg": [
+   "Helvetios"
+  ],
+  "55 Cnc": [
+   "Copernicus"
+  ],
+  "8 UMi": [
+   "Baekdu"
+  ],
+  "BD+14 4559": [
+   "Solaris"
+  ],
+  "BD-17 63": [
+   "Felixvarela"
+  ],
+  "GJ 1214": [
+   "Orkaria"
+  ],
+  "GJ 273": [
+   "Luyten's star"
+  ],
+  "GJ 3470": [
+   "Kaewkosin"
+  ],
+  "GJ 367": [
+   "Añañuca"
+  ],
+  "GJ 436": [
+   "Noquisi"
+  ],
+  "GJ 486": [
+   "Gar"
+  ],
+  "HAT-P-12": [
+   "Komondor"
+  ],
+  "HAT-P-14": [
+   "Franz"
+  ],
+  "HAT-P-15": [
+   "Berehinya"
+  ],
+  "HAT-P-2": [
+   "Hunor"
+  ],
+  "HAT-P-21": [
+   "Mazalaai"
+  ],
+  "HAT-P-23": [
+   "Moriah"
+  ],
+  "HAT-P-26": [
+   "Guahayona"
+  ],
+  "HAT-P-29": [
+   "Muspelheim"
+  ],
+  "HAT-P-3": [
+   "Dombay"
+  ],
+  "HAT-P-34": [
+   "Sansuna"
+  ],
+  "HAT-P-36": [
+   "Tuiren"
+  ],
+  "HAT-P-38": [
+   "Horna"
+  ],
+  "HAT-P-40": [
+   "Taika"
+  ],
+  "HAT-P-42": [
+   "Lerna"
+  ],
+  "HAT-P-5": [
+   "Chasoň"
+  ],
+  "HAT-P-6": [
+   "Sterrennacht"
+  ],
+  "HAT-P-9": [
+   "Tevel"
+  ],
+  "HATS-72": [
+   "Zembra"
+  ],
+  "HD 100655": [
+   "Formosa"
+  ],
+  "HD 100777": [
+   "Sagarmatha"
+  ],
+  "HD 102117": [
+   "Uklun"
+  ],
+  "HD 102195": [
+   "Flegetonte"
+  ],
+  "HD 102956": [
+   "Aniara"
+  ],
+  "HD 104985": [
+   "Tonatiuh"
+  ],
+  "HD 108147": [
+   "Tupâ"
+  ],
+  "HD 109246": [
+   "Funi"
+  ],
+  "HD 117618": [
+   "Dofida"
+  ],
+  "HD 118203": [
+   "Liesma"
+  ],
+  "HD 130322": [
+   "Mönch"
+  ],
+  "HD 131496": [
+   "Arcalís"
+  ],
+  "HD 136418": [
+   "Nikawiy"
+  ],
+  "HD 137388": [
+   "Karaka"
+  ],
+  "HD 145457": [
+   "Kamuy"
+  ],
+  "HD 148427": [
+   "Timir"
+  ],
+  "HD 149026": [
+   "Ogma"
+  ],
+  "HD 149143": [
+   "Rosalíadecastro"
+  ],
+  "HD 1502": [
+   "Citadelle"
+  ],
+  "HD 152581": [
+   "Mahsati"
+  ],
+  "HD 153950": [
+   "Rapeto"
+  ],
+  "HD 156411": [
+   "Inquill"
+  ],
+  "HD 160691": [
+   "Cervantes"
+  ],
+  "HD 16175": [
+   "Buna"
+  ],
+  "HD 164604": [
+   "Pincoya"
+  ],
+  "HD 168746": [
+   "Alasia"
+  ],
+  "HD 17156": [
+   "Nushagak"
+  ],
+  "HD 173416": [
+   "Xihe"
+  ],
+  "HD 175541": [
+   "Kaveh"
+  ],
+  "HD 179949": [
+   "Gumala"
+  ],
+  "HD 181342": [
+   "Belel"
+  ],
+  "HD 181720": [
+   "Sika"
+  ],
+  "HD 18742": [
+   "Ayeyarwady"
+  ],
+  "HD 192263": [
+   "Phoenicia"
+  ],
+  "HD 192699": [
+   "Chechia"
+  ],
+  "HD 205739": [
+   "Sāmaya"
+  ],
+  "HD 206610": [
+   "Bosona"
+  ],
+  "HD 208487": [
+   "Itonda"
+  ],
+  "HD 20868": [
+   "Intan"
+  ],
+  "HD 212771": [
+   "Lionrock"
+  ],
+  "HD 218566": [
+   "Ebla"
+  ],
+  "HD 221287": [
+   "Poerava"
+  ],
+  "HD 224693": [
+   "Axólotl"
+  ],
+  "HD 23079": [
+   "Tupi"
+  ],
+  "HD 231701": [
+   "Uruk"
+  ],
+  "HD 26965": [
+   "Keid"
+  ],
+  "HD 28678": [
+   "Hoggar"
+  ],
+  "HD 30856": [
+   "Mouhoun"
+  ],
+  "HD 32518": [
+   "Mago"
+  ],
+  "HD 38283": [
+   "Bubup"
+  ],
+  "HD 4208": [
+   "Cocibolca"
+  ],
+  "HD 43197": [
+   "Amadioha"
+  ],
+  "HD 45350": [
+   "Lucilinburhuc"
+  ],
+  "HD 45652": [
+   "Lusitânia"
+  ],
+  "HD 48265": [
+   "Nosaxa"
+  ],
+  "HD 49674": [
+   "Nervia"
+  ],
+  "HD 52265": [
+   "Citalá"
+  ],
+  "HD 62509": [
+   "Pollux"
+  ],
+  "HD 63454": [
+   "Ceibo"
+  ],
+  "HD 63765": [
+   "Tapecue"
+  ],
+  "HD 6434": [
+   "Nenque"
+  ],
+  "HD 68988": [
+   "Násti"
+  ],
+  "HD 7199": [
+   "Emiw"
+  ],
+  "HD 73534": [
+   "Gakyid"
+  ],
+  "HD 75898": [
+   "Stribor"
+  ],
+  "HD 81688": [
+   "Intercrus"
+  ],
+  "HD 82886": [
+   "Illyrian"
+  ],
+  "HD 83443": [
+   "Kalausi"
+  ],
+  "HD 85390": [
+   "Natasha"
+  ],
+  "HD 8574": [
+   "Bélénos"
+  ],
+  "HD 86081": [
+   "Bibhā"
+  ],
+  "HD 93083": [
+   "Macondo"
+  ],
+  "HD 95086": [
+   "Aiolos"
+  ],
+  "HD 96063": [
+   "Dingolay"
+  ],
+  "HD 98219": [
+   "Hunahpu"
+  ],
+  "HD 99109": [
+   "Shama"
+  ],
+  "HIP 12961": [
+   "Koeia"
+  ],
+  "HIP 65426": [
+   "Matza"
+  ],
+  "HIP 79431": [
+   "Sharjah"
+  ],
+  "Kapteyn": [
+   "Kapteyn's star"
+  ],
+  "L 168-9": [
+   "Danfeng"
+  ],
+  "LHS 3844": [
+   "Batsũ̀"
+  ],
+  "LTT 9779": [
+   "Uúba"
+  ],
+  "PSR B1257+12": [
+   "Lich"
+  ],
+  "Proxima Cen": [
+   "Proxima Centauri"
+  ],
+  "TrES-3": [
+   "Pipoltr"
+  ],
+  "WASP-121": [
+   "Dilmun"
+  ],
+  "WASP-13": [
+   "Gloas"
+  ],
+  "WASP-15": [
+   "Nyamien"
+  ],
+  "WASP-161": [
+   "Tislit"
+  ],
+  "WASP-166": [
+   "Filetdor"
+  ],
+  "WASP-17": [
+   "Dìwö"
+  ],
+  "WASP-19": [
+   "Wattle"
+  ],
+  "WASP-21": [
+   "Tangra"
+  ],
+  "WASP-22": [
+   "Tojil"
+  ],
+  "WASP-32": [
+   "Parumleo"
+  ],
+  "WASP-34": [
+   "Amansinaya"
+  ],
+  "WASP-38": [
+   "Irena"
+  ],
+  "WASP-39": [
+   "Malmok"
+  ],
+  "WASP-43": [
+   "Gnomon"
+  ],
+  "WASP-50": [
+   "Chaophraya"
+  ],
+  "WASP-52": [
+   "Anadolu"
+  ],
+  "WASP-6": [
+   "Márohu"
+  ],
+  "WASP-60": [
+   "Morava"
+  ],
+  "WASP-62": [
+   "Naledi"
+  ],
+  "WASP-63": [
+   "Kosjenka"
+  ],
+  "WASP-64": [
+   "Atakoraka"
+  ],
+  "WASP-69": [
+   "Wouri"
+  ],
+  "WASP-71": [
+   "Mpingo"
+  ],
+  "WASP-72": [
+   "Diya"
+  ],
+  "WASP-79": [
+   "Montuno"
+  ],
+  "WASP-80": [
+   "Petra"
+  ],
+  "WD 0806-661": [
+   "Maru"
+  ],
+  "XO-1": [
+   "Moldoveanu"
+  ],
+  "XO-4": [
+   "Koit"
+  ],
+  "XO-5": [
+   "Absolutno"
+  ],
+  "alf Ari": [
+   "Hamal"
+  ],
+  "alf Cen A": [
+   "Rigil Kentaurus"
+  ],
+  "alf Tau": [
+   "Aldebaran"
+  ],
+  "bet UMi": [
+   "Kochab"
+  ],
+  "eps Eri": [
+   "Ran"
+  ],
+  "eps Tau": [
+   "Ain"
+  ],
+  "gam Cep": [
+   "Errai"
+  ],
+  "gam1 Leo": [
+   "Algieba"
+  ],
+  "iot Dra": [
+   "Edasich"
+  ],
+  "mu Leo": [
+   "Rasalas"
+  ],
+  "omi UMa": [
+   "Muscida"
+  ],
+  "ups And": [
+   "Titawin"
+  ],
+  "xi Aql": [
+   "Libertas"
+  ]
+ }
+}

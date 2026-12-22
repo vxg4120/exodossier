@@ -100,11 +100,13 @@ class Reading(NamedTuple):
 
 
 # The hyphens and apostrophes that web pages and phones put in place of the plain ones, and
-# characters nobody sees: a soft hyphen, a zero-width blank, a word joiner, a byte-order mark.
+# characters nobody sees: a soft hyphen, a zero-width blank, a word joiner, a byte-order mark. And
+# the one letter of a planet's name that is two in NASA's: Ægir is AEgir there (eps Eri b).
 _PLAIN = (
     dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"), "-")
     | dict.fromkeys(map(ord, "\u2018\u2019\u02bc\u2032"), "'")
     | dict.fromkeys(map(ord, "\u00ad\u200b\u2060\ufeff"))
+    | {ord("Æ"): "AE", ord("æ"): "ae"}
 )
 
 

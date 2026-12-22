@@ -38,6 +38,9 @@ export interface SearchResult {
   host: string;
   tic_id: string | null;
   disposition: string | null;
+  /** The name or number that was found, when the row shows it nowhere else: Poltergeist for
+      PSR B1257+12 c. An older API leaves it out. */
+  found_as?: string | null;
 }
 
 export interface SearchResponse {
@@ -442,6 +445,17 @@ export interface FamousPlanetsResponse {
   planets: FamousPlanet[];
   /** List names that did not resolve. Kept for the logs; the UI shows them nowhere. */
   missing: string[];
+  /** The planets with a name of their own, by that name. An older API leaves it out. */
+  named?: NamedPlanet[];
+}
+
+/** Dimidium is 51 Peg b, and its star, 51 Peg, is Helvetios. */
+export interface NamedPlanet {
+  name: string;
+  planet: string;
+  host: string;
+  host_name: string | null;
+  path: string;
 }
 
 /* ---- the Nancy Grace Roman Space Telescope (/api/roman; api/roman.py) ---------------------- */

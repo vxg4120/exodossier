@@ -85,6 +85,13 @@ export function Target() {
   );
 }
 
+/** What a planet or its star is called besides its place in a catalog: Dimidium for 51 Peg b,
+    Helvetios for 51 Peg. One planet has two, of which one began as a misspelling. */
+function properNames(identifiers: Identifier[], owner: Identifier["owner"]): string {
+  const names = identifiers.filter((i) => i.owner === owner && i.id_type === "proper_name");
+  return [...new Set(names.map((i) => i.id_value))].sort().join(" or ");
+}
+
 /** The dossier itself, with the link back to /planets when the target is on the famous list.
     Exported for its unit test. */
 export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: FamousPlanet }) {
@@ -93,6 +100,8 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
   const nConflict = detail.conflict_attributes.length;
   const crosswalk = useMemo(() => groupBySource(detail.identifiers), [detail.identifiers]);
   const elsewhere = archiveLinks(detail);
+  const called = properNames(detail.identifiers, "candidate");
+  const hostCalled = properNames(detail.identifiers, "star");
   const discovered = discoveredLine(detail.discovery);
   const only = onlySource(detail.attributes);
   // what the verdict on the badge leaves out: that NASA has dropped the planet, or what an unusual
@@ -132,8 +141,14 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
       <div className={`idhead${nConflict > 0 ? " is-conflict" : ""}`}>
         <div>
           <h1 className="idhead__name">{candidate.name}</h1>
+          {called ? (
+            <div className="idhead__host">
+              also called <span className="mono-hi">{called}</span>
+            </div>
+          ) : null}
           <div className="idhead__host">
             host <span className="mono-hi">{star.name}</span>
+            {hostCalled ? `, also called ${hostCalled}` : null}
             {/* most hosts of a candidate have no other name than their TIC number */}
             {star.tic_id && star.name !== `TIC ${star.tic_id}` ? (
               <span className="muted"> · TIC {star.tic_id}</span>

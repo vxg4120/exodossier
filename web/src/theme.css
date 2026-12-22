@@ -1033,6 +1033,20 @@ button {
 .planets__archives {
   flex-wrap: nowrap;
 }
+.named {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  columns: 220px;
+  column-gap: 24px;
+}
+.named li {
+  break-inside: avoid;
+  padding: 5px 0;
+}
+.named .hint {
+  display: block;
+}
 
 /* =============================================================================
    Search + results

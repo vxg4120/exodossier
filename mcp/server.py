@@ -93,9 +93,9 @@ def _bad_page(limit: Any, offset: Any) -> dict[str, Any] | None:
 def search_targets(query: str, limit: int = 25) -> dict[str, Any]:
     """The planets and candidates that a TIC / TOI / CTOI / KOI number, a planet name or a host name
     finds, one row each, exact matches first. Names and numbers are read the way people write them
-    ("Kepler-452b", "TOI-700.01", "KOI-752.01", "51 Pegasi b"). A star finds every candidate it
-    hosts. ``preferred_id`` is the id to keep and to pass on. Returns
-    ``{query, count, results}``."""
+    ("Kepler-452b", "TOI-700.01", "KOI-752.01", "51 Pegasi b", "Poltergeist"). A star finds every
+    candidate it hosts. ``preferred_id`` is the id to keep and to pass on, and ``found_as`` the name
+    that matched when the row shows another. Returns ``{query, count, results}``."""
     if not isinstance(limit, int) or not 1 <= limit <= MAX_LIMIT:
         return _bad_argument("limit", limit, f"an integer from 1 to {MAX_LIMIT}")
     with _ro_db() as db:

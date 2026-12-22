@@ -143,6 +143,7 @@ export function Results({
           <Link to={planetPath(r, r.target)} className="result-row">
             <span className="result-row__name">{r.target}</span>
             <span className="result-row__meta">
+              {r.found_as ? `found as ${r.found_as} · ` : null}
               <span className="muted">{r.host}</span>
               {/* most hosts of a candidate have no other name than their TIC number */}
               {r.tic_id && r.host !== `TIC ${r.tic_id}` ? (

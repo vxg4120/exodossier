@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { getFamousPlanets } from "../api/client";
-import type { FamousPlanet, FamousPlanetsResponse } from "../api/types";
+import type { FamousPlanet, FamousPlanetsResponse, NamedPlanet } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { attributeLabel } from "../lib/attributes";
 import { DASH, fmtNum } from "../lib/format";
@@ -34,12 +34,41 @@ export function Planets() {
 
       <Async state={famous} loadingLabel="Reading the archives" loadingRows={8}>
         {(data) => (
-          <Panel title="Planets" meta={countLabel(data.planets.length)} flush>
-            <PlanetList planets={data.planets} />
-          </Panel>
+          <div className="stack">
+            <Panel title="Planets" meta={countLabel(data.planets.length)} flush>
+              <PlanetList planets={data.planets} />
+            </Panel>
+            {data.named?.length ? <NamedPlanets planets={data.named} /> : null}
+          </div>
         )}
       </Async>
     </div>
+  );
+}
+
+/** The planets that have a name besides their place in a catalog. Exported for its unit test. */
+export function NamedPlanets({ planets }: { planets: NamedPlanet[] }) {
+  return (
+    <Panel title="With a name of their own" meta={countLabel(planets.length)}>
+      <p className="hint">
+        Most planets go by a catalog&rsquo;s name for their star and a letter. These have a name
+        besides, most of them chosen by the public in the campaigns of the International
+        Astronomical Union. The names are the ones that NASA&rsquo;s archive lists.
+      </p>
+      <ul className="named">
+        {planets.map((p) => (
+          <li key={p.path}>
+            <Link to={p.path} className="mono-hi">
+              {p.name}
+            </Link>
+            <span className="hint">
+              {p.planet}
+              {p.host_name ? `, around ${p.host_name}` : null}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }
 

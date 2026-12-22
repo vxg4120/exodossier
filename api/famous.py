@@ -10,6 +10,8 @@ through the same resolver as /target/{id}; a name that does not resolve is left 
 and named under ``missing``, never filled in. The payload (GET /api/planets/famous, the /planets
 page's prerender) is read with ``api.queries.resolve_names`` and ``api.queries.head_facts_for``,
 cached, and dropped on a graph rebuild like the page heads (api/graph_stamp.py).
+
+Below them the page lists the planets that have a name of their own, like Dimidium (51 Peg b).
 """
 
 from __future__ import annotations
@@ -69,8 +71,9 @@ def entry(facts: dict[str, Any], list_name: str, aliases: tuple[str, ...]) -> di
 
 
 def compute(conn, famous: tuple[tuple[str, tuple[str, ...]], ...] = FAMOUS) -> dict[str, Any]:
-    """``{"planets", "missing"}`` for ``famous``, in list order."""
-    from api.queries import head_facts_for, resolve_names
+    """``{"planets", "missing"}`` for ``famous``, in list order, and ``named``: the planets with a
+    name of their own, by that name."""
+    from api.queries import head_facts_for, named_planets, resolve_names
 
     names = [name for name, _aliases in famous]
     cids = resolve_names(conn, names)
@@ -87,7 +90,10 @@ def compute(conn, famous: tuple[tuple[str, tuple[str, ...]], ...] = FAMOUS) -> d
             continue
         seen.add(f["eid"])
         planets.append(entry(f, name, aliases))
-    return {"planets": planets, "missing": missing}
+    named = [{"name": p["name"], "planet": p["planet"], "host": p["host"],
+              "host_name": p["host_name"], "path": target_path(p["preferred_id"] or p["planet"])}
+             for p in named_planets(conn)]
+    return {"planets": planets, "missing": missing, "named": named}
 
 
 # ---- the cache -------------------------------------------------------------------------------
@@ -161,6 +167,14 @@ INTRO = (
 )
 
 
+NAMED_TITLE = "Planets with a name of their own"
+NAMED_INTRO = (
+    "Most planets go by a catalog's name for their star and a letter. These have a name besides, "
+    "most of them chosen by the public in the campaigns of the International Astronomical Union. "
+    "The names are the ones that NASA's archive lists."
+)
+
+
 def _plain(value: float) -> str:
     """The number at the precision it was read with (the shortest text that reads back as it)."""
     text = repr(float(value))
@@ -214,6 +228,15 @@ def planets_body(data: dict[str, Any], heading: str) -> dict[str, Any]:
     blocks: list[dict[str, Any]] = [{"type": "p", "text": INTRO}]
     if items:
         blocks.append({"type": "list", "items": items})
+    if data["named"]:
+        blocks += [
+            {"type": "h2", "text": NAMED_TITLE},
+            {"type": "p", "text": NAMED_INTRO},
+            {"type": "list", "items": [
+                {"href": p["path"], "text": p["name"], "details": [
+                    p["planet"] + (f", around {p['host_name']}." if p["host_name"] else ".")]}
+                for p in data["named"]]},
+        ]
     return {"heading": heading, "blocks": blocks}
 
 

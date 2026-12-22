@@ -51,6 +51,26 @@ describe("the badge beside a planet's verdict", () => {
   });
 });
 
+describe("the names under a planet's own", () => {
+  const lines = (detail: TargetDetail) =>
+    [...page(detail).querySelectorAll(".idhead__host")].map((n) => n.textContent);
+  const named = (owner: "candidate" | "star", ...names: string[]) =>
+    names.map((id_value) => ({ id_type: "proper_name", id_value, source: "nea", confidence: 1, owner }));
+
+  it("are what it and its star are called outside the catalogs", () => {
+    const plain = planet("TRAPPIST-1 b");
+    const detail = {
+      ...plain,
+      identifiers: [...plain.identifiers, ...named("candidate", "Lippershey", "Lipperhey"), ...named("star", "Lich")],
+    };
+    expect(lines(detail).slice(0, 2)).toEqual([
+      "also called Lipperhey or Lippershey",
+      "host TRAPPIST-1, also called Lich · TIC 278892590",
+    ]);
+    expect(lines(plain)[0]).toBe("host TRAPPIST-1 · TIC 278892590");
+  });
+});
+
 describe("what the verdict leaves out", () => {
   it("says that NASA has dropped a planet its Kepler table still confirms", () => {
     expect(notes(planet("Kepler-854 b"))).toEqual([

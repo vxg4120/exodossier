@@ -236,6 +236,12 @@ def _families(claims: list[dict]) -> list[str]:
     return [f for f in _FAMILY_ORDER if f in seen]
 
 
+def own_names(facts: dict[str, Any]) -> list[str]:
+    """What the planet is called besides its place in a catalog: Dimidium for 51 Peg b."""
+    return sorted({i["id_value"] for i in facts["identifiers"]
+                   if i["owner"] == "candidate" and i["id_type"] == "proper_name"})
+
+
 def title_for(facts: dict[str, Any]) -> str:
     families = _families(facts["claims"])
     name = facts["name"]
@@ -249,7 +255,7 @@ def title_for(facts: dict[str, Any]) -> str:
 def description_for(facts: dict[str, Any]) -> str:
     """The real fields, most telling first, cut at a sentence so it reads whole in a result."""
     claims = facts["claims"]
-    sentences: list[str] = []
+    sentences = [f"Also called {_join(names)}." for names in [own_names(facts)] if names]
     words = [_CONFLICT_WORD[a] for a in _CONFLICT_WORD if a in facts["conflict_attributes"]]
     if words:
         sentences.append(f"Sources disagree on {_join(words)}.")
@@ -287,9 +293,11 @@ def jsonld_for(facts: dict[str, Any], canonical: str, origin: str, title: str,
     names = {facts["name"]}
     alternate = sorted(
         {
-            i["id_value"] if i["id_type"] == "name" else f"{i['id_type'].upper()} {i['id_value']}"
+            i["id_value"] if i["id_type"] in ("name", "proper_name")
+            else f"{i['id_type'].upper()} {i['id_value']}"
             for i in facts["identifiers"]
-            if i["owner"] == "candidate" and i["id_type"] in ("toi", "koi", "ctoi", "name")
+            if i["owner"] == "candidate"
+            and i["id_type"] in ("toi", "koi", "ctoi", "name", "proper_name")
         }
         - names
     )
@@ -393,7 +401,9 @@ _CROSSWALK = (
     (("star", "hd"), "HD"),
     (("star", "hip"), "HIP"),
     (("candidate", "name"), "Planet names"),
+    (("candidate", "proper_name"), "Also called"),
     (("star", "name"), "Host names"),
+    (("star", "proper_name"), "Host also called"),
 )
 
 PLANETS_LINK = {"href": "/planets", "text": "Famous exoplanets: what each archive says"}
@@ -543,13 +553,15 @@ def summary_for(facts: dict[str, Any]) -> str | None:
                       _source_of(facts, attribute, value)))
     if not parts:
         return None
+    names = own_names(facts)
+    who = facts["name"] + (f", also called {_join(names)}," if names else "")
     # every value the same source's: cite it once; otherwise each value its own source, and a
     # value no claim carries (the graph's own row) is stated without one
     cited = {src for text, src in parts if text != at}
     if len(cited) == 1 and None not in cited:
-        return f"{facts['name']} {_join([t for t, _s in parts])}, according to {cited.pop()}."
+        return f"{who} {_join([t for t, _s in parts])}, according to {cited.pop()}."
     texts = [f"{t} ({src})" if src else t for t, src in parts]
-    return f"{facts['name']} {_join(texts)}."
+    return f"{who} {_join(texts)}."
 
 
 def only_source(facts: dict[str, Any]) -> str | None:
