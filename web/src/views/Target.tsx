@@ -9,7 +9,7 @@ import { archiveLinks } from "../lib/archives";
 import { attributeLabel } from "../lib/attributes";
 import { onlySource, severalSolutions } from "../lib/claims";
 import { claimsCsv, csvName, downloadCsv } from "../lib/claimsCsv";
-import { SURE } from "../lib/margins";
+import { resolvedMargin, SURE } from "../lib/margins";
 import { dispositionMeta, sourceName } from "../lib/dispositions";
 import { famousEntry } from "../lib/famous";
 import { planetPath } from "../lib/planetLink";
@@ -322,13 +322,20 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
 /** The figures a visitor looks for first: the planet's, then the star's, then where it is. The
     ones a source rarely gives (mass, orbit size, host mass, distance) appear only when there is
     a value, so a candidate with a bare transit does not open with a row of dashes. */
-function KeyValues({ detail: { candidate, star, discovery } }: { detail: TargetDetail }) {
-  const planet = (attribute: string, value: number | null | undefined) => (
-    <Qualified attribute={attribute} value={value} qualifier={candidate.qualifiers?.[attribute]} />
-  );
-  const host = (attribute: string, value: number | null | undefined) => (
-    <Qualified attribute={attribute} value={value} qualifier={star.qualifiers?.[attribute]} />
-  );
+function KeyValues({ detail: { candidate, star, discovery, attributes } }: { detail: TargetDetail }) {
+  const figure = (of: typeof candidate | typeof star, attribute: string, value: number | null | undefined) => {
+    const claims = attributes.find((group) => group.attribute === attribute);
+    return (
+      <Qualified
+        attribute={attribute}
+        value={value}
+        qualifier={of.qualifiers?.[attribute]}
+        margin={claims && resolvedMargin(claims)}
+      />
+    );
+  };
+  const planet = (attribute: string, value: number | null | undefined) => figure(candidate, attribute, value);
+  const host = (attribute: string, value: number | null | undefined) => figure(star, attribute, value);
   return (
     <div className="kv">
       <KV k="Period (d)">{planet("period_days", candidate.period_days)}</KV>

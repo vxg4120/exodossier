@@ -196,6 +196,48 @@ describe("a planet found by microlensing", () => {
   });
 });
 
+describe("the figures at the top", () => {
+  const figures = (detail: TargetDetail) =>
+    Object.fromEntries(
+      [...page(detail).querySelectorAll(".kv__item")].map((item) => [
+        item.querySelector(".kv__k")!.textContent,
+        item.querySelector(".kv__v")!.textContent,
+      ]),
+    );
+
+  it("say how far off each can be, as the table below does", () => {
+    expect(figures(planet("55 Cnc e"))).toMatchObject({
+      "Period (d)": "0.7365", // good to more digits than are printed
+      "Radius (R⊕)": "1.875 ± 0.029",
+      "Mass (M⊕)": "7.99 +0.32 −0.33",
+      "Host Teff (K)": "5,172 ± 18",
+    });
+  });
+
+  it("put what kind of number it is behind the margin", () => {
+    const { candidate, attributes, ...rest } = planet("55 Cnc e");
+    const atLeast = {
+      ...rest,
+      candidate: { ...candidate, qualifiers: { planet_mass_me: "msini" as const } },
+      attributes: attributes.map((g) =>
+        g.attribute === "planet_mass_me"
+          ? { ...g, resolved_qualifier: "msini" as const, assertions: g.assertions.map((a) => ({ ...a, qualifier: "msini" as const })) }
+          : g,
+      ),
+    };
+    expect(figures(atLeast)["Mass (M⊕)"]).toBe("7.99 +0.32 −0.33 minimum");
+  });
+
+  it("stand alone where no margin was published", () => {
+    const { attributes, ...rest } = planet("55 Cnc e");
+    const bare = attributes.map((g) => ({
+      ...g,
+      assertions: g.assertions.map((a) => ({ ...a, err_plus: null, err_minus: null })),
+    }));
+    expect(figures({ ...rest, attributes: bare })["Radius (R⊕)"]).toBe("1.875");
+  });
+});
+
 describe("how far a planet is from its star", () => {
   const apart: AttributeGroup = {
     attribute: "semi_major_axis_au",
