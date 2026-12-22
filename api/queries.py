@@ -1021,6 +1021,11 @@ def _conflict_page(
     found = _found_ctes(attr_level, only) if names else f""",
     found AS (SELECT x.*, NULL::text AS found_as FROM conflicted x WHERE {only})"""
     with db.cursor() as cur:
+        if names:
+            # The planner expects one conflict where there are thousands, and may then read all the
+            # names again for each. While the first rebuild after a deploy doubled the tables it
+            # did, and "kepler" took 17 s. Without this way of joining the page takes 0.6 s.
+            cur.execute("SET LOCAL enable_nestloop = off")
         cur.execute(
             f"""
             {cte}{found},
@@ -1046,6 +1051,8 @@ def _conflict_page(
              "from_start": f"{like_escape(names[0])}%" if names else None},
         )
         rows = cur.fetchall()
+        if names:
+            cur.execute("SET LOCAL enable_nestloop = on")  # the lookups of the page's rows need it
     whole = rows[0]
     page = [r for r in rows if r["candidate_id"] is not None]
     for r in page:

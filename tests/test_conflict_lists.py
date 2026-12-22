@@ -203,6 +203,26 @@ def test_a_filter_on_one_planet_does_not_bring_its_neighbor(graph):
     assert _found(graph, "radius", q="K2-1") == {"K2-1 b": None, "K2-1 c": None}
 
 
+@pytest.mark.parametrize(("q", "nested_loops"), [("lp 714", "off"), ("", "on")])
+def test_the_names_are_read_once_however_many_rows_conflict(lists, q, nested_loops):
+    """The planner expects one conflict where there are a thousand. While the first rebuild after a
+    deploy had the tables doubled it read every name again for each of them, and "kepler" ran into
+    the time limit. A page without a filter reads no names, and is faster without the setting."""
+    seen = []
+
+    class Watched(type(lists.cursor())):
+        def execute(self, sql, params=None, **kw):
+            if "found_as" in sql:
+                seen.append(super().execute("SHOW enable_nestloop").fetchone()["enable_nestloop"])
+            return super().execute(sql, params, **kw)
+
+    lists.cursor_factory = Watched
+    assert _found(lists, "disposition", q=q)
+    assert seen == [nested_loops]
+    # and the lookups of the rows' other names go by the index again
+    assert lists.execute("SHOW enable_nestloop").fetchone()["enable_nestloop"] == "on"
+
+
 def test_a_page_says_how_many_rows_the_filter_keeps_out_of_how_many(lists):
     page = queries.list_conflicts(lists, "disposition", limit=1, q="1836")
     assert [r["target"] for r in page["rows"]] == ["TOI-1836 c"]  # the dramatic one leads
