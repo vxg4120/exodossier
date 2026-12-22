@@ -9,8 +9,9 @@ slice. It writes ``target``, ``pipeline_run`` and ``detection``. This router onl
 
 Every row is graded with the SAME rules as the committed recovery report
 (``quality/recovery_report.py``): a recovery is a BLS/TLS period within 1% of the catalog period
-or one of its harmonics at SNR ≥ 7. The grading is a measurement against the TFOPWG answer key;
-nothing here confirms or rejects a planet.
+or one of its harmonics at SNR ≥ 7. A miss says what the search found instead, by name when it is
+the period of another planet of the same star. The grading is a measurement against the TFOPWG
+answer key; nothing here confirms or rejects a planet.
 
 That answer key is ``target.tfopwg_disp``, the TFOPWG disposition the selection stored, which for
 every target selected on 2026-10-16 is ExoFOP's TOI list of 2026-07-15 (select_targets keeps the
@@ -32,6 +33,7 @@ With no targets at all the endpoints answer with zero counts and ``state: "empty
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Annotated, Any, Literal
 
 import psycopg
@@ -44,7 +46,9 @@ from quality.recovery_report import (
     _analyze_miss,
     _best_recovery,
     epoch_phase_offset,
-    match_period,
+    fetch_neighbours,
+    fp_verdict,
+    strongest_signal,
 )
 
 router = APIRouter(tags=["lightcurves"])
@@ -74,6 +78,7 @@ VERDICTS: dict[str, str] = {
     "recovered_harmonic": "Recovered at a harmonic of the catalog period",
     "missed": "Not recovered",
     "signal_at_catalog_period": "Signal at the catalog period",
+    "signal_at_harmonic": "Signal at a harmonic of the catalog period",
     "signal": "Signal, other period",
     "no_signal": "No signal above SNR 7",
     "below_threshold": "Below threshold",
@@ -110,9 +115,12 @@ def _det_out(det: dict | None) -> dict[str, Any] | None:
     }
 
 
-def grade(target: dict, run: dict | None, dets: list[dict]) -> dict[str, Any]:
+def grade(
+    target: dict, run: dict | None, dets: list[dict], neighbours: Iterable[tuple[str, float]] = (),
+) -> dict[str, Any]:
     """Grade one target's latest run with the recovery report's rules. Pure: takes the target row
-    (answer key), the latest pipeline_run row (or None) and that run's detections."""
+    (answer key), the latest pipeline_run row (or None), that run's detections and the (name,
+    period_days) of the other planets of the star."""
     out: dict[str, Any] = {
         "verdict": "pending",
         "match": None,
@@ -136,8 +144,7 @@ def grade(target: dict, run: dict | None, dets: list[dict]) -> dict[str, Any]:
         return out
 
     known = _f(target["known_period_days"])
-    periodic = [d for d in dets if d["method"] != "single_event"]
-    strongest = max(periodic, key=lambda d: _f(d["snr"]) or 0, default=None)
+    strongest = strongest_signal(dets)
     se = next((d for d in dets if d["method"] == "single_event"), None)
     out["single_event"] = _det_out(se)
     cohort = target["cohort"]
@@ -154,20 +161,16 @@ def grade(target: dict, run: dict | None, dets: list[dict]) -> dict[str, Any]:
         else:
             out["verdict"] = "missed"
             out["best"] = _det_out(strongest)
-            out["reason"] = _analyze_miss(target, dets)
+            out["reason"] = _analyze_miss(target, dets, neighbours)
         return out
 
     out["best"] = _det_out(strongest)
-    strong = strongest is not None and (_f(strongest["snr"]) or 0) >= SNR_MIN
     if cohort == "gold_fp":
-        h = match_period(_f(strongest["period_days"]), known) if strongest else None
-        out["match"] = h
-        out["verdict"] = (
-            "signal_at_catalog_period" if h else ("signal" if strong else "no_signal")
-        )
+        out["verdict"], out["match"] = fp_verdict(strongest, known)
         return out
 
     # discovery: a signal worth a dossier = periodic OR single-event SNR at or above the threshold
+    strong = strongest is not None and (_f(strongest["snr"]) or 0) >= SNR_MIN
     se_strong = se is not None and (_f(se["snr"]) or 0) >= SNR_MIN
     out["verdict"] = "signal" if (strong or se_strong) else "below_threshold"
     return out
@@ -230,13 +233,14 @@ def _load(db: psycopg.Connection, cohort: str | None = None) -> list[dict[str, A
             )
             for d in cur.fetchall():
                 dets.setdefault(d["pipeline_run_id"], []).append(d)
+    neighbours = fetch_neighbours(db)
 
     rows = []
     for t in targets:
         run = None
         if t["pipeline_run_id"] is not None:
             run = {k: t[k] for k in ("status", "notes")}
-        g = grade(t, run, dets.get(t["pipeline_run_id"], []))
+        g = grade(t, run, dets.get(t["pipeline_run_id"], []), neighbours.get(t["target_id"], ()))
         rows.append(
             {
                 "target_id": t["target_id"],
@@ -251,7 +255,8 @@ def _load(db: psycopg.Connection, cohort: str | None = None) -> list[dict[str, A
                 "tfopwg_disp": t["tfopwg_disp"],
                 "tfopwg_disp_now": t["tfopwg_disp_now"],
                 "canonical_disp": t["canonical_disp"],
-                "known_period_days": _f(t["known_period_days"]),
+                # ExoFOP writes 0 for a TOI whose period it does not know: one transit was seen
+                "known_period_days": _f(t["known_period_days"]) or None,
                 "known_depth_ppm": _f(t["known_depth_ppm"]),
                 "tmag": _f(t["tmag"]),
                 "run_status": t["status"],
@@ -313,7 +318,9 @@ def lightcurve_summary(db: psycopg.Connection) -> dict[str, Any]:
         },
         "gold_false_positives": {
             "targets": by_cohort["gold_fp"]["targets"],
-            "with_signal": count("gold_fp", "signal", "signal_at_catalog_period"),
+            "with_signal": count(
+                "gold_fp", "signal_at_catalog_period", "signal_at_harmonic", "signal"
+            ),
         },
         "discovery": {
             "targets": by_cohort["discovery"]["targets"],
