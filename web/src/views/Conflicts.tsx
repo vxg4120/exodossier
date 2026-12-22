@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { getConflicts, getStats } from "../api/client";
 import type {
   BySourceDisposition,
@@ -8,32 +7,30 @@ import type {
   ConflictsResponse,
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { useListParams } from "../hooks/useListParams";
 import { fmtInt, fmtNum } from "../lib/format";
-import { CONFLICT_TABS, dramaticCounterpart, toConflictTab } from "../lib/conflicts";
+import { CONFLICT_TABS, dramaticCounterpart } from "../lib/conflicts";
 import { dispositionMeta } from "../lib/dispositions";
 import { Panel } from "../components/Panel";
 import { DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
 import { DispositionBadge } from "../components/DispositionBadge";
 import { Async, EmptyState } from "../components/States";
 
-const LIMIT = 40;
+const LIST = { limit: 40, filters: { tab: CONFLICT_TABS.map((t) => t.key) } };
 
 export function Conflicts() {
-  const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const tab = toConflictTab(params.get("tab"));
-  // One page offset per tab, so a tab change never first asks for the old page.
-  const [offsets, setOffsets] = useState<Record<string, number>>({});
-  const offset = offsets[tab] ?? 0;
-  const setOffset = (next: number) => setOffsets((o) => ({ ...o, [tab]: next }));
+  const list = useListParams(LIST);
+  const tab = list.filters.tab;
 
   const stats = useApi(() => getStats(), []);
   // keep: the rows stay on screen, dimmed, while the next page loads, so the pager keeps focus;
   // keyed by the tab, so a tab change shows the loader, not the old tab's rows under new headers
-  const page = useApi<ConflictsResponse>(() => getConflicts(tab, LIMIT, offset), [tab, offset], {
-    keep: true,
-    keepKey: tab,
-  });
+  const page = useApi<ConflictsResponse>(
+    () => getConflicts(tab, LIST.limit, list.offset),
+    [tab, list.offset],
+    { keep: true, keepKey: tab },
+  );
   const counts = stats.data?.conflicts;
   const open = (r: ConflictRow) => navigate(`/target/${r.candidate_id}`);
 
@@ -60,7 +57,7 @@ export function Conflicts() {
                 type="button"
                 className={`tab${tab === t.key ? " is-active" : ""}`}
                 aria-pressed={tab === t.key}
-                onClick={() => setParams({ tab: t.key })}
+                onClick={() => list.openTab({ tab: t.key })}
               >
                 {t.tabLabel}
                 {count !== undefined ? (
@@ -100,11 +97,11 @@ export function Conflicts() {
                 />
               )}
               <Pager
-                offset={offset}
-                limit={LIMIT}
+                offset={list.offset}
+                limit={LIST.limit}
                 total={data.total}
                 shown={page.loading ? undefined : data.rows.length}
-                onOffset={setOffset}
+                onOffset={list.setOffset}
               />
             </>
           )}

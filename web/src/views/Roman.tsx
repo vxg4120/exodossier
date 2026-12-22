@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { getRoman, getRomanSky, getRomanTargets } from "../api/client";
 import type {
   RomanField,
@@ -10,6 +10,7 @@ import type {
   RomanTarget,
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { useListParams } from "../hooks/useListParams";
 import { DASH, fmtDate, fmtInt } from "../lib/format";
 import { dateSpan, exposureTime, milestoneWhen, overlapSentence, share } from "../lib/roman";
 import { fmtDay, plural } from "../lib/stories";
@@ -260,17 +261,16 @@ const KINDS: { key: RomanKind; label: string; headline: string }[] = [
   { key: "all", label: "All", headline: "Every star of this catalog inside a public exposure." },
 ];
 
+const LIST = { limit: LIMIT, filters: { stars: KINDS.map((k) => k.key) } };
+
 function ImagedStars() {
-  const [params, setParams] = useSearchParams();
-  const kind = KINDS.find((k) => k.key === params.get("stars")) ?? KINDS[0];
-  // one page offset per tab, so a tab change never first asks for the old page
-  const [offsets, setOffsets] = useState<Partial<Record<RomanKind, number>>>({});
-  const offset = offsets[kind.key] ?? 0;
-  const setOffset = (next: number) => setOffsets((o) => ({ ...o, [kind.key]: next }));
-  const page = useApi(() => getRomanTargets(kind.key, LIMIT, offset), [kind.key, offset], {
-    keep: true,
-    keepKey: kind.key,
-  });
+  const list = useListParams(LIST);
+  const kind = KINDS.find((k) => k.key === list.filters.stars) ?? KINDS[0];
+  const page = useApi(
+    () => getRomanTargets(kind.key, LIMIT, list.offset),
+    [kind.key, list.offset],
+    { keep: true, keepKey: kind.key },
+  );
   return (
     <Panel title="Stars Roman has imaged" meta="most exposures first" flush>
       <div className="tabs">
@@ -280,9 +280,7 @@ function ImagedStars() {
             type="button"
             className={`tab${k.key === kind.key ? " is-active" : ""}`}
             aria-pressed={k.key === kind.key}
-            onClick={() =>
-              setParams(k.key === "planets" ? {} : { stars: k.key }, { preventScrollReset: true })
-            }
+            onClick={() => list.openTab({ stars: k.key })}
           >
             {k.label}
           </button>
@@ -303,11 +301,11 @@ function ImagedStars() {
               <EmptyState title="None yet" message="No star of this kind is in a public exposure." />
             )}
             <Pager
-              offset={offset}
+              offset={list.offset}
               limit={LIMIT}
               total={data.total}
               shown={page.loading ? undefined : data.rows.length}
-              onOffset={setOffset}
+              onOffset={list.setOffset}
             />
           </>
         )}

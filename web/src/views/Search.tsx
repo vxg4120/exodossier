@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { searchTargets } from "../api/client";
 import type { SearchResult } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { useListParams } from "../hooks/useListParams";
+import { useSearchBox } from "../hooks/useSearchBox";
 import { fmtInt } from "../lib/format";
 import { Panel } from "../components/Panel";
 import { DispositionBadge } from "../components/DispositionBadge";
@@ -10,6 +11,7 @@ import { EmptyState, ErrorState, Loading } from "../components/States";
 
 /** The API answers at most this many hits (api/routers/search.py), with no total. */
 const SEARCH_CAP = 50;
+const LIST = { limit: SEARCH_CAP };
 
 const EXAMPLES = [
   { q: "TRAPPIST-1", label: "TRAPPIST-1 · Teff conflict (5780 K vs ~2560 K)" },
@@ -21,16 +23,12 @@ const EXAMPLES = [
 
 export function Search() {
   const navigate = useNavigate();
-  const [query, setQuery] = useState("");
-  const [debounced, setDebounced] = useState("");
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(query), 180);
-    return () => clearTimeout(t);
-  }, [query]);
+  const list = useListParams(LIST);
+  const [query, setQuery] = useSearchBox(list.q, list.search);
 
   const search = useApi(
-    () => (debounced.trim() ? searchTargets(debounced) : Promise.resolve(null)),
-    [debounced],
+    () => (list.q.trim() ? searchTargets(list.q) : Promise.resolve(null)),
+    [list.q],
   );
 
   return (
@@ -73,7 +71,7 @@ export function Search() {
         flush
       >
         <Results
-          query={debounced.trim()}
+          query={list.q.trim()}
           loading={search.loading}
           error={search.error}
           results={search.data?.results ?? []}
