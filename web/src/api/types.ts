@@ -470,7 +470,7 @@ export interface ChangedNumber extends NumberRow {
 export interface AddedPlanet extends PaperRow {
   numbers: Partial<Record<PaperAttribute, PaperNumber & Pick<NumberRow, "qualifier">>>;
   /** The other papers of the same day that confirm it. */
-  also: CitedPaper[];
+  also?: CitedPaper[];
 }
 
 export interface LatestPapers {
@@ -524,7 +524,7 @@ export interface Stories {
   toi_verdicts_month: VerdictWindow;
   toi_mix: { disposition: TfopwgCode; count: number }[];
   toi_alerts_monthly: { month: string; count: number; partial: boolean }[];
-  papers: PapersInShort;
+  papers?: PapersInShort;
 }
 
 /** An archive family with at least one claim about a planet (GET /api/planets/famous). */

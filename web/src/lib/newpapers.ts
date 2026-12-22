@@ -22,11 +22,9 @@ export function changeText(pct: number): string {
   return `${pct < 0 ? "−" : "+"}${size}%`;
 }
 
-/** The changes from the largest on. A step down to a third counts like one up to three times. */
-export function largestFirst(rows: ChangedNumber[]): ChangedNumber[] {
-  const step = (r: ChangedNumber) => Math.abs(Math.log(r.value / r.before.value));
-  return [...rows].sort((a, b) => step(b) - step(a));
-}
+/** The changes from the largest percent on, as the landing page picks them (api/papers.py). */
+export const largestFirst = (rows: ChangedNumber[]): ChangedNumber[] =>
+  [...rows].sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct));
 
 /** What the changes come to. The archive also takes in papers that are years old, so it is not "new
     papers" that moved them all. */

@@ -14,7 +14,7 @@ import { dispositionMeta, sourceName } from "../lib/dispositions";
 import { famousEntry } from "../lib/famous";
 import { planetPath } from "../lib/planetLink";
 import { discoveredLine, lightYears } from "../lib/roman";
-import { fmtDay } from "../lib/stories";
+import { fmtDayBefore } from "../lib/stories";
 import { StripKey } from "../components/ClaimStrip";
 import { ChangedNumbers, CitedDebut, FirstNumbers } from "../components/PaperNumbers";
 import { PaperYears } from "../components/PaperYears";
@@ -328,14 +328,14 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
 function NewPapers({ papers }: { papers: LatestPapers }) {
   const { as_of: asOf, since, changed, first, new: added } = papers;
   return (
-    <Panel title="New papers" meta={`released since ${fmtDay(since)}`} flush>
+    <Panel title="New papers" meta={`released since ${fmtDayBefore(since, asOf)}`} flush>
       {changed.length > 0 ? <ChangedNumbers rows={changed} asOf={asOf} ownPage /> : null}
       {first.length > 0 ? <FirstNumbers rows={first} asOf={asOf} ownPage /> : null}
       <p className="conflict-headline" style={{ borderBottom: "none" }}>
         {added.map((planet) => (
           <Fragment key={planet.released}>
             A new planet: NASA&rsquo;s archive {planet.corrected ? "had it by" : "has had it since"}{" "}
-            {fmtDay(planet.released, planet.released.slice(0, 4) !== asOf?.slice(0, 4))}, from{" "}
+            {fmtDayBefore(planet.released, asOf)}, from{" "}
             <CitedDebut planet={planet} />.{" "}
           </Fragment>
         ))}

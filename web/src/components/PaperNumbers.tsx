@@ -45,11 +45,11 @@ export function Cited({ by, beside }: { by: CitedPaper; beside?: CitedPaper }) {
 }
 
 /** The papers that brought a new planet: the one whose numbers it has, and any other of that day. */
-export function CitedDebut({ planet }: { planet: AddedPlanet }) {
+export function CitedDebut({ planet: { also = [], ...planet } }: { planet: AddedPlanet }) {
   return (
     <>
-      <Cited by={planet} beside={planet.also.find((other) => other.paper === planet.paper)} />
-      {planet.also.map((other) => (
+      <Cited by={planet} beside={also.find((other) => other.paper === planet.paper)} />
+      {also.map((other) => (
         <Fragment key={other.paper_url}>
           {" and "}
           <Cited by={other} beside={planet} />

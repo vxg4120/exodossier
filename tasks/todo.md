@@ -513,3 +513,10 @@ made in groups and reviewed again. The findings are named by their numbers in th
   foot of the next page after "Next" on a phone (`Pager` now shows the first row, here and on the
   conflict lists, and Back still returns to the old place), and found the new planets' table cut at
   1,024 px (margins and names of papers now wrap).
+- [x] Two fresh readers checked those repairs. The three lists, the part of each of the 172 planets, and
+  the pages at six sizes held. Repaired since: NASA replaces the reference of an entry when its preprint
+  comes out in a journal, and one that it dated anew at the same time was news again, as if no copy had
+  it (it now takes over the days of the entry whose place it took, by authors and year); when the paper
+  that confirmed a known planet was gone, the numbers of the next one were in no list (they are first
+  numbers); "Largest change in percent first" did not go by percent; and from January on the landing
+  page would have said "since July 15" of a day in the year before.

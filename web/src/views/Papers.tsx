@@ -8,7 +8,7 @@ import { fmtInt } from "../lib/format";
 import { SURE } from "../lib/margins";
 import { largestFirst } from "../lib/newpapers";
 import { revealActive } from "../lib/revealFocus";
-import { fmtDay, plural } from "../lib/stories";
+import { fmtDay, fmtDayBefore, plural } from "../lib/stories";
 import { DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
 import { Panel } from "../components/Panel";
 import {
@@ -194,10 +194,9 @@ function Rows({ data, list }: { data: LatestPapers; list: ReturnType<typeof useL
             {filtered ? `${fmtInt(total)} of ` : null}
             {plural(data[tab].length, ...TABS[tab].row)}
           </span>{" "}
-          in papers released from {fmtDay(data.since, data.since?.slice(0, 4) !== asOf?.slice(0, 4))} to{" "}
-          {fmtDay(asOf, true)}
+          in papers released from {fmtDayBefore(data.since, asOf)} to {fmtDay(asOf, true)}
         </p>
-        {tab === "changed" && data.changed.length > 1 ? (
+        {tab === "changed" && (data.changed.length > 1 || filtered) ? (
           <>
             <label className="check">
               <input
@@ -221,7 +220,7 @@ function Rows({ data, list }: { data: LatestPapers; list: ReturnType<typeof useL
       {total === 0 ? (
         <EmptyState
           title="Nothing in this list"
-          message={filtered && data.changed.length > 0 ? "The margins explain every one of the changes." : TABS[tab].none}
+          message={filtered && data.changed.length > 0 ? `None of the changes is ${SURE}σ or more.` : TABS[tab].none}
         />
       ) : pastTheEnd(shown, total) ? (
         <EmptyState title="Nothing on this page" message="The list is shorter than that. Go back a page." />

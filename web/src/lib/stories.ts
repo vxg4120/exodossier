@@ -64,6 +64,10 @@ export function fmtDay(iso: string | null | undefined, withYear = false): string
   return withYear ? `${day}, ${y}` : day;
 }
 
+/** The same, with its year only where that is not the one of `asOf`, which stands beside it. */
+export const fmtDayBefore = (iso: string | null, asOf: string | null): string =>
+  fmtDay(iso, iso?.slice(0, 4) !== asOf?.slice(0, 4));
+
 /** "2026-07-15" -> "Jul 15" for tight labels. */
 export function fmtDayShort(iso: string | null | undefined): string {
   const [, m, d] = (iso ?? "").slice(0, 10).split("-").map(Number);
@@ -161,10 +165,10 @@ export function dispatch(s: Stories): string[] {
     const net = last.count - first.count;
     let lead =
       net >= 0
-        ? `NASA's list of confirmed exoplanets has grown by ${plural(net, "planet", "planets")} since ${fmtDay(first.date)}, to ${fmtInt(last.count)}`
-        : `NASA's list of confirmed exoplanets has shrunk by ${plural(-net, "planet", "planets")} since ${fmtDay(first.date)}, to ${fmtInt(last.count)}`;
+        ? `NASA's list of confirmed exoplanets has grown by ${plural(net, "planet", "planets")} since ${fmtDayBefore(first.date, last.date)}, to ${fmtInt(last.count)}`
+        : `NASA's list of confirmed exoplanets has shrunk by ${plural(-net, "planet", "planets")} since ${fmtDayBefore(first.date, last.date)}, to ${fmtInt(last.count)}`;
     if (c.month_baseline_date && c.added_since_month > 0) {
-      lead += `, and ${plural(c.added_since_month, "new planet", "new planets")} arrived after ${fmtDay(c.month_baseline_date)}`;
+      lead += `, and ${plural(c.added_since_month, "new planet", "new planets")} arrived after ${fmtDayBefore(c.month_baseline_date, last.date)}`;
     }
     out.push(lead + ".");
   }
@@ -175,7 +179,7 @@ export function dispatch(s: Stories): string[] {
     const demoted = v.demoted.length;
     // "In the same span" only when the TOI window starts where the confirmed series does
     const sameSpan = c.series.length >= 2 && c.series[0].date === v.from_date;
-    const since = sameSpan ? "In the same span" : `Since ${fmtDay(v.from_date)}`;
+    const since = sameSpan ? "In the same span" : `Since ${fmtDayBefore(v.from_date, v.to_date)}`;
     const clauses: string[] = [];
     if (conf > 0 || out_ > 0) {
       clauses.push(

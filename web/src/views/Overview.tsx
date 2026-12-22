@@ -16,6 +16,7 @@ import {
   demotedFrom,
   dispatch,
   fmtDay,
+  fmtDayBefore,
   fmtDayShort,
   fmtMonth,
   MIX_ORDER,
@@ -76,7 +77,7 @@ export function Overview() {
           {s?.as_of ? (
             <p className="hint">
               Figures as of {fmtDay(s.as_of, true)}, from the archive snapshots kept since{" "}
-              {fmtDay(s.confirmed.baseline_date ?? s.as_of)}.
+              {fmtDayBefore(s.confirmed.baseline_date ?? s.as_of, s.as_of)}.
             </p>
           ) : null}
         </div>
@@ -248,7 +249,7 @@ function StoryPanels({ s }: { s: Stories }) {
       </div>
 
       {hasConfirmedChange ? <ConfirmedPanel s={s} /> : null}
-      {s.papers.changed > 0 ? <PapersPanel p={s.papers} /> : null}
+      {s.papers?.changed ? <PapersPanel p={s.papers} /> : null}
       {hasConfirmedChange && c.added_since_baseline > 0 ? (
         <div className="grid grid--2">
           <SizesPanel s={s} />
@@ -296,8 +297,8 @@ function ConfirmedPanel({ s }: { s: Stories }) {
   const more = moreReleased(c.newest, c.newest_more);
   const headline =
     net === 0
-      ? `NASA's confirmed list holds ${fmtInt(last.count)} planets, the same count as on ${fmtDay(first.date)}.`
-      : `NASA's confirmed list ${net > 0 ? "grew" : "shrank"} by ${plural(Math.abs(net), "planet", "planets")} since ${fmtDay(first.date)}, to ${fmtInt(last.count)}.`;
+      ? `NASA's confirmed list holds ${fmtInt(last.count)} planets, the same count as on ${fmtDayBefore(first.date, last.date)}.`
+      : `NASA's confirmed list ${net > 0 ? "grew" : "shrank"} by ${plural(Math.abs(net), "planet", "planets")} since ${fmtDayBefore(first.date, last.date)}, to ${fmtInt(last.count)}.`;
 
   const columns: Column<NewPlanet>[] = [
     {
@@ -359,7 +360,7 @@ function ConfirmedPanel({ s }: { s: Stories }) {
       how={
         <>
           Each point counts the planets in one retained snapshot of the archive&rsquo;s confirmed
-          table. The oldest kept snapshot is the {fmtDay(first.date)} baseline; after it come the
+          table. The oldest kept snapshot is of {fmtDayBefore(first.date, last.date)}; after it come the
           first pull of each month and the newest three pulls. Nothing is known between points,
           so the line steps. &ldquo;Released by NASA&rdquo; is the day the archive released the
           planet as confirmed, by its own record; planets of one day are in name order.
@@ -387,9 +388,9 @@ function ConfirmedPanel({ s }: { s: Stories }) {
       <h3 className="story__subhead">Newest arrivals</h3>
       <DataTable columns={columns} rows={c.newest} rowKey={(p) => p.pl_name} />
       {more ? <p className="hint">{more}</p> : null}
-      {s.papers.new > 0 ? (
+      {s.papers?.new ? (
         <Link to="/papers?tab=new" className="btn story-more">
-          All {fmtInt(s.papers.new)} since {fmtDay(s.papers.since)}, with their papers
+          All {fmtInt(s.papers.new)} since {fmtDayBefore(s.papers.since, s.papers.as_of)}, with their papers
         </Link>
       ) : null}
     </Story>
@@ -442,6 +443,7 @@ function SizesPanel({ s }: { s: Stories }) {
     title: `${b.bin}: ${fmtInt(b.count)} of ${fmtInt(total)} new planets`,
   }));
   const r = c.records;
+  const listDate = c.series[c.series.length - 1].date;
 
   return (
     <Story
@@ -450,9 +452,9 @@ function SizesPanel({ s }: { s: Stories }) {
       headline={sizesHeadline(c.sizes, total)}
       how={
         <>
-          Planets on the {fmtDay(c.series[c.series.length - 1].date)} list that were not on the{" "}
-          {fmtDay(c.baseline_date)} list, binned by radius in Earth radii. Most planets that nobody
-          has seen cross their star have no measured radius, only one the archive estimates from the
+          Planets on the list of {fmtDay(listDate)} that were not on that of{" "}
+          {fmtDayBefore(c.baseline_date, listDate)}, binned by radius in Earth radii. Most planets
+          that nobody has seen cross their star have no measured radius, only one the archive estimates from the
           mass. Those estimates, and values that are only limits, are kept out of the size bins and
           the records.
         </>
@@ -611,14 +613,14 @@ function VerdictsPanel({ s }: { s: Stories }) {
       meta="TFOPWG dispositions"
       headline={
         cur.transitions.length === 0
-          ? `No TOI changed its disposition between ${fmtDay(cur.from_date)} and ${fmtDay(cur.to_date)}.`
-          : `Since ${fmtDay(cur.from_date)}, ${plural(conf, "TESS candidate was", "TESS candidates were")} confirmed and ${fmtInt(out)} ${out === 1 ? "was" : "were"} ruled out.`
+          ? `No TOI changed its disposition between ${fmtDayBefore(cur.from_date, cur.to_date)} and ${fmtDay(cur.to_date)}.`
+          : `Since ${fmtDayBefore(cur.from_date, cur.to_date)}, ${plural(conf, "TESS candidate was", "TESS candidates were")} confirmed and ${fmtInt(out)} ${out === 1 ? "was" : "were"} ruled out.`
       }
       how={
         <>
           The TESS Follow-up Observing Program working group&rsquo;s disposition for each TOI on
-          ExoFOP&rsquo;s list, compared TOI by TOI between the {fmtDay(cur.from_date)} and{" "}
-          {fmtDay(cur.to_date)} snapshots. TOIs whose disposition did not change are left out.
+          ExoFOP&rsquo;s list, compared TOI by TOI between the snapshots of{" "}
+          {fmtDayBefore(cur.from_date, cur.to_date)} and {fmtDay(cur.to_date)}. TOIs whose disposition did not change are left out.
         </>
       }
     >
@@ -650,7 +652,7 @@ function VerdictsPanel({ s }: { s: Stories }) {
         <div className="story-demoted">
           <h3 className="story__subhead">
             {demotedFrom(demoted) === "confirmed" ? "Confirmed" : "Confirmed or known"}, then ruled
-            out, since {fmtDay(s.toi_verdicts.from_date)}
+            out, since {fmtDayBefore(s.toi_verdicts.from_date, s.toi_verdicts.to_date)}
           </h3>
           <ul className="story-demoted__list">
             {demoted.map((d) => (

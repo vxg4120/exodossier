@@ -171,9 +171,11 @@ def test_a_planet_that_was_listed_by_another_paper_is_not_new():
     printed = said("Printed et al. 2026", "2026-11-05", mass=number(5))
     assert len(papers.news([printed], SINCE)["new"]) == 1
     assert len(papers.news([printed], SINCE, {"Test-1 b": "2026-10-01"})["new"]) == 1
-    # and what it said of the planet is not known any more, so there is nothing to compare with
-    assert papers.news([printed], SINCE, {"Test-1 b": "2026-07-15"}) == {
-        "changed": [], "first": [], "new": []}
+    # what the other one said of the planet is gone, so that there is nothing to compare with: the
+    # numbers of the printed one are the first that this catalog has a paper for
+    found = papers.news([printed], SINCE, {"Test-1 b": "2026-07-15"})
+    assert found["changed"] == found["new"] == []
+    assert [(r["paper"], r["value"]) for r in found["first"]] == [("Printed et al. 2026", 5.0)]
 
 
 def test_the_newest_stand_first_and_a_day_is_in_order_of_its_papers():
@@ -188,14 +190,14 @@ def test_the_newest_stand_first_and_a_day_is_in_order_of_its_papers():
 
 
 def test_in_short_it_names_the_planets_that_moved_the_most():
-    """Each by its largest step, and a step down to a third counts like one up to three times."""
-    def row(planet, before, now, sigma):
-        return {"candidate_id": planet, "value": now, "before": {"value": before}, "sigma": sigma}
-    rows = [row(1, 10, 11, 0.4), row(1, 15, 5, 3.0), row(2, 5, 14, None), row(3, 100, 98, 2.9),
-            row(4, 1, 2, 1.0), row(5, 1, 1.5, 7.1), row(6, 1, 1.2, 0.0)]
+    """Each by its largest step, in the percent that its row shows."""
+    def row(planet, change_pct, sigma):
+        return {"candidate_id": planet, "change_pct": change_pct, "sigma": sigma}
+    rows = [row(1, 10.0, 0.4), row(1, -66.7, 3.0), row(2, 180.0, None), row(3, -2.0, 2.9),
+            row(4, 100.0, 1.0), row(5, 50.0, 7.1), row(6, 20.0, 0.0)]
     short = papers.in_short({"as_of": "2026-12-17", "since": SINCE, "changed": rows,
                              "first": [{}, {}], "new": [{}, {}, {}]})
-    assert short.pop("largest") == [rows[1], rows[2], rows[4], rows[5]]
+    assert short.pop("largest") == [rows[2], rows[4], rows[1], rows[5]]
     assert short == {"as_of": "2026-12-17", "since": SINCE, "changed": 7, "changed_planets": 6,
                      "unexplained": 2, "first": 2, "new": 3}
     assert papers.in_short(papers.no_papers()) == {
@@ -312,6 +314,46 @@ def test_a_copy_that_has_the_first_date_still_knows_the_day(lists):
     got = lists(with_date(row, "Joined et al. 2026", "2026-12-03"),
                 copies={"2026-11-01": [with_date(row, "Joined et al. 2026", "2026-10-08")]})
     assert [(r["released"], r["corrected"]) for r in got["new"]] == [("2026-10-08", False)]
+
+
+def cited(ref, released, link, **more):
+    """An entry whose paper is at ``link``, which is what NASA replaces."""
+    row = with_date({**PLANET, "pl_rade": "2"}, ref, released, **more)
+    return {**row, "pl_refname": row["pl_refname"].replace("/abs/x", f"/abs/{link}")}
+
+
+@pytest.mark.db
+def test_a_preprint_that_is_printed_is_the_same_paper(lists):
+    """NASA then gives the entry another link, at times the next year, and may date it anew. More
+    than half of the references that are three months old are preprints."""
+    of_c = {"pl_name": "Test-1 c", "pl_orbper": "31.5"}
+    old = cited("Known et al. 2022", "2022-10-06", "old", pl_rade="3")
+    preprint = cited("Moved et al. 2025", "2026-03-19", "2025arXiv2512", pl_rade="2.5")
+    debut = cited("Debut et al. 2026", "2026-09-03", "2026arXiv2608", **of_c)
+    printed = [old, cited("Moved et al. 2026", "2026-12-17", "2026A&A", pl_rade="2.5"),
+               cited("Debut et al. 2026", "2026-12-17", "2026AJ", **of_c),
+               cited("New et al. 2026", "2026-12-10", "new", pl_rade="2")]
+    got = lists(*printed, copies={"2026-10-01": [old, preprint, debut]})
+    assert [(r["paper"], r["before"]["paper"]) for r in got["changed"]] == [
+        ("New et al. 2026", "Moved et al. 2026")]
+    # its planet joined on the day that the copy has, before the three months
+    assert got["first"] == got["new"] == []
+
+
+KNOWN = cited("Known et al. 2022", "2022-10-06", "old", pl_rade="3")
+ONE = cited("Twin et al. 2026", "2026-03-19", "one", pl_rade="2.5")
+TWO = cited("Twin et al. 2026", "2026-12-17", "two")
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("now, copies", [
+    ([KNOWN, ONE, TWO], {"2026-10-01": [KNOWN, ONE]}),
+    ([KNOWN, TWO], {"2026-10-01": [KNOWN, ONE], "2026-12-18": [KNOWN, ONE, TWO]}),
+])
+def test_another_paper_of_the_same_authors_is_news(lists, now, copies):
+    """One that came while the earlier one was still there."""
+    assert [(r["value"], r["released"]) for r in lists(*now, copies=copies)["changed"]] == [
+        (2.0, "2026-12-17")]
 
 
 @pytest.mark.db

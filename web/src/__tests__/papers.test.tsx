@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import papersJson from "../api/fixtures/papers.json";
 import stats from "../api/fixtures/stats.json";
 import storiesJson from "../api/fixtures/stories.json";
-import type { ChangedNumber, LatestPapers, Stories } from "../api/types";
+import type { LatestPapers, PapersInShort, Stories } from "../api/types";
 import {
   cameOut,
   changesHeadline,
@@ -22,7 +22,7 @@ import { Papers } from "../views/Papers";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const papers = papersJson as LatestPapers;
-const stories = storiesJson as unknown as Stories;
+const stories = storiesJson as unknown as Stories & { papers: PapersInShort };
 const NONE: LatestPapers = { as_of: null, since: null, changed: [], first: [], new: [] };
 
 describe("the words of a change", () => {
@@ -68,14 +68,10 @@ describe("the words of a change", () => {
   });
 });
 
-describe("the largest steps first", () => {
-  const step = (before: number, value: number) => ({ ...papers.changed[0], value, before: { ...papers.changed[0].before, value: before } });
-
-  it("count a step down to a third like one up to three times", () => {
-    const rows: ChangedNumber[] = [step(10, 11), step(15, 5.1), step(5, 15), step(1, 2)];
-    expect(largestFirst(rows).map((r) => r.value)).toEqual([15, 5.1, 2, 11]);
-    expect(rows.map((r) => r.value)).toEqual([11, 5.1, 15, 2]); // the list itself keeps its order
-  });
+it("the largest changes come first by the percent that their rows show", () => {
+  const rows = [10, -66, 200, 100].map((change_pct) => ({ ...papers.changed[0], change_pct }));
+  expect(largestFirst(rows).map((r) => r.change_pct)).toEqual([200, 100, -66, 10]);
+  expect(rows.map((r) => r.change_pct)).toEqual([10, -66, 200, 100]); // the list itself keeps its order
 });
 
 /** The landing page's few lines and the page's lists are two answers of one API. */
@@ -269,10 +265,22 @@ describe("the page of the new papers", () => {
     expect(host.textContent).toContain("Nothing on this page");
     await press("Prev");
     expect(address).toBe("/papers?tab=first");
-    answer = { ...papers, changed: papers.changed.map((r) => ({ ...r, sigma: 1 })) };
-    await act(async () => root.unmount());
+  });
+
+  it("keeps the box of a filter that leaves nothing, and does not say why nothing is left", async () => {
+    answer = { ...papers, changed: [{ ...papers.changed[0], sigma: null }] }; // without a margin
     await open("/papers?sigma=3");
-    expect(host.textContent).toContain("The margins explain every one of the changes.");
+    expect(host.textContent).toContain("None of the changes is 3σ or more.");
+    await press("Only steps the margins do not explain");
+    expect(address).toBe("/papers");
+    expect(cells()).toHaveLength(1);
+    expect(host.textContent).not.toContain("Only steps"); // one row needs no filter
+  });
+
+  it("shows new planets of an API that does not know of second papers", async () => {
+    answer = { ...papers, new: papers.new.map(({ also: _, ...planet }) => planet) };
+    await open("/papers?tab=new");
+    expect(cells()).toHaveLength(40);
   });
 
   /** Under the last of 40 rows the window stood still, and on a phone nothing of the next page was
@@ -294,6 +302,22 @@ describe("the page of the new papers", () => {
   });
 });
 
+it("the landing page names the year of a day in the year before", async () => {
+  const { confirmed, toi_verdicts, papers: short } = stories;
+  const last = { ...confirmed.series[confirmed.series.length - 1], date: "2027-01-14" };
+  landing = {
+    ...stories,
+    as_of: "2027-01-14",
+    confirmed: { ...confirmed, series: [...confirmed.series.slice(0, -1), last] },
+    toi_verdicts: { ...toi_verdicts, to_date: "2027-01-14" },
+    papers: { ...short, as_of: "2027-01-14" },
+  };
+  await open("/");
+  const days = [...text(host)!.matchAll(/(?:since|of|between|on|from) (?:July|September) \d+(, 2026)?/g)];
+  expect(days.length).toBeGreaterThan(6);
+  expect(days.filter((day) => !day[1]).map(String)).toEqual([]);
+});
+
 describe("the landing page's panel of the new papers", () => {
   it("shows the four planets that moved the most, and leads to the lists", async () => {
     await open("/");
@@ -309,11 +333,14 @@ describe("the landing page's panel of the new papers", () => {
     expect(text(arrivals)).toBe("All 124 since September 19, with their papers");
   });
 
-  it("is not there before the first nightly brings the days of release", async () => {
-    landing = {
-      ...stories,
-      papers: { as_of: null, since: null, changed: 0, changed_planets: 0, unexplained: 0, first: 0, new: 0, largest: [] },
-    };
+  it.each<[string, PapersInShort | undefined]>([
+    [
+      "before the first nightly brings the days of release",
+      { as_of: null, since: null, changed: 0, changed_planets: 0, unexplained: 0, first: 0, new: 0, largest: [] },
+    ],
+    ["with an API from before it", undefined],
+  ])("is not there %s", async (_, none) => {
+    landing = { ...stories, papers: none };
     await open("/");
     expect(host.querySelector(".story__headline")).not.toBeNull();
     expect(panel("New papers, new numbers")).toBeUndefined();

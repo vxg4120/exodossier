@@ -115,6 +115,9 @@ describe("what new papers changed about a planet", () => {
     expect(line({ ...debut, new: [corrected] })).toContain(
       "NASA’s archive had it by November 1, 2025, from Pagés Navarrete 2026.",
     );
+    const head = (p: LatestPapers) => text(panel(p)!.querySelector(".panel__meta")!);
+    expect(head(debut)).toBe("released since September 19");
+    expect(head({ ...debut, as_of: "2027-01-14" })).toBe("released since September 19, 2026");
   });
 
   it("is left out when there is nothing to say, and by an API from before it", () => {

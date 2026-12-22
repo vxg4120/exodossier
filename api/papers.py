@@ -9,7 +9,8 @@ masses, and its page had no word on when, or that it was news.
   set of values out of the same paper is no news. A set that the archive corrects gets a new day,
   so the copies of the table that are kept here have a say too (scripts/prune_snapshots.py: the
   first of every month). A paper that one of them has was there by its day, and is marked
-  ``corrected`` when the day before that is not known any more.
+  ``corrected`` when the day before that is not known any more. An entry that changed its reference
+  is still the same paper: NASA does that when a preprint comes out in a journal.
 * A planet is **new** when no paper confirmed it before that day.
 * A number of a planet that the archive had has **changed** when it is 1 % or more away from the
   one in the latest paper before. The archive also catches up on old papers: one that came out
@@ -27,7 +28,7 @@ masses, and its page had no word on when, or that it was news.
 
 from __future__ import annotations
 
-import math
+import re
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from decimal import Decimal
@@ -65,14 +66,16 @@ class Paper(NamedTuple):
 # Every paper on each planet that has one of the last ``days`` days, counted back from the newest
 # release: the archive releases on Thursdays, and none for some weeks at the end of a year. They are
 # read from the pull that the graph was built from: the numbers of a newer one are not there yet.
+# The copies before it can have papers that it has no more (``gone``).
 _PAPERS_SQL = """
-WITH paper AS MATERIALIZED (
+WITH pull AS (SELECT ingest_run_id FROM source_assertion WHERE source = 'ps' LIMIT 1),
+paper AS MATERIALIZED (
     SELECT pl_name, pl_refname, min(left(extra->>'releasedate', 10)) AS released,
            coalesce(min(pl_pubdate), '') AS published,
            bool_or(soltype = 'Published Confirmed') AS confirms,
            coalesce(bool_or(default_flag = 1), false) AS is_default
     FROM raw_ps
-    WHERE ingest_run_id = (SELECT ingest_run_id FROM source_assertion WHERE source = 'ps' LIMIT 1)
+    WHERE ingest_run_id = (SELECT ingest_run_id FROM pull)
       AND soltype IN ('Published Confirmed', 'Published Candidate')
       AND pl_name IS NOT NULL AND pl_refname IS NOT NULL AND extra->>'releasedate' <> ''
     GROUP BY pl_name, pl_refname
@@ -81,21 +84,23 @@ span AS (
     SELECT max(released) AS newest, (max(released)::date - %(days)s + 1)::text AS since FROM paper
 ),
 lately AS (SELECT DISTINCT pl_name FROM paper WHERE released >= (SELECT since FROM span)),
-kept AS (
-    SELECT p.pl_name, p.pl_refname,
-           min(left(p.extra->>'releasedate', 10)) FILTER (WHERE p.extra->>'releasedate' <> '')
-               AS dated,
-           min(r.finished_at AT TIME ZONE 'UTC')::date::text AS seen,
-           min(min(r.finished_at AT TIME ZONE 'UTC')
-               FILTER (WHERE p.soltype = 'Published Confirmed'))
-               OVER (PARTITION BY p.pl_name)::date::text AS listed
+copies AS (
+    SELECT p.pl_name, p.pl_refname, p.soltype, r.finished_at,
+           nullif(left(p.extra->>'releasedate', 10), '') AS dated,
+           (r.finished_at AT TIME ZONE 'UTC')::date::text AS seen
     FROM raw_ps p JOIN lately USING (pl_name) JOIN ingest_run r USING (ingest_run_id)
-    WHERE r.status = 'ok' AND p.soltype IN ('Published Confirmed', 'Published Candidate')
-    GROUP BY p.pl_name, p.pl_refname
+    WHERE r.status = 'ok' AND p.ingest_run_id <= (SELECT ingest_run_id FROM pull)
+      AND p.soltype IN ('Published Confirmed', 'Published Candidate') AND p.pl_refname IS NOT NULL
+),
+kept AS (
+    SELECT pl_name, pl_refname, min(dated) AS dated, min(least(dated, seen)) AS released,
+           min(least(dated, seen)) FILTER (WHERE soltype = 'Published Confirmed') AS listed,
+           min(finished_at) AS first_copy, max(finished_at) AS last_copy
+    FROM copies GROUP BY pl_name, pl_refname
 )
-SELECT p.pl_name, p.pl_refname, least(k.dated, k.seen) AS released, k.seen < k.dated AS corrected,
-       p.published, p.confirms, p.is_default, k.listed, span.newest, span.since
-FROM paper p JOIN kept k USING (pl_name, pl_refname) CROSS JOIN span
+SELECT k.*, p.pl_name IS NULL AS gone, p.published, p.confirms, p.is_default,
+       span.newest, span.since
+FROM kept k LEFT JOIN paper p USING (pl_name, pl_refname) CROSS JOIN span
 """
 
 # In the order in which they were written: of the sets of values that one paper gives for a planet,
@@ -157,6 +162,28 @@ def _latest(papers: list[Paper]) -> Paper:
     return max(papers, key=lambda p: (p.published, p.released))
 
 
+def _same_paper(old: str, new: str) -> bool:
+    """Whether the reference ``new`` can stand for the paper that ``old`` stood for: a preprint of
+    December comes out in a journal of the next year."""
+    (who, year), (who_now, year_now) = (
+        re.fullmatch(r"(.*?)\s*(\d{4})?", _clean_ref(ref) or "").groups() for ref in (old, new))
+    return who == who_now and int(year_now or 0) - int(year or 0) in (0, 1)
+
+
+def _with_their_past(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The papers of one planet that NASA's table has, each with the days of the entry whose place
+    it took: one of the same authors that was gone when it came. Two that both fit stay as they
+    are."""
+    there = [dict(row) for row in rows if not row["gone"]]
+    for old in (row for row in rows if row["gone"]):
+        fit = [new for new in there if new["first_copy"] > old["last_copy"]
+               and _same_paper(old["pl_refname"], new["pl_refname"])]
+        if len(fit) == 1:
+            for day in ("dated", "released"):
+                fit[0][day] = min(filter(None, (fit[0][day], old[day])))
+    return there
+
+
 def news(papers: Iterable[Paper], since: str, listed: Mapping[str, str] | None = None,
          ) -> dict[str, list[dict[str, Any]]]:
     """What the papers released from ``since`` on brought, each list from the newest on. ``listed``
@@ -166,10 +193,13 @@ def news(papers: Iterable[Paper], since: str, listed: Mapping[str, str] | None =
         of_planet[paper.planet].append(paper)
     changed, first, new = [], [], []
     for planet, known in of_planet.items():
-        joined = min((p.released for p in known if p.confirms), default=None)
-        if joined is None:
+        debut_day = min((p.released for p in known if p.confirms), default=None)
+        if debut_day is None:
             continue
-        if min(joined, (listed or {}).get(planet, joined)) >= since:
+        # by that day the planet was there, and what a paper says of it from then on is news
+        joined = min(debut_day, (listed or {}).get(planet, debut_day))
+        if joined >= since:
+            joined = debut_day
             debut = [p for p in known if p.released == joined and p.confirms]
             paper = next((p for p in debut if p.is_default), debut[-1])
             new.append({**_about(paper), "also": [_cited(p) for p in debut if p is not paper],
@@ -214,13 +244,15 @@ def no_papers() -> dict[str, Any]:
 def latest_papers(db: psycopg.Connection, days: int = DAYS) -> dict[str, Any]:
     """``{"as_of", "since", "changed", "first", "new"}``: the newest day of release, the first of
     the ``days`` that end with it, and the three lists of ``news``."""
+    entries: dict[str, list[dict[str, Any]]] = defaultdict(list)
     with db.cursor() as cur:
         cur.execute(_PAPERS_SQL, {"days": days})
-        listed = cur.fetchall()
-        if not listed:
+        rows = cur.fetchall()
+        if not rows:
             return no_papers()
-        cur.execute(_CLAIMS_SQL, {"planets": sorted({p["pl_name"] for p in listed}),
-                                  "numbers": list(NUMBERS)})
+        for row in rows:
+            entries[row["pl_name"]].append(row)
+        cur.execute(_CLAIMS_SQL, {"planets": sorted(entries), "numbers": list(NUMBERS)})
         sets: dict[tuple[str, str], dict[str, list[dict[str, Any]]]] = defaultdict(
             lambda: defaultdict(list))
         candidate: dict[str, int] = {}
@@ -230,20 +262,25 @@ def latest_papers(db: psycopg.Connection, days: int = DAYS) -> dict[str, Any]:
             if value is not None and value > 0:
                 sets[claim["planet"], claim["ref"]][claim["attribute"]].append(
                     {**claim, "value": Decimal(value)})
-    since = listed[0]["since"]
+    newest, since = rows[0]["newest"], rows[0]["since"]
+    listed: dict[str, str] = {}
+    for row in rows:
+        if row["listed"]:
+            listed[row["pl_name"]] = min(row["listed"], listed.get(row["pl_name"], row["listed"]))
     found = news(
-        (Paper(p["pl_name"], p["pl_refname"], p["released"], p["corrected"], p["published"],
-               p["confirms"], p["is_default"], candidate[p["pl_name"]],
+        (Paper(planet, p["pl_refname"], p["released"], p["released"] < p["dated"], p["published"],
+               p["confirms"], p["is_default"], candidate[planet],
                {attribute: _one_of(claims)
-                for attribute, claims in sets[p["pl_name"], p["pl_refname"]].items()})
-         for p in listed if p["pl_name"] in candidate),
-        since, {p["pl_name"]: p["listed"] for p in listed if p["listed"]})
+                for attribute, claims in sets[planet, p["pl_refname"]].items()})
+         for planet, known in entries.items() if planet in candidate
+         for p in _with_their_past(known)),
+        since, listed)
     planets = planets_of(db, sorted({r["candidate_id"] for rows in found.values() for r in rows}))
     for rows in found.values():
         for row in rows:
             planet = planets[row["candidate_id"]]
             row["name"], row["preferred_id"] = planet["name"], planet["preferred_id"]
-    return {"as_of": listed[0]["newest"], "since": since, **found}
+    return {"as_of": newest, "since": since, **found}
 
 
 def of_planet(papers: dict[str, Any] | None, name: str) -> dict[str, Any] | None:
@@ -256,9 +293,8 @@ def of_planet(papers: dict[str, Any] | None, name: str) -> dict[str, Any] | None
 
 def in_short(papers: dict[str, Any]) -> dict[str, Any]:
     """The same in a few lines, for the landing page: how much there is of it, and the planets whose
-    numbers moved the most, each by its largest step."""
-    steps = sorted(papers["changed"], reverse=True,
-                   key=lambda r: abs(math.log(r["value"] / r["before"]["value"])))
+    numbers moved the most in percent, each by its largest step."""
+    steps = sorted(papers["changed"], key=lambda r: abs(r["change_pct"]), reverse=True)
     largest = {r["candidate_id"]: r for r in reversed(steps)}
     return {
         "as_of": papers["as_of"], "since": papers["since"],
