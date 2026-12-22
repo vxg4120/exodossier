@@ -1,8 +1,8 @@
 """The Nancy Grace Roman Space Telescope's public imaging, from MAST's search service.
 
-Roman launched on 2026-08-30. Its data are public as soon as MAST has processed them, with no
-exclusive period, and MAST (the Mikulski Archive for Space Telescopes) lists every file it holds.
-Two pulls turn that list into something the graph can use:
+Roman launched on 2026-08-30. Its data are public as soon as they have been processed, and MAST
+(the Mikulski Archive for Space Telescopes) lists every file it holds. Two pulls turn that list
+into something the graph can use:
 
   * ``run_roman_exposures`` keeps one row per Wide Field Instrument imaging exposure, by reading
     the list for one of its 18 detectors (WFI01). The first run reads the whole list; every run
