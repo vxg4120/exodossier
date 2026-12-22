@@ -13,7 +13,7 @@
       "pattern": "/",
       "end": true,
       "title": "ExoDossier · Exoplanet Conflict Explorer",
-      "description": "What changed across the retained archive snapshots: the confirmed list's growth, the new planets and who found them, TESS follow-up verdicts, the candidate queue and the conflict corpus."
+      "description": "New exoplanets and whose observations found them, which TESS candidates were confirmed or ruled out, and where the archives disagree about the same planet."
     },
     {
       "pattern": "/search",

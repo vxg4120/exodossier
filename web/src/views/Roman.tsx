@@ -214,6 +214,12 @@ function Dates({ milestones, asOf }: { milestones: RomanMilestone[]; asOf: strin
 /* ---- how its planets arrive -------------------------------------------------------------- */
 function HowPlanetsArrive({ s }: { s: RomanSummary }) {
   const { microlensing, microlensing_imaged } = s.coverage;
+  // Counted by the nightly rebuild. Until the first one has read how each planet was found, and
+  // which images there are, a zero would say that there is none.
+  const imaged =
+    s.exposures.total > 0
+      ? `, and ${fmtInt(microlensing_imaged)} of them already lie inside a public Roman image`
+      : "";
   return (
     <Panel title="How its planets will get here">
       <div className="prose">
@@ -227,8 +233,9 @@ function HowPlanetsArrive({ s }: { s: RomanSummary }) {
           distance here, and a radius only as an estimate.
         </p>
         <p>
-          This catalog holds {plural(microlensing, "planet", "planets")} found by microlensing so
-          far, and {fmtInt(microlensing_imaged)} of them already lie inside a public Roman image.
+          {microlensing > 0
+            ? `This catalog holds ${plural(microlensing, "planet", "planets")} found by microlensing so far${imaged}. `
+            : null}
           The{" "}
           <a href={BULGE_SURVEY} target="_blank" rel="noreferrer noopener">
             survey
