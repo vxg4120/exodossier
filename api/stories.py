@@ -59,7 +59,16 @@ RADIUS_BINS: list[tuple[str, float, float]] = [
     ("Neptune-size", 4.0, 6.0),
     ("Giant", 6.0, float("inf")),
 ]
-UNKNOWN_RADIUS = "Unknown radius"
+NO_RADIUS = "No measured radius"
+
+# What the composite table's radius is when nobody measured it: estimated from the planet's mass
+# (cited as a calculated value), or a limit. NULL for a measurement, and for a snapshot kept from
+# before the pull carried these columns. The same rule as identity/assertions.py.
+_RADIUS_QUALIFIER = """
+    CASE WHEN strpos(extra->>'pl_rade_reflink', 'CALCULATED_VALUE') > 0 THEN 'calculated'
+         WHEN extra->>'pl_radelim' = '1' THEN 'upper_limit'
+         WHEN extra->>'pl_radelim' = '-1' THEN 'lower_limit' END
+"""
 
 _SNAPSHOTS = {
     "pscomppars": ("nea", "tap_pscomppars", "raw_pscomppars"),
@@ -70,19 +79,23 @@ _SNAPSHOTS = {
 # ---------------------------------------------------------------------------------------------
 # pure helpers
 # ---------------------------------------------------------------------------------------------
+def measured_radius(row: dict) -> float | None:
+    return row["radius_re"] if row["radius_qualifier"] is None else None
+
+
 def radius_bin(radius_re: float | None) -> str:
     if radius_re is None:
-        return UNKNOWN_RADIUS
+        return NO_RADIUS
     for label, lo, hi in RADIUS_BINS:
         if lo <= radius_re < hi:
             return label
-    return UNKNOWN_RADIUS  # a negative radius is not a size
+    return NO_RADIUS  # a negative radius is not a size
 
 
 def size_bins(radii: list[float | None]) -> list[dict[str, Any]]:
     """Every bin in order, zeros included, so the chart keeps its shape whatever arrived."""
     counts = Counter(radius_bin(r) for r in radii)
-    labels = [b[0] for b in RADIUS_BINS] + [UNKNOWN_RADIUS]
+    labels = [b[0] for b in RADIUS_BINS] + [NO_RADIUS]
     return [{"bin": label, "count": counts.get(label, 0)} for label in labels]
 
 
@@ -271,9 +284,10 @@ def _confirmed(cur: psycopg.Cursor, snaps: list[dict]) -> dict[str, Any]:
     rows: list[dict] = []
     if added:
         cur.execute(
-            """
+            f"""
             SELECT DISTINCT ON (pl_name)
-                   pl_name, hostname, disc_facility, planet_radius_re, period_days
+                   pl_name, hostname, disc_facility, planet_radius_re, period_days,
+                   {_RADIUS_QUALIFIER} AS radius_qualifier
             FROM raw_pscomppars
             WHERE ingest_run_id = %(run)s AND pl_name = ANY(%(names)s)
             ORDER BY pl_name, raw_id
@@ -286,6 +300,7 @@ def _confirmed(cur: psycopg.Cursor, snaps: list[dict]) -> dict[str, Any]:
                 "host": r["hostname"],
                 "facility": r["disc_facility"],
                 "radius_re": _f(r["planet_radius_re"]),
+                "radius_qualifier": r["radius_qualifier"],
                 "period_days": _f(r["period_days"]),
                 "first_seen": first_seen(partial[r["pl_name"]], run_dates),
             }
@@ -306,10 +321,11 @@ def _confirmed(cur: psycopg.Cursor, snaps: list[dict]) -> dict[str, Any]:
         "month_baseline_date": mbase["date"] if mbase else None,
         "added_since_month": len(added_month),
         "newest": rows[:NEWEST_SHOWN],
-        "sizes": size_bins([r["radius_re"] for r in rows]),
+        "sizes": size_bins([measured_radius(r) for r in rows]),
         "facilities": facility_counts(rows),
         "records": {
-            "smallest": record(rows, "radius_re", largest=False),
+            "smallest": record([r for r in rows if measured_radius(r) is not None], "radius_re",
+                               largest=False),
             "shortest_period": record(rows, "period_days", largest=False),
             "longest_period": record(rows, "period_days", largest=True),
         },

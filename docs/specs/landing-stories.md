@@ -4,7 +4,7 @@
 **Owner:** Vib
 **Repos touched:** space (web/, api/), exodossier (web/, api/)
 **Branch:** `landing/stories-20261016` in both repos (worktrees `space-wt-stories`, `exodossier-wt-stories`)
-**Last updated:** 2026-10-16
+**Last updated:** 2026-12-22
 
 ## Goal
 Vib asked for landing pages that "use the data to tell stories of what's happened/happening
@@ -85,8 +85,11 @@ payloads have an owner with a non-null operator_class; constellation series stop
   as_of: "YYYY-MM-DD",
   confirmed: {series: [{date, count}],              // one point per retained pscomppars snapshot
               baseline_date, added_since_baseline, removed_since_baseline,
-              newest: [{pl_name, host, facility, radius_re, period_days, first_seen}],  // up to 12, newest first
-              sizes: [{bin, count}],                // planets added since baseline, by radius bin
+              newest: [{pl_name, host, facility, radius_re, radius_qualifier, period_days,
+                        first_seen}],           // up to 12, newest first; radius_qualifier is null
+                                                // for a measurement, else calculated | upper_limit |
+                                                // lower_limit
+              sizes: [{bin, count}],                // planets added since baseline, by measured radius
               facilities: [{facility, count}],      // planets added since baseline
               records: {smallest, shortest_period, longest_period}},  // among planets added since baseline
   toi_verdicts: {from_date, to_date, transitions: [{from, to, count}],
@@ -97,7 +100,8 @@ payloads have an owner with a non-null operator_class; constellation series stop
 }
 ```
 Radius bins: Earth-size < 1.25 Re, super-Earth 1.25 to 2, sub-Neptune 2 to 4, Neptune-size 4 to 6,
-giant >= 6, unknown radius.
+giant >= 6, no measured radius. Since 2026-12-22 a radius the Archive calculated from the mass, or a
+limit, is in the last bin and cannot be the smallest planet on record.
 
 ## Edge cases
 - A source with fewer than two retained snapshots: exo change blocks return empty transitions and
@@ -188,7 +192,9 @@ giant >= 6, unknown radius.
 - 2026-10-16 (Claude) pscomppars fills `pl_rade` from a mass-radius relation for planets that
   were not seen to transit, so the size bins mix measured and estimated radii; the panel says so.
   Most of the 55 new "giants" since Jul 15 are TESS transits (35), but microlensing and RV planets
-  (KMTNet, MOA, OGLE, Keck, Gaia) carry estimated radii.
+  (KMTNet, MOA, OGLE, Keck, Gaia) carry estimated radii. *Superseded on 2026-12-22: the pull now
+  carries the Archive's citation for each value, so the bins hold measured radii only and the rest
+  are counted under "No measured radius" (docs/specs/roman.md).*
 - 2026-10-16 (Claude, exo review fixes) `/api/stories` is the first API reader of the raw tables,
   so docs/specs/raw-retention.md now names it: the monthly keepers must stay and `KEEP_LATEST`
   must stay at 2 or more, both pinned in tests/test_prune_snapshots.py. A refresh that finds a

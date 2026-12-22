@@ -41,9 +41,9 @@ SHELL = f"""<!doctype html>
 </head><body><div id="root"></div></body></html>"""
 
 
-def _claim(attribute, source, value, canon=None):
+def _claim(attribute, source, value, canon=None, qualifier=None):
     return {"attribute": attribute, "source": source, "value": value,
-            "canonical_disposition": canon}
+            "canonical_disposition": canon, "qualifier": qualifier}
 
 
 def _facts(**over):
@@ -80,6 +80,7 @@ def _facts(**over):
             {"id_type": "gaia_dr3", "id_value": "2130629395488380672", "owner": "star"},
             {"id_type": "name", "id_value": "Kepler-452", "owner": "star"},
         ],
+        "qualifiers": {},
         "conflict_attributes": ["disposition", "planet_radius_re"],
     }
     return {**facts, **over}
@@ -137,6 +138,40 @@ def test_one_publication_shows_its_value_alone_and_values_without_citations_are_
     assert t["rows"][0]["cells"] == ["1.5 to 1.7 (2 values)"]
 
 
+def test_a_cell_names_each_kind_of_value_it_holds():
+    """51 Peg b's radius: one paper measured it, the composite worked it out from the mass."""
+    def cell(attribute, *claims):
+        facts = _facts(claims=[_claim(attribute, *c[:2], qualifier=c[2]) for c in claims],
+                       ps_publications={}, conflict_attributes=[])
+        return archive_table(facts)["rows"][0]["cells"][0]
+
+    assert cell("planet_radius_re", ("pscomppars", "13.2", "calculated")) == (
+        "13.2, estimated from the mass")
+    assert cell("planet_mass_me", ("pscomppars", "3.6", "calculated")) == (
+        "3.6, estimated from the radius")
+    assert cell("planet_mass_me", ("ps", "146", "msini"), ("ps", "150", "msini"),
+                ("ps", "152", None)) == "152; minimum mass 146 to 150 (3 values)"
+    assert cell("planet_radius_re", ("ps", "20", "upper_limit")) == "upper limit 20"
+    assert cell("planet_radius_re", ("ps", "20", "upper_limit"), ("ps", "30", "upper_limit"),
+                ("ps", "1", "lower_limit")) == (
+        "lower limit 1; upper limits 20 to 30 (3 values)")
+
+
+def test_the_summary_says_what_kind_of_value_it_gives_and_cites_that_value():
+    facts = _facts(
+        planet_radius_re=2.35, planet_mass_me=5.5, period_days=None,
+        qualifiers={"planet_radius_re": "calculated"}, conflict_attributes=[],
+        claims=[_claim("planet_radius_re", "ps", "2.35", qualifier="upper_limit"),
+                _claim("planet_radius_re", "pscomppars", "2.35", qualifier="calculated"),
+                _claim("planet_mass_me", "ps", "5.5")])
+    text = summary_for(facts)
+    assert "has an estimated radius of 2.35 Earth radii" in text
+    assert "a mass of 5.5 Earth masses" in text
+    # a mass worked out from the radius adds nothing to a sentence that gives the radius
+    facts = _facts(planet_mass_me=3.6, qualifiers={"planet_mass_me": "calculated"})
+    assert "mass" not in summary_for(facts)
+
+
 def test_the_summary_cites_the_source_of_each_value_it_states():
     s = summary_for(_facts())
     assert s == ("Kepler-452 b is listed as confirmed, orbits Kepler-452, has a radius of 1.63 "
@@ -150,7 +185,8 @@ def test_the_summary_cites_the_source_of_each_value_it_states():
 
 def test_missing_fields_are_left_out_rather_than_filled_in():
     bare = _facts(disposition=None, planet_radius_re=None, period_days=None, host=None,
-                  claims=[], identifiers=[], conflict_attributes=[], ps_publications={})
+                  disc_facility=None, claims=[], identifiers=[], conflict_attributes=[],
+                  ps_publications={})
     body = dossier_body(bare)
     kinds = [b["type"] for b in body["blocks"]]
     assert body["heading"] == "Kepler-452 b"
@@ -240,6 +276,7 @@ def test_a_famous_entry_is_the_contract_built_from_the_head_facts():
         "host": "Kepler-452",
         "disposition": "CONFIRMED",
         "radius_re": 1.63,
+        "radius_qualifier": None,
         "period_days": 384.843,
         "disc_facility": "Kepler",
         "sources": ["NASA", "KOI"],
@@ -251,6 +288,29 @@ def test_a_famous_entry_is_the_contract_built_from_the_head_facts():
                               preferred_id=None), "Kepler-452 b", ())
     assert one["radius_range"] is None
     assert one["path"] == "/target/Kepler-452%20b"  # no stable id: the address it was found by
+
+
+@pytest.mark.parametrize(
+    ("qualifier", "text"),
+    [(None, "Radius 14.1 Earth radii."),
+     ("calculated", "Radius about 14.1 Earth radii, estimated from the mass."),
+     ("upper_limit", "Radius less than 14.1 Earth radii."),
+     ("lower_limit", "Radius more than 14.1 Earth radii.")],
+)
+def test_the_list_says_when_a_famous_planets_radius_is_not_a_measurement(qualifier, text):
+    facts = _facts(planet_radius_re=14.1, conflict_attributes=[],
+                   qualifiers={"planet_radius_re": qualifier} if qualifier else {},
+                   claims=[_claim("planet_radius_re", "pscomppars", "14.1", qualifier=qualifier)])
+    e = famous.entry(facts, "51 Pegasi b", ())
+    assert e["radius_qualifier"] == qualifier
+    assert text in famous._details(e)
+
+
+def test_an_estimate_beside_one_measurement_is_no_range_of_claims():
+    facts = _facts(claims=[_claim("planet_radius_re", "ps", "21.3"),
+                           _claim("planet_radius_re", "pscomppars", "13.2",
+                                  qualifier="calculated")])
+    assert famous.entry(facts, "51 Pegasi b", ())["radius_range"] is None
 
 
 def test_a_radius_range_never_prints_the_same_number_at_both_ends():
@@ -571,8 +631,7 @@ def _plant(cur) -> dict[str, int]:
     claim("candidate_id", d, "planet_radius_re", "1.073", "pscomppars")
     claim("candidate_id", d, "planet_radius_re", "1.08", "exofop_toi")
     claim("star_id", toi700, "teff_k", "3480", "pscomppars")
-    cur.execute("INSERT INTO raw_pscomppars (pl_name, disc_facility, ingest_run_id) "
-                "VALUES ('Kepler-452 b', 'Kepler', %s)", (run,))
+    cur.execute("UPDATE candidate SET disc_facility = 'Kepler' WHERE candidate_id = %s", (b,))
     return {"b": b, "d": d}
 
 
@@ -594,6 +653,7 @@ def test_the_famous_payload_from_a_planted_graph(graph):
         "host": "Kepler-452",
         "disposition": "CONFIRMED",
         "radius_re": 1.63,
+        "radius_qualifier": None,
         "period_days": 384.843,
         "disc_facility": "Kepler",
         "sources": ["NASA", "KOI"],

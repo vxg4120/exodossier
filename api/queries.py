@@ -15,6 +15,8 @@ thresholds, but it grouped raw rows and predates the identity guard below, so it
     >= 2 distinct canonical values. The "dramatic" kind pairs FALSE_POSITIVE with CONFIRMED/KNOWN.
   * numeric (period/radius/teff/rstar/…) — a cross-source disagreement: >= 2 distinct values AND
     >= 2 distinct sources, with relative spread (max-min)/max over the attribute's threshold.
+    Only plain values vote. A limit, a minimum mass or a value the Archive calculated from another
+    quantity (``source_assertion.qualifier``) is shown and labelled, never counted.
   * one row per planet / per host — the graph can carry twin rows for the same object (see
     ``_identity_cte``); the corpus, counts and dossier share a guarded host/candidate key,
     so a row and the page it links to show the same disagreement.
@@ -50,13 +52,22 @@ ATTRIBUTES: dict[str, dict[str, Any]] = {
     "period_days": {"level": "candidate", "unit": "days", "kind": "numeric", "threshold": 0.01},
     "planet_radius_re": {"level": "candidate", "unit": "R_earth", "kind": "numeric",
                          "threshold": 0.10},
+    # Mass, orbit size, stellar mass and distance are shown and not flagged: a planet found by
+    # microlensing has several published solutions a factor of two apart by construction, and the
+    # composite's own pick is one of them.
+    "planet_mass_me": {"level": "candidate", "unit": "M_earth", "kind": "numeric",
+                       "threshold": None},
+    "semi_major_axis_au": {"level": "candidate", "unit": "au", "kind": "numeric",
+                           "threshold": None},
     "depth_ppm": {"level": "candidate", "unit": "ppm", "kind": "numeric", "threshold": 0.10},
     "duration_hr": {"level": "candidate", "unit": "hr", "kind": "numeric", "threshold": 0.10},
     "epoch_bjd": {"level": "candidate", "unit": "BJD", "kind": "numeric", "threshold": None},
     # star-level
     "teff_k": {"level": "star", "unit": "K", "kind": "numeric", "threshold": 0.05},
     "rstar_rsun": {"level": "star", "unit": "R_sun", "kind": "numeric", "threshold": 0.10},
+    "mstar_msun": {"level": "star", "unit": "M_sun", "kind": "numeric", "threshold": None},
     "logg": {"level": "star", "unit": "log10(cm/s^2)", "kind": "numeric", "threshold": 0.10},
+    "distance_pc": {"level": "star", "unit": "pc", "kind": "numeric", "threshold": None},
     "parallax_mas": {"level": "star", "unit": "mas", "kind": "numeric", "threshold": 0.10},
     "tmag": {"level": "star", "unit": "mag", "kind": "numeric", "threshold": 0.05},
     "vmag": {"level": "star", "unit": "mag", "kind": "numeric", "threshold": 0.05},
@@ -232,7 +243,7 @@ def _numeric_conflict_cte(attr_level: str) -> str:
     return f"""
     WITH {_identity_cte()}, attribute_claims AS MATERIALIZED (
         SELECT {attr_level}, value, source
-        FROM source_assertion WHERE attribute = %(attr)s
+        FROM source_assertion WHERE attribute = %(attr)s AND qualifier IS NULL
     ),
     vals AS (
         SELECT {ident['eid']} AS eid, (sa.value)::numeric AS v, sa.source
@@ -310,12 +321,12 @@ def catalog_stats(db: psycopg.Connection) -> dict[str, Any]:
 
         # Last run per catalog endpoint, plus the last pull that actually landed rows: the 24h
         # freshness gate ledgers a ``skipped_fresh`` row on every run inside the window, so the
-        # latest row alone can hide when the catalog was last pulled. Scope to the catalog sources
-        # that populate the identity graph ('exofop', 'nea'); the same ledger also carries the
+        # latest row alone can hide when the catalog was last pulled. Scope to the pulls that feed
+        # the graph ('exofop', 'nea', and MAST's Roman lists); the same ledger also carries the
         # Wave-2 per-target MAST fetches (source 'mast'), which are not part of this surface and
         # would flood the response.
         cur.execute(
-            """
+            r"""
             SELECT DISTINCT ON (ir.source, ir.endpoint)
                 ir.source, ir.endpoint, ir.status, ir.rows_ingested, ir.bytes_downloaded,
                 ir.finished_at,
@@ -329,6 +340,7 @@ def catalog_stats(db: psycopg.Connection) -> dict[str, Any]:
                 LIMIT 1
             ) ok ON true
             WHERE ir.source IN ('exofop', 'nea')
+               OR (ir.source = 'mast' AND ir.endpoint LIKE 'roman\_%%')
             ORDER BY ir.source, ir.endpoint, ir.started_at DESC NULLS LAST
             """
         )
@@ -538,9 +550,11 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
         cur.execute(
             """
             SELECT c.candidate_id, c.canonical_name, c.disposition, c.period_days,
-                   c.planet_radius_re, c.star_id,
+                   c.planet_radius_re, c.planet_mass_me, c.semi_major_axis_au, c.star_id,
+                   c.discovery_method, c.disc_year, c.disc_facility, c.qualifiers,
                    s.canonical_name AS host, s.tic_id, s.ra_deg, s.dec_deg,
-                   s.teff_k, s.logg, s.rstar_rsun
+                   s.teff_k, s.logg, s.rstar_rsun, s.mstar_msun, s.distance_pc,
+                   s.qualifiers AS star_qualifiers
             FROM candidate c JOIN star s ON s.star_id = c.star_id
             WHERE c.candidate_id = %s
             """,
@@ -575,7 +589,7 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
         # Archive row attached to two twins is one claim (value + citation), as in the corpus
         cur.execute(
             """
-            SELECT sa.attribute, sa.source, sa.value, sa.unit, sa.source_ref,
+            SELECT sa.attribute, sa.source, sa.value, sa.unit, sa.source_ref, sa.qualifier,
                    max(sa.observed_at) AS observed_at, dm.canonical_disposition,
                    CASE WHEN sa.candidate_id IS NOT NULL THEN 'candidate' ELSE 'star' END AS level
             FROM source_assertion sa
@@ -583,7 +597,7 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
               ON sa.attribute = 'disposition'
              AND dm.source = sa.source AND dm.source_value = sa.value
             WHERE sa.candidate_id = ANY(%(cids)s) OR sa.star_id = ANY(%(sids)s)
-            GROUP BY 1, 2, 3, 4, 5, 7, 8
+            GROUP BY 1, 2, 3, 4, 5, 6, 8, 9
             ORDER BY sa.attribute, sa.source, observed_at DESC
             """,
             {"cids": cids, "sids": sids},
@@ -604,6 +618,16 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
         )
         siblings = cur.fetchall()
 
+        # what Roman has imaged of the host (twin rows are one star at one position)
+        cur.execute(
+            """
+            SELECT n_exposures, first_at, last_at, exposure_s, filters, programs
+            FROM star_roman WHERE star_id = ANY(%s) ORDER BY n_exposures DESC, star_id LIMIT 1
+            """,
+            (sids,),
+        )
+        roman = cur.fetchone()
+
     attributes = _group_assertions(raw_assertions, c)
     conflict_attributes = [a["attribute"] for a in attributes if a["conflict"]]
 
@@ -614,7 +638,13 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
             "disposition": c["disposition"],
             "period_days": _f(c["period_days"]),
             "planet_radius_re": _f(c["planet_radius_re"]),
+            "planet_mass_me": _f(c["planet_mass_me"]),
+            "semi_major_axis_au": _f(c["semi_major_axis_au"]),
+            # {attribute: calculated | upper_limit | lower_limit | msini} for the values above
+            # that are not plain measurements
+            "qualifiers": c["qualifiers"],
         },
+        "discovery": _discovery(c),
         "star": {
             "star_id": c["star_id"],
             "name": c["host"],
@@ -624,6 +654,17 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
             "teff_k": _f(c["teff_k"]),
             "logg": _f(c["logg"]),
             "rstar_rsun": _f(c["rstar_rsun"]),
+            "mstar_msun": _f(c["mstar_msun"]),
+            "distance_pc": _f(c["distance_pc"]),
+            "qualifiers": c["star_qualifiers"],
+        },
+        "roman": None if roman is None else {
+            "n_exposures": roman["n_exposures"],
+            "first_at": roman["first_at"].isoformat(),
+            "last_at": roman["last_at"].isoformat(),
+            "exposure_s": _f(roman["exposure_s"]),
+            "filters": roman["filters"],
+            "programs": roman["programs"],
         },
         "identifiers": identifiers,
         "attributes": attributes,
@@ -636,18 +677,27 @@ def resolve_target(db: psycopg.Connection, ident: str | int) -> dict[str, Any] |
     }
 
 
+def _discovery(row: dict) -> dict[str, Any] | None:
+    """How, when and by whom the planet was found, or None for one the Archive has not listed."""
+    facts = {"method": row["discovery_method"], "year": row["disc_year"],
+             "facility": row["disc_facility"]}
+    return facts if any(v is not None for v in facts.values()) else None
+
+
+# the canonical columns that hold a resolved winner, beside the disposition
+_RESOLVED = (
+    "period_days", "planet_radius_re", "planet_mass_me", "semi_major_axis_au",
+    "teff_k", "logg", "rstar_rsun", "mstar_msun", "distance_pc",
+)
+
+
 def _group_assertions(rows: list[dict], canon_row: dict) -> list[dict[str, Any]]:
     """Group raw assertions by attribute into the who-says-what table, computing the per-attribute
     conflict flag and attaching the graph's resolved/canonical value where one exists."""
     # resolved winners the graph already picked, keyed by attribute
-    resolved = {
-        "disposition": canon_row["disposition"],
-        "period_days": _f(canon_row["period_days"]),
-        "planet_radius_re": _f(canon_row["planet_radius_re"]),
-        "teff_k": _f(canon_row["teff_k"]),
-        "logg": _f(canon_row["logg"]),
-        "rstar_rsun": _f(canon_row["rstar_rsun"]),
-    }
+    resolved = {attr: _f(canon_row[attr]) for attr in _RESOLVED}
+    resolved["disposition"] = canon_row["disposition"]
+    qualifiers = {**canon_row["star_qualifiers"], **canon_row["qualifiers"]}
 
     grouped: dict[str, list[dict]] = {}
     for r in rows:
@@ -665,10 +715,12 @@ def _group_assertions(rows: list[dict], canon_row: dict) -> list[dict[str, Any]]
             "kind": meta["kind"],
             "conflict": conflict,
             "resolved": resolved.get(attr),
+            "resolved_qualifier": qualifiers.get(attr),
             "assertions": [
                 {
                     "source": it["source"],
                     "value": it["value"],
+                    "qualifier": it["qualifier"],
                     "canonical_disposition": it["canonical_disposition"],
                     "source_ref": _clean_ref(it["source_ref"]),
                     "observed_at": it["observed_at"].isoformat() if it["observed_at"] else None,
@@ -698,6 +750,8 @@ def _attribute_conflict(attr: str, meta: dict, items: list[dict]) -> bool:
         return False
     by_source: dict[str, set[Decimal]] = {}
     for it in items:
+        if it["qualifier"] is not None:  # a limit or a calculated value has no vote
+            continue
         v = _num(it["value"])
         if v is not None:
             by_source.setdefault(it["source"], set()).add(v)
@@ -865,7 +919,7 @@ def _numeric_by_source(
                 FROM twins t
                 JOIN source_assertion sa
                   ON sa.candidate_id = t.candidate_id AND sa.attribute = %(attr)s
-                WHERE sa.value ~ %(numre)s
+                WHERE sa.value ~ %(numre)s AND sa.qualifier IS NULL
                 GROUP BY t.eid, sa.source ORDER BY t.eid, sa.source
                 """,
                 {"attr": attr, "ids": ids, "numre": NUM_RE},
@@ -892,7 +946,7 @@ def _numeric_by_source(
                    count(DISTINCT (sa.value, sa.source_ref)) AS n
             FROM twins t
             JOIN source_assertion sa ON sa.star_id = t.star_id AND sa.attribute = %(attr)s
-            WHERE sa.value ~ %(numre)s
+            WHERE sa.value ~ %(numre)s AND sa.qualifier IS NULL
             GROUP BY t.eid, sa.source ORDER BY t.eid, sa.source
             """,
             {"attr": attr, "ids": star_ids, "numre": NUM_RE},
@@ -1028,11 +1082,11 @@ def head_facts_for(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[st
     Per planet it gathers the representative row and host, every claim on the planet and its
     host (the conflict flags come from the same ``_attribute_conflict`` the dossier uses, so the
     head and the page agree), how many distinct publications the Archive's per-publication table
-    (ps) cites for each attribute, the crosswalk, the discovery facility, and the owner of its
+    (ps) cites for each attribute, the crosswalk, how it was found, and the owner of its
     canonical name and of each of its TOI, KOI and CTOI designations (for
     ``preferred_target_id``). Every lookup inside it goes through an index (candidate_id,
-    star_id, pl_name) except the owner lookups, which match case-insensitively exactly as the
-    resolver does."""
+    star_id) except the owner lookups, which match case-insensitively exactly as the resolver
+    does."""
     if not cids:
         return {}
     with db.cursor() as cur:
@@ -1044,21 +1098,25 @@ def head_facts_for(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[st
                 WHERE candidate_id = ANY(%(ids)s)
             )
             SELECT grp.asked, rep.candidate_id AS eid, rep.canonical_name AS name,
-                   rep.disposition, rep.period_days, rep.planet_radius_re,
-                   s.canonical_name AS host, s.tic_id, s.teff_k,
+                   rep.disposition, rep.period_days, rep.planet_radius_re, rep.planet_mass_me,
+                   rep.semi_major_axis_au, rep.discovery_method, rep.disc_year,
+                   rep.disc_facility, rep.qualifiers,
+                   s.canonical_name AS host, s.tic_id, s.teff_k, s.distance_pc,
                    (SELECT coalesce(json_agg(json_build_object(
                                'attribute', attribute, 'source', source, 'value', value,
+                               'qualifier', qualifier,
                                'canonical_disposition', canonical_disposition)
                            ORDER BY attribute, source, value), '[]'::json)
                     FROM (
-                        SELECT sa.attribute, sa.source, sa.value, dm.canonical_disposition
+                        SELECT sa.attribute, sa.source, sa.value, sa.qualifier,
+                               dm.canonical_disposition
                         FROM source_assertion sa
                         LEFT JOIN disposition_mapping dm
                           ON sa.attribute = 'disposition'
                          AND dm.source = sa.source AND dm.source_value = sa.value
                         WHERE sa.candidate_id = ANY(m.cids)
                         UNION
-                        SELECT sa.attribute, sa.source, sa.value, NULL
+                        SELECT sa.attribute, sa.source, sa.value, sa.qualifier, NULL
                         FROM source_assertion sa
                         WHERE sa.star_id = ANY(m.sids)
                     ) claims) AS claims,
@@ -1085,10 +1143,6 @@ def head_facts_for(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[st
                         SELECT id_type, id_value, 'star' FROM entity_identifier
                         WHERE star_id = ANY(m.sids)
                     ) ids) AS identifiers,
-                   (SELECT p.disc_facility FROM raw_pscomppars p
-                    WHERE p.pl_name = rep.canonical_name AND p.disc_facility IS NOT NULL
-                      AND p.disc_facility <> ''
-                    ORDER BY p.ingest_run_id DESC LIMIT 1) AS disc_facility,
                    (SELECT oi.eid FROM candidate_identity oi
                     WHERE oi.candidate_id = {_NAME_OWNER_SQL.format(col='rep.canonical_name')}
                    ) AS name_owner_eid,
@@ -1134,9 +1188,15 @@ def _head_facts(row: dict[str, Any]) -> dict[str, Any]:
         "disposition": row["disposition"],
         "period_days": _f(row["period_days"]),
         "planet_radius_re": _f(row["planet_radius_re"]),
+        "planet_mass_me": _f(row["planet_mass_me"]),
+        "semi_major_axis_au": _f(row["semi_major_axis_au"]),
+        "qualifiers": row["qualifiers"],
         "host": row["host"],
         "tic_id": str(row["tic_id"]) if row["tic_id"] is not None else None,
         "teff_k": _f(row["teff_k"]),
+        "distance_pc": _f(row["distance_pc"]),
+        "discovery_method": row["discovery_method"],
+        "disc_year": row["disc_year"],
         "disc_facility": row["disc_facility"],
         "claims": claims,
         "ps_publications": row["ps_publications"],
@@ -1343,6 +1403,26 @@ def attribution() -> dict[str, Any]:
                     "for US Institutions for the TESS mission is provided by the NASA Explorer "
                     "Program. STScI is operated by the Association of Universities for Research "
                     "in Astronomy, Inc., under NASA contract NAS5-26555."
+                ),
+            },
+            {
+                # the mission's own wording, from
+                # https://roman-docs.stsci.edu/roman-acknowledgements-and-citation-guidelines
+                # (read 2026-12-22); it asks for the program ids too, which each exposure carries
+                "name": "Nancy Grace Roman Space Telescope",
+                "operator": "NASA, with the Space Telescope Science Institute (STScI) and "
+                            "Caltech/IPAC",
+                "used_for": "MAST's list of public Wide Field Instrument exposures and the sky "
+                            "outline of each detector, which tell the site which catalogued stars "
+                            "Roman has imaged, and in which observing program. No image is copied.",
+                "url": "https://science.nasa.gov/mission/roman-space-telescope/",
+                "citation": (
+                    "This work is based in part on observations made with the NASA Nancy Grace "
+                    "Roman Space Telescope. Roman is supported by NASA's Science Mission "
+                    "Directorate. The data were obtained from the Mikulski Archive for Space "
+                    "Telescopes at the Space Telescope Science Institute, which is operated by the "
+                    "Association of Universities for Research in Astronomy, Inc., under NASA "
+                    "contract NAS5-26555 for Roman."
                 ),
             },
             {

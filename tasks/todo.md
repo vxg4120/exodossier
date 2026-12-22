@@ -222,3 +222,24 @@ closed port all passed; `pnpm build` clean.
       corpus's total, so Next no longer lands on "Nothing on this page".
 - [x] CI's web job runs the Python tests that serve the built shell (they skipped in every
       Python job, which has no build); REQUIRE_WEB_DIST turns a missing build into a failure.
+
+# The Roman Space Telescope, 2026-12-22 (spec: docs/specs/roman.md)
+
+- [x] The graph can hold what Roman will find: discovery method, year and facility, planet mass,
+      orbit size, stellar mass and distance (migration 0008), and the values of hosts that have no
+      TIC number.
+- [x] A claim says what kind of number it is (measured, calculated by the Archive, minimum mass,
+      upper or lower limit). Only measurements count as disagreements or as "the smallest planet".
+- [x] The nightly reads MAST's public list of Roman exposures and the detector outlines near
+      catalogued stars, and marks the stars inside them. On the day it was built: 7,756 of 17,512
+      stars, 1,931 of them hosts of confirmed planets, in 15,096 exposures.
+- [x] /roman, a panel on planet pages, four API routes and three agent tools.
+- [x] The image migrates the database before it serves, so a plain rebuild is the whole deploy.
+- [ ] After the first nightly with this version: the footprint backfill takes about 8 minutes once.
+      Check that `roman_footprints` ended ok in the ledger and that /roman has numbers.
+- [ ] When the Archive credits its first planet to Roman, check the facility name against the
+      pattern in api/roman.py.
+- [ ] When the mission publishes a list of candidates, write its loader and its place in
+      identity/precedence.yml.
+- [ ] MILESTONES in api/roman.py is read by hand: after 2027-01-01 confirm that science operations
+      began, and re-read the season dates each quarter.

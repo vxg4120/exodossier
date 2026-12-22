@@ -36,6 +36,12 @@
       "description": "The exoplanets people search for by name, with what the NASA Exoplanet Archive, NASA's TOI table, ExoFOP and the Kepler KOI table each assert about them, side by side, and where those archives disagree."
     },
     {
+      "pattern": "/roman",
+      "end": true,
+      "title": "Roman Space Telescope: which known exoplanet hosts it has imaged · ExoDossier",
+      "description": "Which of the stars in this catalog the Nancy Grace Roman Space Telescope has already imaged, checked nightly against the public files at MAST, and where the planets it discovers will appear once the NASA Exoplanet Archive lists them."
+    },
+    {
       "pattern": "/lightcurves",
       "end": true,
       "title": "Light curves · ExoDossier",

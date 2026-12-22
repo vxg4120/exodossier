@@ -19,6 +19,7 @@ const Lightcurves = lazy(() =>
 );
 const FollowUp = lazy(() => import("./views/FollowUp").then((m) => ({ default: m.FollowUp })));
 const Planets = lazy(() => import("./views/Planets").then((m) => ({ default: m.Planets })));
+const Roman = lazy(() => import("./views/Roman").then((m) => ({ default: m.Roman })));
 const About = lazy(() => import("./views/About").then((m) => ({ default: m.About })));
 const NotFound = lazy(() => import("./views/NotFound").then((m) => ({ default: m.NotFound })));
 
@@ -29,7 +30,8 @@ const NAV = [
   { to: "/lightcurves", idx: "03", name: "Light curves", end: false },
   { to: "/followup", idx: "04", name: "Follow-up", end: false },
   { to: "/planets", idx: "05", name: "Famous planets", end: false },
-  { to: "/about", idx: "06", name: "About", end: false },
+  { to: "/roman", idx: "06", name: "Roman telescope", end: false },
+  { to: "/about", idx: "07", name: "About", end: false },
 ];
 
 function Clock() {
@@ -142,6 +144,7 @@ export default function App() {
             <Route path="/lightcurves" element={<Lightcurves />} />
             <Route path="/followup" element={<FollowUp />} />
             <Route path="/planets" element={<Planets />} />
+            <Route path="/roman" element={<Roman />} />
             <Route path="/about" element={<About />} />
             <Route path="*" element={<NotFound />} />
           </Routes>

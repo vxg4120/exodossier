@@ -84,19 +84,27 @@ copy disagrees.
 - **Follow-up (`/followup`)** — for a candidate you want to confirm from the ground, which tracked
   satellites cross its line of sight during your observing window (joins the hosts to the
   satellite graph; illustrative, not operational).
+- **Roman telescope (`/roman`)** — which of the catalogued stars the Nancy Grace Roman Space Telescope
+  has already imaged, from its public files at MAST, and the planets it discovers as the Archive
+  lists them (spec: [`docs/specs/roman.md`](docs/specs/roman.md)).
 - **About (`/about`)** — what the conflicts mean, how they are computed, and whose data it is.
 
 Endpoints: `/api/health`, `/api/stats`, `/api/stories`, `/api/search?q=`, `/api/target/{id}`,
 `/api/conflicts?type=disposition|radius|teff&limit&offset`, `/api/attribution`,
-`/api/lightcurves/*`, `/api/twoskies/*`. For crawlers, `/robots.txt` and `/sitemap.xml` (the
+`/api/lightcurves/*`, `/api/twoskies/*`, `/api/roman`, `/api/roman/sky`,
+`/api/roman/targets?kind&limit&offset`, `/api/target/{id}/roman`. For crawlers, `/robots.txt` and `/sitemap.xml` (the
 sections plus every named confirmed planet and every planet or host with a recorded conflict, at
 its one canonical address; a sitemap index over `/sitemap-N.xml` past 45,000 URLs), and each
 `/target/:id` is served with the planet's own title, description, canonical and JSON-LD. The
-MCP server in [`mcp/`](mcp/README.md) exposes the same graph to agents as five read-only tools.
+MCP server in [`mcp/`](mcp/README.md) exposes the same graph to agents as eight read-only tools.
 
 CI (`.github/workflows/ci.yml`) runs ruff and the network-free unit tests, a Postgres 16 job that
 migrates the schema and runs the full suite (tests marked `graph` need a built catalog and skip on
 the empty database), and the web build.
+
+The image brings the database up to date before it serves (`python scripts/migrate.py --wait 60`),
+so `docker compose up -d --build` is the whole deploy. The first nightly refresh after it fills any
+new tables.
 
 ## Quickstart
 
@@ -120,6 +128,10 @@ dumps.** `data/` is gitignored. Each source keeps its own terms:
   the archive and its dataset DOI. <https://exoplanetarchive.ipac.caltech.edu/>
 - **ExoFOP-TESS** (the TESS Follow-up Observing Program working group archive) — TOI and CTOI lists.
   Attribution required; cite ExoFOP-TESS and the relevant TFOPWG. <https://exofop.ipac.caltech.edu/tess/>
+- **MAST** (the Mikulski Archive for Space Telescopes, STScI) — the list of the Roman Space Telescope's
+  public exposures and their detector outlines. Roman data are public at once, with no exclusive
+  period; see the mission's
+  [citation guidelines](https://roman-docs.stsci.edu/roman-acknowledgements-and-citation-guidelines).
 
 ## Design notes
 

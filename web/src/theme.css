@@ -1051,6 +1051,15 @@ button {
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 10px 22px;
 }
+/* beside the name the figures take the room that is left: as a flex item of its content's width
+   the grid had space for one column, and ten figures stood in a tower beside an empty card */
+.idhead > .kv {
+  flex: 1 1 340px;
+  /* min-width: with a max-width, auto-fill counts its columns by that when asked for a minimum,
+     and a phone got a card 700px wide */
+  min-width: 0;
+  max-width: 720px;
+}
 .kv__item {
   display: flex;
   flex-direction: column;
@@ -1359,8 +1368,11 @@ button {
     transform: none;
   }
 }
+/* no fill-mode: a finished animation that still holds `transform`, even at none, makes the view
+   the containing block of its position: fixed tooltips, which then sat a rail's width from the
+   pointer. The end state is the element's own style, so nothing is lost. */
 .fadein {
-  animation: fadein 0.35s ease both;
+  animation: fadein 0.35s ease;
 }
 
 /* screen-level error boundary */
@@ -2621,4 +2633,164 @@ button {
 }
 .colophon .num {
   color: var(--ink-faint);
+}
+
+/* =============================================================================
+   What a number is, when it is not a plain measurement (components/Qualified)
+   ============================================================================= */
+/* "estimate", "minimum": a word beside the value, one step back from it */
+.qual {
+  color: var(--ink-faint);
+  font-size: var(--fs-xs);
+}
+/* one source's claims of one kind: the value, its word and its count stay together */
+.claim__part {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.claim__parts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.claim__part + .claim__part::before {
+  content: "·";
+  margin: 0 2px 0 8px;
+  color: var(--ink-faint);
+}
+.claims td.is-conflict .claim__val.is-apart {
+  color: var(--ink);
+}
+
+/* =============================================================================
+   Roman: the sky map, the dates, a star's exposures
+   ============================================================================= */
+.sky {
+  margin: 0;
+  min-width: 0;
+}
+.sky__wrap {
+  margin-top: 8px;
+}
+.sky__plot {
+  position: relative;
+  background: var(--void);
+  outline: 1px solid var(--rule);
+}
+.sky__plot canvas {
+  display: block;
+}
+.sky__marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.sky__bar {
+  stroke: var(--ink-faint);
+  stroke-width: 1.5;
+}
+.sky__ring {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.sky__tip {
+  position: absolute;
+  width: max-content;
+}
+.sky__readout {
+  margin: 8px 0 0;
+  min-height: 1.5em;
+}
+.sky-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-xs);
+  color: var(--ink-dim);
+}
+.sky-legend li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.sky-legend__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-ghost);
+}
+.sky-legend__dot.is-imaged {
+  background: var(--signal);
+}
+.sky-legend__box {
+  width: 12px;
+  height: 12px;
+  background: color-mix(in srgb, var(--signal) 16%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--signal) 35%, transparent);
+}
+.roman-dates {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.roman-dates li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0 0 14px 20px;
+}
+.roman-dates li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 5px;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--ink-faint);
+  border-radius: 50%;
+  background: var(--surface);
+}
+.roman-dates li.is-done::before {
+  border-color: var(--signal);
+  background: var(--signal);
+}
+/* the line between two dates, from under one mark to the next */
+.roman-dates li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 17px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--rule-2);
+}
+.roman-dates__when {
+  font-size: var(--fs-xs);
+  color: var(--ink-faint);
+}
+.roman-dates__what {
+  font-size: var(--fs-sm);
+}
+.roman-star > p {
+  margin: 0 0 10px;
+  max-width: 78ch;
+}
+.roman-star > p:last-child {
+  margin: 12px 0 0;
+}
+.roman-star .table-wrap {
+  margin-top: 12px;
+}
+.roman-programs {
+  margin: 18px 0 8px;
 }

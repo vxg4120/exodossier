@@ -14,6 +14,11 @@ import type {
   LightcurveCohort,
   LightcurveResults,
   LightcurveSummary,
+  RomanExposures,
+  RomanField,
+  RomanKind,
+  RomanSummary,
+  RomanTargets,
   SearchResponse,
   SearchResult,
   Stats,
@@ -31,6 +36,8 @@ import attributionFixture from "./fixtures/attribution.json";
 import storiesFixture from "./fixtures/stories.json";
 import lightcurvesFixture from "./fixtures/lightcurves.json";
 import famousFixture from "./fixtures/famous.json";
+import romanFixture from "./fixtures/roman.json";
+import romanSkyFixture from "./fixtures/roman_sky.json";
 
 export const MOCK = import.meta.env.VITE_API_MOCK === "1";
 
@@ -251,4 +258,44 @@ export function getStories(): Promise<Stories> {
 export function getFamousPlanets(): Promise<FamousPlanetsResponse> {
   if (MOCK) return delay(famousFixture as unknown as FamousPlanetsResponse);
   return realGet<FamousPlanetsResponse>("/planets/famous");
+}
+
+/* ---- the Roman Space Telescope (api/roman.py) ---- */
+/* The mock replays a slice of a real pull: the summary as it was, a thinned sky map, one page of
+   the list per kind, and the newest files of the most-imaged star (fixtures/roman*.json). As with
+   the conflicts, a total counts the rows the mock can serve. */
+const romanData = romanFixture as unknown as {
+  summary: RomanSummary;
+  targets: Record<RomanKind, RomanTargets["rows"]>;
+  exposures: Omit<RomanExposures, "total" | "limit" | "offset">;
+};
+
+export function getRoman(): Promise<RomanSummary> {
+  if (MOCK) return delay(romanData.summary);
+  return realGet<RomanSummary>("/roman");
+}
+
+export function getRomanSky(): Promise<{ fields: RomanField[] }> {
+  if (MOCK) return delay(romanSkyFixture as unknown as { fields: RomanField[] });
+  return realGet<{ fields: RomanField[] }>("/roman/sky");
+}
+
+export function getRomanTargets(
+  kind: RomanKind,
+  limit: number,
+  offset: number,
+): Promise<RomanTargets> {
+  if (MOCK) {
+    const rows = romanData.targets[kind];
+    return delay({ kind, rows: rows.slice(offset, offset + limit), total: rows.length, limit, offset });
+  }
+  return realGet<RomanTargets>("/roman/targets", { kind, limit, offset });
+}
+
+export function getTargetRoman(id: string, limit: number, offset: number): Promise<RomanExposures> {
+  if (MOCK) {
+    const { rows, ...head } = romanData.exposures;
+    return delay({ ...head, rows: rows.slice(offset, offset + limit), total: rows.length, limit, offset });
+  }
+  return realGet<RomanExposures>(`/target/${encodeURIComponent(id)}/roman`, { limit, offset });
 }

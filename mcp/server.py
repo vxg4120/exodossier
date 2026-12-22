@@ -11,6 +11,9 @@ Tools (all read-only):
   * resolve_target(id)                 -> identity + full crosswalk + who-says-what + conflict flags
   * target_conflicts(id)               -> just the conflicting attributes for one target
   * list_conflicts(type, limit)        -> a page of the disposition|radius|teff conflict corpus
+  * roman_coverage()                   -> what the Roman Space Telescope has imaged of the catalog
+  * roman_targets(kind, limit)         -> the catalogued stars it has imaged, most exposures first
+  * roman_exposures(id, limit)         -> the public Roman files one target's host star falls in
 
 Run (stdio transport):  .venv/bin/python mcp/server.py
 See mcp/README.md for client wiring and a sample agent query.
@@ -35,7 +38,7 @@ import psycopg  # noqa: E402
 from mcp.server.fastmcp import FastMCP  # noqa: E402
 from psycopg.rows import dict_row  # noqa: E402
 
-from api import queries  # noqa: E402
+from api import queries, roman  # noqa: E402
 from common.db import get_conn  # noqa: E402
 
 mcp = FastMCP("exodossier")
@@ -71,6 +74,14 @@ def _bad_argument(name: str, value: Any, expected: str) -> dict[str, Any]:
     return {"error": "bad_argument", "message": f"{name}={value!r}; expected {expected}"}
 
 
+def _bad_page(limit: Any, offset: Any) -> dict[str, Any] | None:
+    if not isinstance(limit, int) or not 1 <= limit <= MAX_LIMIT:
+        return _bad_argument("limit", limit, f"an integer from 1 to {MAX_LIMIT}")
+    if not isinstance(offset, int) or not 0 <= offset <= 1_000_000:
+        return _bad_argument("offset", offset, "an integer from 0 to 1,000,000")
+    return None
+
+
 @mcp.tool()
 def search_targets(query: str, limit: int = 25) -> dict[str, Any]:
     """Resolve any TIC / TOI / CTOI / KOI / planet name / host name to candidate targets. A host
@@ -87,7 +98,11 @@ def resolve_target(id: str) -> dict[str, Any]:
     """The full target dossier for one candidate: canonical identity, the complete
     TIC/TOI/CTOI/KOI/Gaia crosswalk, every source assertion grouped by attribute (the who-says-what
     table), which attributes disagree across sources, and the resolved/canonical value where the
-    graph has one. ``id`` is a candidate_id or any identifier (TOI/CTOI/KOI/name/TIC/host)."""
+    graph has one. A claim's ``qualifier`` says when it is not a plain measurement: ``calculated``
+    (the Archive estimated a radius from the mass, or a mass from the radius), ``msini`` (a minimum
+    mass), ``upper_limit`` or ``lower_limit``; such a claim never counts as a disagreement.
+    ``roman`` is what the Roman Space Telescope has imaged of the host, or null. ``id`` is a
+    candidate_id or any identifier (TOI/CTOI/KOI/name/TIC/host)."""
     with _ro_db() as db:
         target = queries.resolve_target(db, id)
     if target is None:
@@ -117,12 +132,51 @@ def list_conflicts(type: str = "disposition", limit: int = 25, offset: int = 0) 
             "message": f"unknown conflict type {type!r}",
             "valid_types": list(queries.CONFLICT_TYPES),
         }
-    if not isinstance(limit, int) or not 1 <= limit <= MAX_LIMIT:
-        return _bad_argument("limit", limit, f"an integer from 1 to {MAX_LIMIT}")
-    if not isinstance(offset, int) or not 0 <= offset <= 1_000_000:
-        return _bad_argument("offset", offset, "an integer from 0 to 1,000,000")
+    refused = _bad_page(limit, offset)
+    if refused:
+        return refused
     with _ro_db() as db:
         return queries.list_conflicts(db, type, limit, offset)
+
+
+@mcp.tool()
+def roman_coverage() -> dict[str, Any]:
+    """What the Nancy Grace Roman Space Telescope has imaged of this catalog so far: the public
+    calibrated exposures at MAST, how many catalogued stars, planet hosts and microlensing planets
+    fall inside at least one, the observing programs behind them, the mission's planned dates, and
+    any planet the NASA Exoplanet Archive credits to Roman (``discoveries``)."""
+    with _ro_db() as db:
+        return roman.summary(db)
+
+
+@mcp.tool()
+def roman_targets(kind: str = "planets", limit: int = 25, offset: int = 0) -> dict[str, Any]:
+    """The catalogued host stars that fall inside public Roman exposures, most exposures first.
+    ``kind`` is planets (hosts of confirmed planets) | microlensing | candidates | all. Returns
+    ``{kind, rows, total, limit, offset}``."""
+    if kind not in roman.KINDS:
+        return {"error": "bad_kind", "message": f"unknown kind {kind!r}",
+                "valid_kinds": list(roman.KINDS)}
+    refused = _bad_page(limit, offset)
+    if refused:
+        return refused
+    with _ro_db() as db:
+        return roman.targets(db, kind, limit, offset)
+
+
+@mcp.tool()
+def roman_exposures(id: str, limit: int = 25, offset: int = 0) -> dict[str, Any]:
+    """The public Roman files whose detector contains one target's host star, newest first: the
+    file set to ask MAST for, the detector, filter, start time, exposure time and program. ``id``
+    is a candidate_id or any identifier; ``total`` is 0 for a star Roman has not imaged."""
+    refused = _bad_page(limit, offset)
+    if refused:
+        return refused
+    with _ro_db() as db:
+        found = roman.exposures(db, id, limit, offset)
+    if found is None:
+        return {"error": "not_found", "message": f"No target resolves for {id!r}"}
+    return found
 
 
 if __name__ == "__main__":

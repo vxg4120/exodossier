@@ -1,4 +1,5 @@
-"""Wave 1 identity pipeline CLI: build the graph, extract assertions, resolve winners, summarize.
+"""Wave 1 identity pipeline CLI: build the graph, extract assertions, resolve winners, mark the
+stars Roman has imaged, summarize.
 
 Every phase is idempotent (the build truncates and rebuilds the derived graph from the raw landing
 tables), so the whole thing is safe to re-run. One transaction: commit only if all phases succeed.
@@ -12,15 +13,16 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from common.db import get_conn
-from identity import assertions, build, resolve
+from identity import assertions, build, resolve, roman
 
 
 def run_pipeline(conn) -> dict:
-    """build -> assertions -> resolve, without committing. Returns a merged summary dict."""
+    """build -> assertions -> resolve -> Roman coverage, without committing. Returns a merged
+    summary dict."""
     build_stats = build.build(conn)
     assertions.extract(conn)
     resolve_stats = resolve.resolve(conn)
-    return summarize(conn, build_stats, resolve_stats)
+    return summarize(conn, build_stats, {**resolve_stats, **roman.cover(conn)})
 
 
 def summarize(conn, build_stats, resolve_stats) -> dict:

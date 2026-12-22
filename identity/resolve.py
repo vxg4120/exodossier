@@ -2,9 +2,11 @@
 
 For each candidate/star and attribute the resolver applies the per-attribute source precedence and
 writes the winner to the canonical column; losing assertions stay queryable in source_assertion
-("disagreements are data, not errors"). Disposition resolves through the disposition_mapping table
-(per-source vocabulary -> canonical taxonomy). No commit — the caller owns the transaction. Ported
-in shape from the satellite platform's identity/resolve.py.
+("disagreements are data, not errors"). A value somebody measured beats one the Archive calculated,
+and either beats a limit, whichever source each came from; the row's `qualifiers` says which kind
+won. Disposition resolves through the disposition_mapping table (per-source vocabulary -> canonical
+taxonomy). No commit — the caller owns the transaction. Ported in shape from the satellite
+platform's identity/resolve.py.
 """
 
 from __future__ import annotations
@@ -13,11 +15,16 @@ from collections import defaultdict
 from pathlib import Path
 
 import yaml
+from psycopg.types.json import Jsonb
 
 _PRECEDENCE_DEFAULT = Path(__file__).with_name("precedence.yml")
 
-_CANDIDATE_NUM = ["period_days", "planet_radius_re"]
-_STAR_NUM = ["teff_k", "logg", "rstar_rsun"]
+_CANDIDATE_NUM = ["period_days", "planet_radius_re", "planet_mass_me", "semi_major_axis_au"]
+_STAR_NUM = ["teff_k", "logg", "rstar_rsun", "mstar_msun", "distance_pc"]
+
+# How far each kind of claim (source_assertion.qualifier) is from a measurement, nearest first. A
+# minimum mass is measured; it is only the tilt of the orbit that is unknown.
+_RANK = {None: 0, "msini": 0, "calculated": 1, "lower_limit": 2, "upper_limit": 2}
 
 
 def load_precedence(path=None) -> dict:
@@ -25,47 +32,89 @@ def load_precedence(path=None) -> dict:
         return yaml.safe_load(fh)
 
 
-def _by_source(conn, entity_col: str, attribute: str) -> dict[int, dict[str, str]]:
-    """{entity_id: {source: value}} for one attribute (last value per source wins deterministically
-    via a stable ORDER BY, matching the satellite resolver's tiebreak discipline)."""
-    out: dict[int, dict[str, str]] = defaultdict(dict)
+def _claims(conn, entity_col: str, attribute: str) -> dict[int, dict[str, tuple]]:
+    """{entity_id: {source: (value, qualifier)}} for one attribute: each source's claim that is
+    nearest to a measurement, and among equals its last one (a stable ORDER BY, matching the
+    satellite resolver's tiebreak discipline)."""
+    out: dict[int, dict[str, tuple]] = defaultdict(dict)
     with conn.cursor() as cur:
         cur.execute(
-            f"SELECT {entity_col}, source, value FROM source_assertion "
+            f"SELECT {entity_col}, source, value, qualifier FROM source_assertion "
             f"WHERE attribute = %s AND {entity_col} IS NOT NULL "
             "ORDER BY observed_at, ingest_run_id, source_key, assertion_id",
             (attribute,),
         )
-        for eid, source, value in cur.fetchall():
-            out[eid][source] = value
+        for eid, source, value, qualifier in cur.fetchall():
+            held = out[eid].get(source)
+            if held is None or _RANK[qualifier] <= _RANK[held[1]]:
+                out[eid][source] = (value, qualifier)
     return out
 
 
-def _pick(by_source: dict[str, str], order: list[str]):
-    for src in order:
-        if src in by_source:
-            return src, by_source[src]
-    return None
+def _pick(by_source: dict[str, tuple], order: list[str]) -> tuple | None:
+    """The winning (value, qualifier): the nearest to a measurement, then the precedence order."""
+    ranked = [by_source[src] for src in order if src in by_source]
+    return min(ranked, key=lambda claim: _RANK[claim[1]], default=None)
 
 
-def _resolve_numeric(conn, entity_col, table, id_col, attribute, order) -> int:
-    data = _by_source(conn, entity_col, attribute)
-    resolved = 0
+def _resolve_numeric(conn, entity_col, table, id_col, attribute, order, qualifiers) -> int:
+    """Write each entity's winning value for one attribute, and note its qualifier (if it has one)
+    in ``qualifiers`` ({entity_id: {attribute: qualifier}})."""
+    data = _claims(conn, entity_col, attribute)
+    winners = []
+    for eid, by_source in data.items():
+        picked = _pick(by_source, order)
+        if picked is None:
+            continue
+        try:
+            value = float(picked[0])
+        except (TypeError, ValueError):
+            continue
+        winners.append((value, eid))
+        if picked[1] is not None:
+            qualifiers[eid][attribute] = picked[1]
     with conn.cursor() as cur:
-        for eid, by_source in data.items():
-            picked = _pick(by_source, order)
-            if picked is None:
-                continue
-            try:
-                value = float(picked[1])
-            except (TypeError, ValueError):
-                continue
-            cur.execute(
-                f"UPDATE {table} SET {attribute} = %s, updated_at = now() WHERE {id_col} = %s",
-                (value, eid),
+        cur.executemany(
+            f"UPDATE {table} SET {attribute} = %s, updated_at = now() WHERE {id_col} = %s",
+            winners,
+        )
+    return len(winners)
+
+
+def _write_qualifiers(conn, table, id_col, qualifiers: dict[int, dict[str, str]]) -> None:
+    with conn.cursor() as cur:
+        cur.executemany(
+            f"UPDATE {table} SET qualifiers = %s WHERE {id_col} = %s",
+            [(Jsonb(kinds), eid) for eid, kinds in qualifiers.items() if kinds],
+        )
+
+
+def _resolve_discovery(conn) -> int:
+    """How, when and by whom each planet was found, from the composite table's newest pull. When
+    two of its planets meet in one candidate, the one the candidate is named after speaks."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            WITH latest AS (
+                SELECT max(r.ingest_run_id) AS run FROM raw_pscomppars r
+                JOIN ingest_run i USING (ingest_run_id) WHERE i.status = 'ok'
+            ), facts AS (
+                SELECT DISTINCT ON (c.candidate_id)
+                       c.candidate_id, p.discovery_method, p.disc_year, p.disc_facility
+                FROM raw_pscomppars p
+                JOIN latest ON p.ingest_run_id = latest.run
+                JOIN entity_identifier ei ON ei.id_type = 'name' AND ei.source = 'nea'
+                     AND ei.id_value = p.pl_name
+                JOIN candidate c ON c.candidate_id = ei.candidate_id
+                ORDER BY c.candidate_id, (p.pl_name = c.canonical_name) DESC, p.pl_name
             )
-            resolved += 1
-    return resolved
+            UPDATE candidate c
+            SET discovery_method = NULLIF(f.discovery_method, ''), disc_year = f.disc_year,
+                disc_facility = NULLIF(f.disc_facility, '')
+            FROM facts f WHERE f.candidate_id = c.candidate_id
+            """
+        )
+        return cur.rowcount
 
 
 def _disposition_map(conn) -> dict[tuple[str, str], str]:
@@ -78,7 +127,7 @@ def _resolve_disposition(conn, order, stats) -> None:
     """Map each source's raw disposition to the canonical taxonomy, then pick by precedence.
     Unmapped source values are skipped (and counted) rather than guessed."""
     mapping = _disposition_map(conn)
-    data = _by_source(conn, "candidate_id", "disposition")
+    data = _claims(conn, "candidate_id", "disposition")
     unmapped: set[tuple[str, str]] = set()
     resolved = 0
     with conn.cursor() as cur:
@@ -87,7 +136,7 @@ def _resolve_disposition(conn, order, stats) -> None:
             for src in order:
                 if src not in by_source:
                     continue
-                raw = by_source[src]
+                raw = by_source[src][0]
                 canonical = mapping.get((src, raw))
                 if canonical is None:
                     unmapped.add((src, raw))
@@ -109,13 +158,13 @@ def resolve(conn, precedence_path=None) -> dict:
     """Resolve every configured attribute for every candidate + star. Returns coverage stats."""
     prec = load_precedence(precedence_path)
     stats: dict = {}
-    for attr in _CANDIDATE_NUM:
-        stats[f"candidate_{attr}_resolved"] = _resolve_numeric(
-            conn, "candidate_id", "candidate", "candidate_id", attr, prec[attr]
-        )
-    for attr in _STAR_NUM:
-        stats[f"star_{attr}_resolved"] = _resolve_numeric(
-            conn, "star_id", "star", "star_id", attr, prec[attr]
-        )
+    for level, attributes in (("candidate", _CANDIDATE_NUM), ("star", _STAR_NUM)):
+        qualifiers: dict[int, dict[str, str]] = defaultdict(dict)
+        for attr in attributes:
+            stats[f"{level}_{attr}_resolved"] = _resolve_numeric(
+                conn, f"{level}_id", level, f"{level}_id", attr, prec[attr], qualifiers
+            )
+        _write_qualifiers(conn, level, f"{level}_id", qualifiers)
     _resolve_disposition(conn, prec["disposition"], stats)
+    stats["discovery_resolved"] = _resolve_discovery(conn)
     return stats

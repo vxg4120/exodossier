@@ -7,6 +7,7 @@ import { DASH, fmtNum } from "../lib/format";
 import { Panel } from "../components/Panel";
 import { DataTable, type Column } from "../components/DataTable";
 import { DispositionBadge } from "../components/DispositionBadge";
+import { Qualified } from "../components/Qualified";
 import { SourceBadge } from "../components/SourceBadge";
 import { Async, EmptyState } from "../components/States";
 
@@ -51,7 +52,13 @@ export function RadiusCell({ planet }: { planet: FamousPlanet }) {
   const range = planet.radius_range ? rangeText(planet.radius_range) : null;
   return (
     <span>
-      <span className="mono-hi">{fmtNum(planet.radius_re)}</span>
+      <span className="mono-hi">
+        <Qualified
+          attribute="planet_radius_re"
+          value={planet.radius_re}
+          qualifier={planet.radius_qualifier}
+        />
+      </span>
       {range ? (
         <span className="hint planets__range">
           {" "}

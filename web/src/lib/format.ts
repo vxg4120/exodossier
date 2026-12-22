@@ -52,3 +52,9 @@ export function fmtDate(iso: string | null | undefined): string {
   if (!iso) return DASH;
   return iso.slice(0, 10);
 }
+
+/** ISO timestamp as "YYYY-MM-DD HH:MM", in UTC as the sources give it, or em dash. */
+export function fmtDateTime(iso: string | null | undefined): string {
+  if (!iso) return DASH;
+  return iso.slice(0, 16).replace("T", " ");
+}

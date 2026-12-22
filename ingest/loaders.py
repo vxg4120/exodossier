@@ -1,9 +1,11 @@
 """Catalog loaders: land each source's raw CSV verbatim, once, politely, ledgered.
 
-Six one-time bulk pulls feed Wave 1:
+Six bulk pulls feed Wave 1:
   - ExoFOP TESS TOI list  (download_toi.php CSV)
   - ExoFOP TESS CTOI list (download_ctoi.php CSV)
   - NASA Exoplanet Archive TAP `toi`, `cumulative` (KOI), `ps`, `pscomppars` (ADQL, format=csv)
+and two incremental ones, last because they look at the positions the six just landed, list what
+the Roman telescope has imaged (ingest/roman.py).
 
 Every pull goes through ingest.runlog.polite_get (runlog.DAILY 20h gate, User-Agent, ledger row).
 Each source's typed identity/attribute columns are projected out of the CSV by header name; the
@@ -20,7 +22,7 @@ import urllib.parse
 
 from psycopg.types.json import Jsonb
 
-from ingest import runlog
+from ingest import roman, runlog
 
 logger = logging.getLogger(__name__)
 
@@ -41,15 +43,28 @@ NEA_QUERIES = {
         "koi_duration,koi_depth,koi_prad,koi_time0bk,koi_steff,koi_slogg,koi_srad,koi_kepmag,"
         "ra,dec from cumulative"
     ),
+    # The Archive marks a value that is a limit rather than a measurement in its own *lim column
+    # (1 = upper limit, -1 = lower limit, 0 = neither), so each value travels with its flag.
     "ps": (
         "select pl_name,hostname,tic_id,gaia_dr3_id,hd_name,hip_name,default_flag,soltype,"
-        "pl_controv_flag,pl_orbper,pl_rade,pl_trandep,pl_trandur,pl_tranmid,st_teff,st_logg,"
-        "st_rad,sy_vmag,sy_tmag,ra,dec,disc_facility,pl_refname,st_refname,pl_pubdate from ps"
+        "pl_controv_flag,pl_orbper,pl_orbperlim,pl_rade,pl_radelim,pl_trandep,pl_trandeplim,"
+        "pl_trandur,pl_trandurlim,pl_tranmid,st_teff,st_tefflim,st_logg,st_logglim,"
+        "st_rad,st_radlim,sy_vmag,sy_tmag,ra,dec,disc_facility,pl_refname,st_refname,pl_pubdate,"
+        "discoverymethod,disc_year,pl_bmasse,pl_bmasselim,pl_bmassprov,pl_orbsmax,pl_orbsmaxlim,"
+        "st_mass,st_masslim,sy_dist,sy_refname from ps"
     ),
+    # The composite takes each value from whichever publication (or calculation) the Archive
+    # prefers, and says which in that value's *_reflink column.
     "pscomppars": (
-        "select pl_name,hostname,tic_id,gaia_dr3_id,hd_name,hip_name,pl_orbper,pl_rade,pl_trandep,"
-        "pl_trandur,pl_tranmid,st_teff,st_logg,st_rad,sy_vmag,sy_tmag,ra,dec,disc_facility "
-        "from pscomppars"
+        "select pl_name,hostname,tic_id,gaia_dr3_id,hd_name,hip_name,"
+        "pl_orbper,pl_orbperlim,pl_orbper_reflink,pl_rade,pl_radelim,pl_rade_reflink,"
+        "pl_trandep,pl_trandeplim,pl_trandep_reflink,pl_trandur,pl_trandurlim,pl_trandur_reflink,"
+        "pl_tranmid,pl_tranmid_reflink,st_teff,st_tefflim,st_teff_reflink,"
+        "st_logg,st_logglim,st_logg_reflink,st_rad,st_radlim,st_rad_reflink,"
+        "sy_vmag,sy_vmag_reflink,sy_tmag,sy_tmag_reflink,ra,dec,disc_facility,"
+        "discoverymethod,disc_year,pl_bmasse,pl_bmasselim,pl_bmassprov,pl_bmasse_reflink,"
+        "pl_orbsmax,pl_orbsmaxlim,pl_orbsmax_reflink,st_mass,st_masslim,st_mass_reflink,"
+        "sy_dist,sy_dist_reflink from pscomppars"
     ),
 }
 
@@ -146,6 +161,13 @@ _PS_COLS = [
     ("pl_refname", "pl_refname", "text"),
     ("st_refname", "st_refname", "text"),
     ("pl_pubdate", "pl_pubdate", "text"),
+    ("discovery_method", "discoverymethod", "text"),
+    ("disc_year", "disc_year", "int"),
+    ("planet_mass_me", "pl_bmasse", "num"),
+    ("mass_provenance", "pl_bmassprov", "text"),
+    ("semi_major_axis_au", "pl_orbsmax", "num"),
+    ("mstar_msun", "st_mass", "num"),
+    ("distance_pc", "sy_dist", "num"),
 ]
 _PSCOMPPARS_COLS = [
     ("pl_name", "pl_name", "text"),
@@ -167,6 +189,13 @@ _PSCOMPPARS_COLS = [
     ("ra_deg", "ra", "num"),
     ("dec_deg", "dec", "num"),
     ("disc_facility", "disc_facility", "text"),
+    ("discovery_method", "discoverymethod", "text"),
+    ("disc_year", "disc_year", "int"),
+    ("planet_mass_me", "pl_bmasse", "num"),
+    ("mass_provenance", "pl_bmassprov", "text"),
+    ("semi_major_axis_au", "pl_orbsmax", "num"),
+    ("mstar_msun", "st_mass", "num"),
+    ("distance_pc", "sy_dist", "num"),
 ]
 
 
@@ -313,4 +342,6 @@ ALL_LOADERS = [
     run_koi_cumulative,
     run_ps,
     run_pscomppars,
+    roman.run_roman_exposures,
+    roman.run_roman_footprints,
 ]

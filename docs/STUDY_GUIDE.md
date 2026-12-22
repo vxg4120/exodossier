@@ -135,7 +135,7 @@ Tell it as three acts:
 ## The evolution (the ambitious frame)
 
 The thesis it grows into: **the open, agent-native evidence layer for the exoplanet follow-up era.**
-The field is about to be flooded — Roman launches this August, PLATO next year, and the TESS candidate
+The field is about to be flooded — Roman launched in August 2026, PLATO follows, and the TESS candidate
 pile already outruns the telescope time to confirm it. The candidates needing a *case built* explode
 while the human labor to build cases by hand stays fixed — and every layer we build is a piece of that
 answer: identity graph, provenance, dossier, gold program.
@@ -161,7 +161,7 @@ method split tells you which techniques do the work
 - **Direct imaging (~98).** Actually photograph the planet, blocking the star's glare. Only works for
   big, hot, young planets far from bright stars. Rare but spectacular.
 - **Microlensing (~281).** A foreground star+planet magnifies a background star; the planet adds a
-  blip. Finds distant, wide-orbit, and free-floating planets. **Roman** (launching 2026-08-30) will do
+  blip. Finds distant, wide-orbit, and free-floating planets. **Roman** (launched 2026-08-30) will do
   this at industrial scale (https://en.wikipedia.org/wiki/Nancy_Grace_Roman_Space_Telescope, 2026-07-15).
 - **Astrometry (~6 today).** Measure the star's positional wobble; barely productive yet, but **Gaia
   DR4** should deliver the first big batch of astrometric giant-planet candidates.
@@ -323,8 +323,10 @@ identity-graph work sitting unglamorously in everyone's way.
 
 ## Upcoming (know the names and rough dates)
 
-- **Roman** — launch **moved up to 2026-08-30**, to L2; a microlensing survey expected to find
-  **thousands** of exoplanets (plus a huge transiting census) — a flood arriving imminently.
+- **Roman** — **launched 2026-08-30** to L2, public images since 2026-12-08, science operations from
+  2027-01-01; a microlensing survey expected to find **over a thousand** exoplanets (plus a huge
+  transiting census) — a flood arriving imminently. What ExoDossier does with it:
+  [`docs/specs/roman.md`](specs/roman.md).
 - **PLATO** (ESA) — spacecraft complete, launching **~early 2027** to L2; 26 cameras aimed at
   Earth-analogs around bright Sun-like stars. No science data yet.
 - **HWO** (Habitable Worlds Observatory) — NASA's future flagship (2040s), a ~6 m telescope to image
@@ -698,7 +700,7 @@ Rehearse these out loud. They're the ones astronomers, collaborators, and interv
   publication, `pscomppars` = one composited row per planet.
 - **exoplanet.eu** — the European catalog; more inclusive; ~30% higher confirmed count than NASA.
 - **Exo-MerCat** — the incumbent catalog reconciler; flattens to one value (we keep the conflict).
-- **PLATO / Roman / HWO** — upcoming: ESA Earth-analog transits (~2027) / NASA microlensing (launch
+- **PLATO / Roman / HWO** — ESA Earth-analog transits (~2027) / NASA microlensing (launched
   2026-08-30) / future direct-imaging flagship (2040s).
 - **RNAAS** — Research Notes of the AAS; 72-hour, editor-checked, DOI'd; the low-barrier credit venue.
 - **PHT / VSG** — Planet Hunters TESS (Eisner, Zooniverse) / Visual Survey Group (Jacobs/LaCourse/

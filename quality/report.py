@@ -56,12 +56,13 @@ def _md_table(cols, rows) -> str:
 
 
 def _per_source_aggregates(cur, attribute: str, entity_col: str) -> dict:
-    """{entity_id: {source: (count, min, max)}} for a numeric attribute, junk values filtered."""
+    """{entity_id: {source: (count, min, max)}} for a numeric attribute: plain values only, since a
+    limit or a value the Archive calculated is not a measurement that can disagree with one."""
     cur.execute(
         f"""
         SELECT {entity_col}, source, count(*), min(value::numeric), max(value::numeric)
         FROM source_assertion
-        WHERE attribute = %s AND {entity_col} IS NOT NULL AND value ~ %s
+        WHERE attribute = %s AND {entity_col} IS NOT NULL AND value ~ %s AND qualifier IS NULL
         GROUP BY {entity_col}, source
         ORDER BY {entity_col}, source
         """,

@@ -63,8 +63,9 @@ def test_known_disposition_conflict_fp_vs_confirmed():
     assert disp["conflict"] is True
     canon = {a["source"]: a["canonical_disposition"] for a in disp["assertions"]
              if a["canonical_disposition"]}
-    assert canon.get("exofop_toi") == "FALSE_POSITIVE"
-    assert canon.get("nea_toi") == "FALSE_POSITIVE"
+    # the TESS team's verdict arrives in two copies; a graph built without ExoFOP has the one
+    assert "nea_toi" in canon
+    assert {canon.get("exofop_toi", "FALSE_POSITIVE"), canon["nea_toi"]} == {"FALSE_POSITIVE"}
     assert canon.get("pscomppars") == "CONFIRMED"
     assert canon.get("koi") == "CONFIRMED"
 

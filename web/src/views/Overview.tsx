@@ -15,12 +15,13 @@ import {
   fmtDayShort,
   fmtMonth,
   MIX_ORDER,
+  NO_RADIUS,
   pct,
   plural,
   ruledOutFromCandidates,
   shortFacility,
   SIZE_HINT,
-  SIZE_PLURAL,
+  sizesHeadline,
   tfopwgMeta,
   toiTotal,
 } from "../lib/stories";
@@ -29,6 +30,7 @@ import { StatTile } from "../components/StatTile";
 import { Async, Loading } from "../components/States";
 import { DataTable, type Column } from "../components/DataTable";
 import { TfopwgBadge } from "../components/DispositionBadge";
+import { Qualified } from "../components/Qualified";
 import { BarRows, MixBar, MonthBars, SnapshotSteps, type BarRow } from "../components/StoryCharts";
 
 /** How many of the dramatic cases the panel lists (dramatic rows sort first in the corpus). */
@@ -304,7 +306,16 @@ function ConfirmedPanel({ s }: { s: Stories }) {
       render: (p) =>
         p.facility ? <span title={p.facility}>{shortFacility(p.facility)}</span> : <span className="dash">{DASH}</span>,
     },
-    { key: "radius", header: "Radius (R⊕)", num: true, render: (p) => <span className="num">{fmtNum(p.radius_re)}</span> },
+    {
+      key: "radius",
+      header: "Radius (R⊕)",
+      num: true,
+      render: (p) => (
+        <span className="num">
+          <Qualified attribute="planet_radius_re" value={p.radius_re} qualifier={p.radius_qualifier} />
+        </span>
+      ),
+    },
     { key: "period", header: "Period (d)", num: true, render: (p) => <span className="num">{fmtNum(p.period_days)}</span> },
     { key: "seen", header: "First seen", num: true, render: (p) => <span className="num">{fmtDayShort(p.first_seen)}</span> },
   ];
@@ -355,23 +366,14 @@ function ConfirmedPanel({ s }: { s: Stories }) {
 function SizesPanel({ s }: { s: Stories }) {
   const c = s.confirmed;
   const total = c.added_since_baseline;
-  const ranked = [...c.sizes].filter((b) => b.count > 0).sort((a, b) => b.count - a.count);
-  const [top1, top2] = ranked;
-  const earth = c.sizes.find((b) => b.bin === "Earth-size");
-  let headline = `Of the ${fmtInt(total)} new planets, ${fmtInt(top1.count)} ${SIZE_PLURAL[top1.bin] ?? top1.bin}`;
-  if (top2) headline += ` and ${fmtInt(top2.count)} ${SIZE_PLURAL[top2.bin] ?? top2.bin}`;
-  if (earth && earth.count > 0 && earth !== top1 && earth !== top2) {
-    headline += `; ${earth.count === 1 ? "one is" : `${fmtInt(earth.count)} are`} Earth-size`;
-  }
-  headline += ".";
-
-  // the unknown-radius bin is listed only when some new planet has no radius
-  const bins = c.sizes.filter((b) => b.bin !== "Unknown radius" || b.count > 0);
+  // the last bin is listed only when some new planet has no measured radius
+  const bins = c.sizes.filter((b) => b.bin !== NO_RADIUS || b.count > 0);
   const rows: BarRow[] = bins.map((b) => ({
     key: b.bin,
     label: (
       <>
-        {b.bin} <span className="muted">{SIZE_HINT[b.bin]}</span>
+        {b.bin}
+        {SIZE_HINT[b.bin] ? <span className="muted"> {SIZE_HINT[b.bin]}</span> : null}
       </>
     ),
     value: b.count,
@@ -384,13 +386,13 @@ function SizesPanel({ s }: { s: Stories }) {
     <Story
       title="What the new planets look like"
       meta={`${fmtInt(total)} new since ${fmtDayShort(c.baseline_date ?? "")}`}
-      headline={headline}
+      headline={sizesHeadline(c.sizes, total)}
       how={
         <>
           Planets on the {fmtDay(c.series[c.series.length - 1].date)} list that were not on the{" "}
-          {fmtDay(c.baseline_date)} list, binned by the archive&rsquo;s radius in Earth radii. For a planet that has not been
-          seen to transit, the archive estimates radius from mass, so some of the giants are
-          estimates. Records skip planets with no radius or period.
+          {fmtDay(c.baseline_date)} list, binned by radius in Earth radii. A planet that nobody has
+          seen cross its star has no measured radius; the archive estimates one from its mass, and
+          those estimates are kept out of the size bins and the records.
         </>
       }
     >

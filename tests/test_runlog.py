@@ -66,6 +66,22 @@ def test_polite_get_ledgers_http_error(db_conn, _cleanup):
 
 
 @pytest.mark.db
+def test_a_pull_of_several_requests_opens_its_own_run_when_it_is_due(db_conn, _cleanup):
+    """ingest/roman.py makes many requests under one ledger row, so it cannot go through
+    polite_get; the freshness gate it goes through is the same one."""
+    run_id = runlog.begin_unless_fresh(db_conn, _SRC, "many", runlog.DAILY)
+    assert run_id is not None
+    # still running, or failed: neither makes the next slot's pull fresh
+    assert runlog.fresh_within(db_conn, _SRC, "many", runlog.DAILY) is False
+    runlog.finish_run(db_conn, run_id, rows=3, bytes_dl=10, status="ok", notes="whole list")
+    assert runlog.begin_unless_fresh(db_conn, _SRC, "many", runlog.DAILY) is None
+    with db_conn.cursor() as cur:
+        cur.execute("SELECT status, notes FROM ingest_run WHERE source = %s ORDER BY ingest_run_id",
+                    (_SRC,))
+        assert cur.fetchall() == [("ok", "whole list"), ("skipped_fresh", None)]
+
+
+@pytest.mark.db
 def test_a_daily_feed_pulled_at_yesterdays_slot_is_due_again_today(db_conn, _cleanup):
     # The nightly's two slots are 12 hours apart and fresh_within counts from finished_at, so a
     # full day's interval left yesterday's slot "fresh" whenever tonight's exo ingest started a

@@ -19,15 +19,16 @@ from pathlib import Path
 TESTS_DIR = Path(__file__).resolve().parent
 
 # Fixtures that open a connection, directly or through one that does.
-_DB_FIXTURES = {"db_conn", "clean_graph", "client", "planted", "lc_db", "synthetic_tic"}
+_DB_FIXTURES = {"db_conn", "clean_graph", "client", "planted", "lc_db", "synthetic_tic",
+                "empty_catalog", "night", "sky", "scratch"}
 # Calls that reach the database through the API layer: building a TestClient inside the test, or
 # a request on the module-level `client = TestClient(app)` the API test modules share. A module
 # that merely imports the app for its pure helpers (the stories cache tests) is not evidence.
 _CLIENT_NAMES = {"client", "TestClient"}
 # Tests that build the app client on purpose without a database: the shell-head test serves a
 # static file, and the lifespan test monkeypatches every cache warmer before the app starts.
-# The target-head, crawler and famous-planets tests replace the one database lookup each route
-# makes.
+# The target-head, crawler, famous-planets and Roman tests replace the one database lookup each
+# route makes.
 # Listing them here is the declaration; a new entry needs the same kind of justification.
 _DB_FREE_API_TESTS = {
     "test_seo_head.py::test_served_shell_heads",
@@ -39,6 +40,7 @@ _DB_FREE_API_TESTS = {
     "test_stories_cache.py::test_the_lifespan_warms_the_stories_cache",
     "test_famous.py::test_the_api_serves_the_payload_and_a_503_without_a_database",
     "test_famous.py::test_served_planets_page",
+    "test_roman_api.py::test_without_a_database_the_page_is_told_so",
 }
 
 

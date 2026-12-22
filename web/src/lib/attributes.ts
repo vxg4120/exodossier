@@ -6,20 +6,26 @@ const LABELS: Record<string, string> = {
   disposition: "Disposition",
   period_days: "Orbital period",
   planet_radius_re: "Planet radius",
+  planet_mass_me: "Planet mass",
+  semi_major_axis_au: "Orbit size",
   depth_ppm: "Transit depth",
   duration_hr: "Transit duration",
   epoch_bjd: "Transit epoch",
   teff_k: "Host Teff",
   rstar_rsun: "Host radius",
+  mstar_msun: "Host mass",
   logg: "Host log g",
   parallax_mas: "Parallax",
+  distance_pc: "Distance",
   tmag: "TESS magnitude",
   vmag: "V magnitude",
 };
 
 const UNITS: Record<string, string> = {
   R_earth: "R⊕",
+  M_earth: "M⊕",
   R_sun: "R☉",
+  M_sun: "M☉",
   "log10(cm/s^2)": "log10(cm/s²)",
   // the KV strip and every period column say "(d)"; the claims table says the same
   days: "d",

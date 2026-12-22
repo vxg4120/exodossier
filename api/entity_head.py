@@ -132,6 +132,67 @@ def _range(values: list[float]) -> str:
     return fmt(lo) if fmt(lo) == fmt(hi) else f"{fmt(lo)} to {fmt(hi)}"
 
 
+# attribute -> (what it is called, its unit) in a sentence
+_QUANTITY = {
+    "planet_radius_re": ("radius", "Earth radii"),
+    "planet_mass_me": ("mass", "Earth masses"),
+    "period_days": ("orbital period", "days"),
+}
+# what source_assertion.qualifier says of a value, before the name or before the number
+_KIND_OF = {"calculated": "estimated ", "msini": "minimum "}
+_BOUND = {"upper_limit": "less than ", "lower_limit": "more than "}
+
+
+def said(attribute: str, value: float, qualifier: str | None) -> str:
+    """"radius of 1.07 Earth radii", "minimum mass of 146 Earth masses", "estimated radius of 14.1
+    Earth radii", "mass of less than 3 Earth masses": the value, and what kind of value it is."""
+    name, unit = _QUANTITY[attribute]
+    return (f"{_KIND_OF.get(qualifier, '')}{name} of "
+            f"{_BOUND.get(qualifier, '')}{fmt(value)} {unit}")
+
+
+def _measured(claims: list[dict]) -> list[dict]:
+    """The claims somebody measured: no limits, minimum masses or values filled in from others."""
+    return [c for c in claims if c["qualifier"] is None]
+
+
+def _size(facts: dict[str, Any]) -> str | None:
+    """How big the planet is, by the best evidence there is: every source's measured radius;
+    without one its mass; without either, the radius on file, said to be an estimate or a limit."""
+    text = _numeric(_measured(facts["claims"]), "planet_radius_re", "Earth radii", "Radius")
+    if text:
+        return text
+    for attribute in ("planet_mass_me", "planet_radius_re"):
+        value, qualifier = facts.get(attribute), facts["qualifiers"].get(attribute)
+        if value is None or (attribute == "planet_mass_me" and qualifier == "calculated"):
+            continue
+        phrase = said(attribute, value, qualifier)
+        return f"{phrase[0].upper()}{phrase[1:]}."
+    return None
+
+
+def discovered(facts: dict[str, Any]) -> str | None:
+    """"Discovered by OGLE in 2005 (microlensing)." from whichever of the three are on record."""
+    by, year, how = (facts.get(k) for k in ("disc_facility", "disc_year", "discovery_method"))
+    if not (by or year or how):
+        return None
+    return (f"Discovered{f' by {by}' if by else ''}{f' in {year}' if year else ''}"
+            f"{f' ({how.lower()})' if how else ''}.")
+
+
+LY_PER_PC = 3.26156
+
+
+def distance(facts: dict[str, Any]) -> str | None:
+    """"Distance 552 parsecs (1,800 light-years)."; the light-years are ours, from the parsecs."""
+    pc = facts.get("distance_pc")
+    if pc is None:
+        return None
+    ly = pc * LY_PER_PC
+    far = f"{float(f'{ly:.3g}'):,.0f}" if ly >= 100 else fmt(ly)
+    return f"Distance {fmt(pc)} parsecs ({far} light-years)."
+
+
 def _numeric(claims: list[dict], attribute: str, unit: str, lead: str) -> str | None:
     """"Radius: 1.07 Earth radii (the NASA Archive), 1.19 (ExoFOP)." Each source's value or
     range."""
@@ -170,26 +231,21 @@ def description_for(facts: dict[str, Any]) -> str:
     words = [_CONFLICT_WORD[a] for a in _CONFLICT_WORD if a in facts["conflict_attributes"]]
     if words:
         sentences.append(f"Sources disagree on {_join(words)}.")
-    for s in (
-        _dispositions(claims),
-        _numeric(claims, "planet_radius_re", "Earth radii", "Radius"),
-    ):
-        if s:
-            sentences.append(s)
+    sentences += [s for s in (_dispositions(claims), _size(facts)) if s]
     host = facts.get("host")
     if host:
         tic_id = facts.get("tic_id")
         tic = f" (TIC {tic_id})" if tic_id and host != f"TIC {tic_id}" else ""
         sentences.append(f"Host star {host}{tic}.")
-    teff = _numeric(claims, "teff_k", "K", "Host Teff")
+    teff = _numeric(_measured(claims), "teff_k", "K", "Host Teff")
     if teff and "teff_k" in facts["conflict_attributes"]:
         sentences.append(teff)
     elif facts.get("teff_k") is not None:
         sentences.append(f"Host Teff {fmt(facts['teff_k'])} K.")
     if facts.get("period_days") is not None:
-        sentences.append(f"Orbital period {fmt(facts['period_days'])} days.")
-    if facts.get("disc_facility"):
-        sentences.append(f"Discovered by {facts['disc_facility']}.")
+        bound = _BOUND.get(facts["qualifiers"].get("period_days"), "")
+        sentences.append(f"Orbital period {bound}{fmt(facts['period_days'])} days.")
+    sentences += [s for s in (discovered(facts), distance(facts)) if s]
 
     out = ""
     for s in sentences:
@@ -270,10 +326,26 @@ _CITE = {
 _ROW = {
     "disposition": "Disposition",
     "planet_radius_re": "Planet radius (Earth radii)",
+    "planet_mass_me": "Planet mass (Earth masses)",
     "period_days": "Orbital period (days)",
+    "semi_major_axis_au": "Orbit size (au)",
     "depth_ppm": "Transit depth (ppm)",
     "teff_k": "Host Teff (K)",
+    "mstar_msun": "Host mass (solar masses)",
+    "distance_pc": "Distance (parsecs)",
 }
+
+# the kinds of value a cell can hold, in the order it lists them: qualifier -> its words around
+# one value, and around several
+_CELL_KIND: dict[str | None, tuple[str, str]] = {
+    None: ("{}", "{}"),
+    "msini": ("minimum mass {}", "minimum mass {}"),
+    "calculated": ("{}, estimated from the {basis}", "{}, estimated from the {basis}"),
+    "lower_limit": ("lower limit {}", "lower limits {}"),
+    "upper_limit": ("upper limit {}", "upper limits {}"),
+}
+# what the Archive's composite table estimates a value from when nobody has measured it
+_BASIS = {"planet_radius_re": "mass", "planet_mass_me": "radius"}
 
 # crosswalk: (owner, id_type) -> label, in the order listed
 _CROSSWALK = (
@@ -311,9 +383,9 @@ def _disposition_cell(items: list[dict]) -> str:
     return " / ".join(parts)
 
 
-def _numeric_cell(items: list[dict], publications: int | None) -> str:
-    """The value as the source writes it; several values as their range (the source's own text
-    for the lowest and the highest), with how many publications (ps) or values stand behind it."""
+def _spread(items: list[dict]) -> tuple[str, int]:
+    """The value as the source writes it, several as their range (the source's own text for the
+    lowest and the highest), and how many different values there are."""
     raw = sorted({i["value"] for i in items})
     numeric = sorted(((v, r) for r in raw if (v := _num(r)) is not None), key=lambda t: t[0])
     other = [r for r in raw if _num(r) is None]
@@ -325,13 +397,25 @@ def _numeric_cell(items: list[dict], publications: int | None) -> str:
         text = f"{numeric[0][1]} to {numeric[-1][1]}"
     if other and numeric:
         text = " / ".join([text, *other])
+    # distinct numbers, not distinct texts: "1.5" and "1.50" are one value
+    return text, len({v for v, _r in numeric}) + len(other)
+
+
+def _numeric_cell(attribute: str, items: list[dict], publications: int | None) -> str:
+    """Measured values first, then minimum masses, estimates and limits, each named as what it
+    is, with how many publications (ps) or values stand behind the cell."""
+    parts, count = [], 0
+    for qualifier, words in _CELL_KIND.items():
+        group = [i for i in items if i["qualifier"] == qualifier]
+        if group:
+            text, n = _spread(group)
+            count += n
+            parts.append(words[n > 1].format(text, basis=_BASIS.get(attribute)))
+    text = "; ".join(parts)
     if publications and publications > 1:
         text += f" ({_plural(publications, 'publication')})"
-    else:
-        # distinct numbers, not distinct texts: "1.5" and "1.50" are one value
-        count = len({v for v, _r in numeric}) + len(other)
-        if count > 1:
-            text += f" ({_plural(count, 'value')})"
+    elif count > 1:
+        text += f" ({_plural(count, 'value')})"
     return text
 
 
@@ -357,7 +441,7 @@ def archive_table(facts: dict[str, Any]) -> dict[str, Any] | None:
             elif attr == "disposition":
                 cells.append(_disposition_cell(items))
             else:
-                cells.append(_numeric_cell(items, pubs.get(attr) if s == "ps" else None))
+                cells.append(_numeric_cell(attr, items, pubs.get(attr) if s == "ps" else None))
         rows.append({"label": label, "cells": cells})
     return {"caption": "What each archive says", "columns": [_COLUMN[s] for s in sources],
             "rows": rows}
@@ -365,7 +449,7 @@ def archive_table(facts: dict[str, Any]) -> dict[str, Any] | None:
 
 def _source_of(facts: dict[str, Any], attribute: str, value: Any) -> str | None:
     """The first source, in column order, whose claim is the value the graph keeps for the
-    planet: the citation for that value in the summary sentence."""
+    planet (and the same kind of value): the citation for it in the summary sentence."""
     for s in _COLUMN:
         for c in facts["claims"]:
             if c["attribute"] != attribute or c["source"] != s:
@@ -373,14 +457,16 @@ def _source_of(facts: dict[str, Any], attribute: str, value: Any) -> str | None:
             if attribute == "disposition":
                 if c["canonical_disposition"] == value:
                     return _CITE[s]
-            elif (v := _num(c["value"])) is not None and v == value:
+            elif (_num(c["value"]) == value
+                  and c["qualifier"] == facts["qualifiers"].get(attribute)):
                 return _CITE[s]
     return None
 
 
 def summary_for(facts: dict[str, Any]) -> str | None:
-    """One sentence: the disposition, host, radius and period the dossier shows, each with the
-    source that asserts that value (once, at the end, when one source asserts them all)."""
+    """One sentence: the disposition, host, radius, mass and period the dossier shows, each with
+    the source that asserts that value (once, at the end, when one source asserts them all). A
+    mass the Archive only estimated from the radius is left to the table."""
     parts: list[tuple[str, str | None]] = []  # (text, its source; None for the host)
     if facts.get("disposition"):
         word = _DISPOSITION.get(facts["disposition"], facts["disposition"].lower())
@@ -388,12 +474,13 @@ def summary_for(facts: dict[str, Any]) -> str | None:
                       _source_of(facts, "disposition", facts["disposition"])))
     if facts.get("host"):
         parts.append((f"orbits {facts['host']}", None))  # the host needs no citation
-    if facts.get("planet_radius_re") is not None:
-        parts.append((f"has a radius of {fmt(facts['planet_radius_re'])} Earth radii",
-                      _source_of(facts, "planet_radius_re", facts["planet_radius_re"])))
-    if facts.get("period_days") is not None:
-        parts.append((f"has an orbital period of {fmt(facts['period_days'])} days",
-                      _source_of(facts, "period_days", facts["period_days"])))
+    for attribute in _QUANTITY:
+        value, qualifier = facts.get(attribute), facts["qualifiers"].get(attribute)
+        if value is None or (attribute == "planet_mass_me" and qualifier == "calculated"):
+            continue
+        phrase = said(attribute, value, qualifier)
+        parts.append((f"has {'an' if phrase[0] in 'aeio' else 'a'} {phrase}",
+                      _source_of(facts, attribute, value)))
     if not parts:
         return None
     # every value the same source's: cite it once; otherwise each value its own source, and a
@@ -431,6 +518,9 @@ def dossier_body(facts: dict[str, Any]) -> dict[str, Any]:
     summary = summary_for(facts)
     if summary:
         blocks.append({"type": "p", "text": summary})
+    found = " ".join(s for s in (discovered(facts), distance(facts)) if s)
+    if found:
+        blocks.append({"type": "p", "text": found})
     table = archive_table(facts)
     if table:
         blocks.append({"type": "table", **table})

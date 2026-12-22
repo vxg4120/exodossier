@@ -46,7 +46,9 @@ export function About() {
           <p>
             For the exoplanets people search for by name, the{" "}
             <Link to="/planets">famous planets</Link> page lists what each archive says about them
-            side by side, and where the sources disagree.
+            side by side, and where the sources disagree. The{" "}
+            <Link to="/roman">Roman Space Telescope</Link> page shows which stars in the catalog NASA&rsquo;s
+            newest observatory has imaged so far, and how the planets it finds will be added.
           </p>
         </div>
       </Panel>
@@ -68,6 +70,15 @@ export function About() {
             planet radius, 5% for host effective temperature (Kane 2014 — a ~5% Teff error shifts the
             habitable-zone boundary ~10%, so HZ membership can flip). Within-source per-publication
             ranges are preserved so a Gaia radius revision reads as the real revision it is.
+          </p>
+          <p>
+            Only values somebody measured take part. Where nobody has measured a planet&rsquo;s radius
+            or mass, the Archive&rsquo;s composite table estimates the one from the other, and a
+            publication may give a limit or a minimum instead of a value. All of these are shown and
+            labeled for what they are, and none of them counts as a disagreement. Mass, orbit size,
+            host mass and distance are listed with their sources but not checked for conflicts:
+            a planet found by microlensing often has several published solutions far apart, which is
+            one measurement with more than one reading, not two archives at odds.
           </p>
           <p>
             Counts are recomputed live from the graph, so they drift as the catalogs refresh

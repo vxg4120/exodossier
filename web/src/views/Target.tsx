@@ -1,13 +1,16 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getFamousPlanets, getTarget } from "../api/client";
 import type { FamousPlanet, Identifier, Sibling, TargetDetail } from "../api/types";
 import { useApi } from "../hooks/useApi";
-import { fmtNum } from "../lib/format";
+import { DASH } from "../lib/format";
 import { dispositionMeta } from "../lib/dispositions";
 import { famousEntry } from "../lib/famous";
+import { discoveredLine, lightYears } from "../lib/roman";
 import { Panel } from "../components/Panel";
 import { DispositionBadge } from "../components/DispositionBadge";
+import { Qualified } from "../components/Qualified";
+import { RomanPanel } from "../components/RomanPanel";
 import { SourceBadge } from "../components/SourceBadge";
 import { WhoSaysWhat } from "../components/WhoSaysWhat";
 import { Async } from "../components/States";
@@ -74,6 +77,7 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
   useDocumentTitle(candidate.name ? `${candidate.name} · ExoDossier` : undefined);
   const nConflict = detail.conflict_attributes.length;
   const crosswalk = useMemo(() => groupBySource(detail.identifiers), [detail.identifiers]);
+  const discovered = discoveredLine(detail.discovery);
 
   return (
     <div className="stack">
@@ -112,6 +116,7 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
             host <span className="mono-hi">{star.name}</span>
             {star.tic_id ? <span className="muted"> · TIC {star.tic_id}</span> : null}
           </div>
+          {discovered ? <div className="idhead__host">{discovered}</div> : null}
           <div className="idhead__badges">
             <DispositionBadge disposition={candidate.disposition} />
             {nConflict > 0 ? (
@@ -124,14 +129,7 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
             )}
           </div>
         </div>
-        <div className="kv">
-          <KV k="Period (d)" v={fmtNum(candidate.period_days)} />
-          <KV k="Radius (R⊕)" v={fmtNum(candidate.planet_radius_re)} />
-          <KV k="Host Teff (K)" v={fmtNum(star.teff_k)} />
-          <KV k="Host R (R☉)" v={fmtNum(star.rstar_rsun)} />
-          <KV k="RA (deg)" v={star.ra_deg == null ? "—" : star.ra_deg.toFixed(4)} />
-          <KV k="Dec (deg)" v={star.dec_deg == null ? "—" : star.dec_deg.toFixed(4)} />
-        </div>
+        <KeyValues detail={detail} />
       </div>
 
       {star.ra_deg != null && star.dec_deg != null ? (
@@ -162,6 +160,10 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
           not adjudicated.
         </p>
       </Panel>
+
+      {detail.roman ? (
+        <RomanPanel ident={String(candidate.candidate_id)} star={star.name} coverage={detail.roman} />
+      ) : null}
 
       <Panel
         title="Identifier crosswalk"
@@ -203,11 +205,48 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
   );
 }
 
-function KV({ k, v }: { k: string; v: string }) {
+/** The figures a visitor looks for first: the planet's, then the star's, then where it is. The
+    ones a source rarely gives (mass, orbit size, host mass, distance) appear only when there is
+    a value, so a candidate with a bare transit does not open with a row of dashes. */
+function KeyValues({ detail: { candidate, star } }: { detail: TargetDetail }) {
+  const planet = (attribute: string, value: number | null | undefined) => (
+    <Qualified attribute={attribute} value={value} qualifier={candidate.qualifiers?.[attribute]} />
+  );
+  const host = (attribute: string, value: number | null | undefined) => (
+    <Qualified attribute={attribute} value={value} qualifier={star.qualifiers?.[attribute]} />
+  );
+  return (
+    <div className="kv">
+      <KV k="Period (d)">{planet("period_days", candidate.period_days)}</KV>
+      <KV k="Radius (R⊕)">{planet("planet_radius_re", candidate.planet_radius_re)}</KV>
+      {candidate.planet_mass_me != null ? (
+        <KV k="Mass (M⊕)">{planet("planet_mass_me", candidate.planet_mass_me)}</KV>
+      ) : null}
+      {candidate.semi_major_axis_au != null ? (
+        <KV k="Orbit size (au)">{planet("semi_major_axis_au", candidate.semi_major_axis_au)}</KV>
+      ) : null}
+      <KV k="Host Teff (K)">{host("teff_k", star.teff_k)}</KV>
+      <KV k="Host R (R☉)">{host("rstar_rsun", star.rstar_rsun)}</KV>
+      {star.mstar_msun != null ? (
+        <KV k="Host mass (M☉)">{host("mstar_msun", star.mstar_msun)}</KV>
+      ) : null}
+      {star.distance_pc != null ? (
+        <KV k="Distance (pc)">
+          {host("distance_pc", star.distance_pc)}{" "}
+          <span className="qual">{lightYears(star.distance_pc)}</span>
+        </KV>
+      ) : null}
+      <KV k="RA (deg)">{star.ra_deg == null ? DASH : star.ra_deg.toFixed(4)}</KV>
+      <KV k="Dec (deg)">{star.dec_deg == null ? DASH : star.dec_deg.toFixed(4)}</KV>
+    </div>
+  );
+}
+
+function KV({ k, children }: { k: string; children: ReactNode }) {
   return (
     <div className="kv__item">
       <span className="kv__k">{k}</span>
-      <span className="kv__v">{v}</span>
+      <span className="kv__v">{children}</span>
     </div>
   );
 }

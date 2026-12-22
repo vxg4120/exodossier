@@ -221,7 +221,7 @@ def test_the_lifespan_warms_the_stories_cache(monkeypatch):
 @pytest.mark.parametrize(
     ("radius", "label"),
     [
-        (None, "Unknown radius"),
+        (None, "No measured radius"),
         (0.94, "Earth-size"),
         (1.25, "Super-Earth"),
         (1.99, "Super-Earth"),
@@ -238,7 +238,7 @@ def test_radius_bins_follow_the_spec_edges(radius, label):
 def test_size_bins_keep_every_bin_in_order_with_zeros():
     out = st.size_bins([0.9, 2.5, 2.6, None])
     assert [b["bin"] for b in out] == [
-        "Earth-size", "Super-Earth", "Sub-Neptune", "Neptune-size", "Giant", "Unknown radius",
+        "Earth-size", "Super-Earth", "Sub-Neptune", "Neptune-size", "Giant", "No measured radius",
     ]
     assert [b["count"] for b in out] == [1, 0, 2, 0, 0, 1]
 

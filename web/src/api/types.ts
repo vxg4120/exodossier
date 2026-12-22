@@ -49,12 +49,18 @@ export interface Identifier {
   owner: "candidate" | "star";
 }
 
+/** What a number is when its source did not simply measure it (api/queries.py): a mass-radius
+    relation's estimate, one end of a range, or a mass known only as a minimum. */
+export type Qualifier = "calculated" | "upper_limit" | "lower_limit" | "msini";
+
 export interface Assertion {
   source: string;
   value: string;
   canonical_disposition: string | null;
   source_ref: string | null;
   observed_at: string | null;
+  /** null for a plain value. Optional so an older API or fixture still renders. */
+  qualifier?: Qualifier | null;
 }
 
 export interface AttributeGroup {
@@ -64,6 +70,8 @@ export interface AttributeGroup {
   kind: "numeric" | "disposition";
   conflict: boolean;
   resolved: string | number | null;
+  /** What the resolved number is, when it is not a plain value (see Qualifier). */
+  resolved_qualifier?: Qualifier | null;
   assertions: Assertion[];
 }
 
@@ -73,6 +81,25 @@ export interface Sibling {
   disposition: string | null;
 }
 
+/** How the NASA Exoplanet Archive credits a planet's discovery; any part can be missing. */
+export interface Discovery {
+  method: string | null;
+  year: number | null;
+  facility: string | null;
+}
+
+/** Public Roman exposures whose detectors the star falls on (identity/roman.py). */
+export interface RomanCoverage {
+  n_exposures: number;
+  first_at: string;
+  last_at: string;
+  exposure_s: number | null;
+  filters: string[];
+  programs: { program: number; title: string | null }[];
+}
+
+/* The fields marked optional arrived with the Roman release: a page served against an older API
+   (or an older fixture) leaves their rows out. */
 export interface TargetDetail {
   candidate: {
     candidate_id: number;
@@ -80,6 +107,10 @@ export interface TargetDetail {
     disposition: string | null;
     period_days: number | null;
     planet_radius_re: number | null;
+    planet_mass_me?: number | null;
+    semi_major_axis_au?: number | null;
+    /** attribute code -> what its number is, for the attributes that are not plain values */
+    qualifiers?: Record<string, Qualifier>;
   };
   star: {
     star_id: number;
@@ -90,7 +121,12 @@ export interface TargetDetail {
     teff_k: number | null;
     logg: number | null;
     rstar_rsun: number | null;
+    mstar_msun?: number | null;
+    distance_pc?: number | null;
+    qualifiers?: Record<string, Qualifier>;
   };
+  discovery?: Discovery | null;
+  roman?: RomanCoverage | null;
   identifiers: Identifier[];
   attributes: AttributeGroup[];
   conflict_attributes: string[];
@@ -252,6 +288,7 @@ export interface NewPlanet {
   host: string | null;
   facility: string | null;
   radius_re: number | null;
+  radius_qualifier?: Qualifier | null;
   period_days: number | null;
   first_seen: string;
 }
@@ -317,13 +354,15 @@ export interface FamousPlanet {
   /** The representative disposition the dossier shows. */
   disposition: string | null;
   radius_re: number | null;
+  /** What radius_re is, when it is not a plain value ("calculated": worked out from the mass). */
+  radius_qualifier?: Qualifier | null;
   period_days: number | null;
   disc_facility: string | null;
   /** Families with any claim, in the order NASA, ExoFOP, KOI. */
   sources: ArchiveFamily[];
   /** Attribute codes the sources disagree on (the dossier's own conflict test). */
   conflicts: string[];
-  /** Min and max of every radius claim, present only when there are 2+ distinct values. */
+  /** Min and max of every plain radius claim, present only when there are 2+ distinct values. */
   radius_range: [number, number] | null;
 }
 
@@ -331,4 +370,108 @@ export interface FamousPlanetsResponse {
   planets: FamousPlanet[];
   /** List names that did not resolve. Kept for the logs; the UI shows them nowhere. */
   missing: string[];
+}
+
+/* ---- the Nancy Grace Roman Space Telescope (/api/roman; api/roman.py) ---------------------- */
+export interface RomanProgram {
+  program: number;
+  title: string | null;
+  stars: number;
+  exposures: number;
+  first_at: string;
+  last_at: string;
+}
+
+export interface RomanMilestone {
+  start: string;
+  /** The last day of a season; null for a single date. */
+  end: string | null;
+  done: boolean;
+  source: string;
+  title: string;
+}
+
+export interface RomanSummary {
+  launched: string;
+  /** When MAST's list was last read; null before the first pull. */
+  checked_at: string | null;
+  exposures: { total: number; first_at: string | null; last_at: string | null };
+  coverage: {
+    stars: number;
+    stars_imaged: number;
+    hosts_imaged: number;
+    planets: number;
+    planets_imaged: number;
+    microlensing: number;
+    microlensing_imaged: number;
+  };
+  programs: RomanProgram[];
+  /** Planets the NASA Exoplanet Archive credits to Roman. */
+  discoveries: { name: string; method: string | null; year: number | null }[];
+  milestones: RomanMilestone[];
+  milestones_as_of: string;
+}
+
+/** [name, arcminutes east, arcminutes north, public Roman exposures] */
+export type RomanSkyStar = [string, number, number, number];
+
+export interface RomanField {
+  key: string;
+  title: string;
+  /** The panel's centre in degrees and its half-width in arcminutes. */
+  ra: number;
+  dec: number;
+  half: number;
+  stars: RomanSkyStar[];
+  imaged: number;
+  /** Detector corners as x1, y1 ... x4, y4 in the panel's arcminutes. */
+  outlines: number[][];
+}
+
+export type RomanKind = "planets" | "microlensing" | "candidates" | "all";
+
+export interface RomanTarget {
+  host: string;
+  n_exposures: number;
+  first_at: string;
+  last_at: string;
+  exposure_s: number | null;
+  filters: string[];
+  n_programs: number;
+  candidates: {
+    candidate_id: number;
+    name: string;
+    disposition: string | null;
+    method: string | null;
+  }[];
+}
+
+export interface RomanTargets {
+  kind: RomanKind;
+  rows: RomanTarget[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface RomanExposure {
+  /** The file set's name at MAST. */
+  file_set: string;
+  detector: number;
+  filter: string;
+  started_at: string;
+  exposure_s: number | null;
+  program: number;
+  title: string | null;
+}
+
+export interface RomanExposures {
+  target: string;
+  host: string;
+  ra_deg: number | null;
+  dec_deg: number | null;
+  rows: RomanExposure[];
+  total: number;
+  limit: number;
+  offset: number;
 }

@@ -26,6 +26,7 @@ from api.entity_head import (
     HeadCache,
     _families,
     _join,
+    _measured,
     _num,
     fmt,
     target_path,
@@ -65,7 +66,9 @@ PATH = "/planets"
 
 
 def _radius_range(claims: list[dict]) -> list[float] | None:
-    values = {v for c in claims if c["attribute"] == "planet_radius_re"
+    """The lowest and highest radius anybody measured, when they differ: a radius the Archive
+    estimated from the mass, or a limit, is not a claim that disagrees with them."""
+    values = {v for c in _measured(claims) if c["attribute"] == "planet_radius_re"
               if (v := _num(c["value"])) is not None}
     return [min(values), max(values)] if len(values) >= 2 else None
 
@@ -80,6 +83,8 @@ def entry(facts: dict[str, Any], list_name: str, aliases: tuple[str, ...]) -> di
         "host": facts.get("host"),
         "disposition": facts.get("disposition"),
         "radius_re": facts.get("planet_radius_re"),
+        # calculated | upper_limit | lower_limit when radius_re is not a measurement
+        "radius_qualifier": facts["qualifiers"].get("planet_radius_re"),
         "period_days": facts.get("period_days"),
         "disc_facility": facts.get("disc_facility"),
         "sources": _families(facts["claims"]),
@@ -194,6 +199,15 @@ def range_text(lo: float, hi: float) -> tuple[str, str]:
     return (a, b) if a != b else (_plain(lo), _plain(hi))
 
 
+# the radius sentence by radius_qualifier
+_RADIUS_TEXT = {
+    None: "Radius {} Earth radii.",
+    "calculated": "Radius about {} Earth radii, estimated from the mass.",
+    "upper_limit": "Radius less than {} Earth radii.",
+    "lower_limit": "Radius more than {} Earth radii.",
+}
+
+
 def _details(p: dict[str, Any]) -> list[str]:
     out = []
     if p["aliases"]:
@@ -204,7 +218,7 @@ def _details(p: dict[str, Any]) -> list[str]:
         lo, hi = range_text(*p["radius_range"])
         out.append(f"Radius claims range from {lo} to {hi} Earth radii.")
     elif p["radius_re"] is not None:
-        out.append(f"Radius {fmt(p['radius_re'])} Earth radii.")
+        out.append(_RADIUS_TEXT[p["radius_qualifier"]].format(fmt(p["radius_re"])))
     if p["period_days"] is not None:
         out.append(f"Orbital period {fmt(p['period_days'])} days.")
     if p["sources"]:

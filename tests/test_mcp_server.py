@@ -1,6 +1,6 @@
 """MCP server tests — spawn ``mcp/server.py`` over stdio and exercise every tool.
 
-Confirms the server starts, advertises its five read-only tools, and that each returns clean,
+Confirms the server starts, advertises its eight read-only tools, and that each returns clean,
 correctly-shaped JSON — including the same known-data spot checks the HTTP API is held to
 (TRAPPIST-1 Teff conflict; the dramatic disposition corpus) and the argument validation the
 server does itself. Read-only; requires a reachable ``exo`` database and the ``mcp`` SDK
@@ -8,6 +8,7 @@ server does itself. Read-only; requires a reachable ``exo`` database and the ``m
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -17,10 +18,16 @@ anyio = pytest.importorskip("anyio")
 pytest.importorskip("mcp")
 
 from mcp.client.stdio import stdio_client  # noqa: E402
+from psycopg.rows import dict_row  # noqa: E402
 
+from api import queries  # noqa: E402
+from common.db import get_conn  # noqa: E402
 from mcp import ClientSession, StdioServerParameters  # noqa: E402
 
 _SERVER = Path(__file__).resolve().parent.parent / "mcp" / "server.py"
+# The SDK starts a server with a handful of variables only. Without DATABASE_URL among them the
+# server asks its default database, whichever one these tests were told to use.
+_SPAWN = StdioServerParameters(command=sys.executable, args=[str(_SERVER)], env=dict(os.environ))
 
 # The server opens the database on every call, so the module is db-marked; the spot checks on
 # the populated catalog carry the graph mark individually, so the tool listing and the error
@@ -30,8 +37,7 @@ pytestmark = pytest.mark.db
 
 async def _call(tool: str, args: dict) -> dict:
     """Spawn the server, call one tool, return its parsed JSON payload."""
-    params = StdioServerParameters(command=sys.executable, args=[str(_SERVER)])
-    async with stdio_client(params) as (read, write):
+    async with stdio_client(_SPAWN) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
             result = await session.call_tool(tool, args)
@@ -40,8 +46,7 @@ async def _call(tool: str, args: dict) -> dict:
 
 
 async def _list_tools() -> set[str]:
-    params = StdioServerParameters(command=sys.executable, args=[str(_SERVER)])
-    async with stdio_client(params) as (read, write):
+    async with stdio_client(_SPAWN) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
             listing = await session.list_tools()
@@ -53,16 +58,19 @@ def test_server_advertises_all_tools():
     assert tools == {
         "catalog_stats", "search_targets", "resolve_target",
         "target_conflicts", "list_conflicts",
+        "roman_coverage", "roman_targets", "roman_exposures",
     }
 
 
 @pytest.mark.graph
 def test_catalog_stats_tool():
+    """The agent's totals are the ones the site shows."""
     data = anyio.run(_call, "catalog_stats", {})
-    assert data["stars"] == 20341
-    assert data["conflicts"]["disposition"] == 3274
-    assert data["conflicts"]["disposition_dramatic"] == 3
-    assert data["conflicts"]["teff"] == 1083
+    with get_conn(row_factory=dict_row) as conn:
+        site = queries.catalog_stats(conn)
+    assert data["stars"] == site["stars"] > 0
+    assert data["conflicts"] == site["conflicts"]
+    assert 0 < data["conflicts"]["disposition_dramatic"] <= data["conflicts"]["disposition"]
 
 
 @pytest.mark.graph
@@ -98,9 +106,16 @@ def test_target_conflicts_tool_not_found():
 
 @pytest.mark.graph
 def test_list_conflicts_tool_disposition_dramatic():
+    """The dramatic cases lead the list, and each really is a planet to one source and a false
+    positive to another."""
     data = anyio.run(_call, "list_conflicts", {"type": "disposition", "limit": 3})
-    assert data["total"] == 3274
-    assert {r["target"] for r in data["rows"]} == {"Kepler-1517 b", "Kepler-404 b", "TOI-1836 c"}
+    assert data["total"] >= len(data["rows"]) > 0
+    first = data["rows"][0]
+    assert first["dramatic"] is True
+    who = anyio.run(_call, "target_conflicts", {"id": str(first["candidate_id"])})
+    said = next(c for c in who["conflicts"] if c["attribute"] == "disposition")
+    words = {a["canonical_disposition"] for a in said["assertions"]}
+    assert "FALSE_POSITIVE" in words and words & {"CONFIRMED", "KNOWN_PLANET"}
 
 
 def test_list_conflicts_tool_bad_type():
@@ -116,6 +131,8 @@ def test_list_conflicts_tool_bad_type():
         ("list_conflicts", {"type": "disposition", "limit": 0}, "limit"),
         ("list_conflicts", {"type": "disposition", "offset": -1}, "offset"),
         ("list_conflicts", {"type": "disposition", "offset": 1_000_001}, "offset"),
+        ("roman_targets", {"limit": 201}, "limit"),
+        ("roman_exposures", {"id": "Kepler-1413 b", "offset": -1}, "offset"),
     ],
 )
 def test_out_of_range_limit_and_offset_are_refused_before_sql(tool, args, name):
@@ -124,3 +141,21 @@ def test_out_of_range_limit_and_offset_are_refused_before_sql(tool, args, name):
     data = anyio.run(_call, tool, args)
     assert data.get("error") == "bad_argument"
     assert data["message"].startswith(f"{name}=")
+
+
+def test_the_roman_tools_answer_on_any_migrated_database():
+    covered = anyio.run(_call, "roman_coverage", {})
+    assert covered["launched"] == "2026-08-30"
+    assert covered["coverage"]["stars_imaged"] <= covered["coverage"]["stars"]
+    page = anyio.run(_call, "roman_targets", {"kind": "all", "limit": 2})
+    assert page["kind"] == "all" and len(page["rows"]) <= 2 <= max(2, page["total"])
+    # each listed host's files are the exposures it was credited with
+    for row in page["rows"]:
+        files = anyio.run(_call, "roman_exposures",
+                          {"id": str(row["candidates"][0]["candidate_id"]), "limit": 1})
+        assert files["total"] == row["n_exposures"]
+
+
+def test_the_roman_tools_refuse_what_they_cannot_answer():
+    assert anyio.run(_call, "roman_targets", {"kind": "moons"})["error"] == "bad_kind"
+    assert anyio.run(_call, "roman_exposures", {"id": "no-such-planet-zzz"})["error"] == "not_found"

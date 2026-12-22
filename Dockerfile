@@ -35,4 +35,8 @@ COPY scripts/ ./scripts/
 COPY pyproject.toml conftest.py ./
 COPY --from=web /web/dist ./web/dist
 EXPOSE 8700
-CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8700"]
+# Bring the schema up to this version's before serving it: a plain `docker compose up -d --build`
+# is the whole deploy. If the database cannot be migrated within a minute the site is served anyway
+# (a page that needs the new columns fails until `python scripts/migrate.py` has run) and the log
+# says why.
+CMD ["sh", "-c", "python scripts/migrate.py --wait 60 || echo '!! the database was not migrated (see above); serving anyway' >&2; exec uvicorn api.main:app --host 0.0.0.0 --port 8700"]

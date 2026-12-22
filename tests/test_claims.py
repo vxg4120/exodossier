@@ -1,0 +1,263 @@
+"""What kind of number each claim is, from the Archive's row to the resolved value and the verdict.
+
+The Archive's planet tables mix measurements with three other kinds of number: limits ("less than
+this"), minimum masses, and values it calculated itself from another quantity (a radius from the
+mass). Printed alike, a guess looks like a measurement and two sources that agree look at odds.
+"""
+
+import pytest
+from psycopg.rows import dict_row
+
+from api import queries, stories
+from identity import assertions, build, resolve
+from ingest import loaders
+from quality import report
+from tests.archive_rows import CALCULATED, COLMAPS, columns, land, paper
+
+DOE, ROE = paper("Doe et al. 2027"), paper("Roe et al. 2028")
+
+
+@pytest.mark.parametrize("table", ["ps", "pscomppars"])
+def test_every_column_the_loader_reads_is_one_its_query_asks_for(table):
+    assert {src for _typed, src, _kind in COLMAPS[table]} <= set(columns(table))
+
+
+@pytest.mark.parametrize("table", ["ps", "pscomppars"])
+def test_every_flag_and_citation_a_claim_reads_is_one_its_query_asks_for(table):
+    """They stay in the raw row (`extra`), so a misspelt one would be NULL and pass for a plain
+    value without a word."""
+    import re
+
+    specs = [*assertions._CANDIDATE_ATTRS[table], *assertions._STAR_ATTRS[table]]
+    read = {name for spec in specs for part in spec if isinstance(part, str)
+            for name in re.findall(r"extra->>'(\w+)'", part)}
+    assert read and read <= set(columns(table))
+
+
+def _build(conn) -> None:
+    build.build(conn)
+    assertions.extract(conn)
+    resolve.resolve(conn)
+
+
+def _claims(conn, attribute) -> set[tuple]:
+    return {tuple(r) for r in conn.execute(
+        "SELECT source, value::float8, qualifier FROM source_assertion WHERE attribute = %s",
+        (attribute,))}
+
+
+PLANET = {"pl_name": "Test-1 b", "hostname": "Test-1", "tic_id": "TIC 990000001",
+          "ra": "10", "dec": "20"}
+
+
+@pytest.mark.db
+def test_a_value_the_archive_calculated_is_not_a_measurement(empty_catalog):
+    """51 Peg b's radius: the composite works it out from the mass. A paper's own radius for the
+    same planet is a measurement and wins, though the composite comes first in the order."""
+    land(empty_catalog, "pscomppars", {
+        **PLANET, "pl_rade": "13.2", "pl_radelim": "0", "pl_rade_reflink": CALCULATED,
+        "pl_bmasse": "150", "pl_bmassprov": "Mass", "pl_bmasse_reflink": DOE,
+        "pl_orbper": "4.2", "pl_orbper_reflink": DOE})
+    land(empty_catalog, "ps", {**PLANET, "pl_rade": "10.1", "pl_radelim": "0", "pl_refname": DOE})
+    _build(empty_catalog)
+    assert _claims(empty_catalog, "planet_radius_re") == {
+        ("pscomppars", 13.2, "calculated"), ("ps", 10.1, None)}
+    radius, mass, period, qualifiers = empty_catalog.execute(
+        "SELECT planet_radius_re::float8, planet_mass_me::float8, period_days::float8, qualifiers "
+        "FROM candidate").fetchone()
+    assert (radius, mass, period) == (10.1, 150, 4.2)
+    assert qualifiers == {}
+
+
+@pytest.mark.db
+def test_with_nothing_measured_the_estimate_is_kept_and_says_so(empty_catalog):
+    land(empty_catalog, "pscomppars", {
+        **PLANET, "pl_rade": "13.2", "pl_rade_reflink": CALCULATED,
+        "pl_bmasse": "146", "pl_bmassprov": "Msini", "pl_bmasse_reflink": DOE})
+    land(empty_catalog, "ps", {**PLANET, "pl_rade": "20", "pl_radelim": "1", "pl_refname": DOE})
+    _build(empty_catalog)
+    radius, qualifiers = empty_catalog.execute(
+        "SELECT planet_radius_re::float8, qualifiers FROM candidate").fetchone()
+    assert radius == 13.2  # an estimate beats a limit, whichever source each came from
+    assert qualifiers == {"planet_radius_re": "calculated", "planet_mass_me": "msini"}
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    ("row", "qualifier"),
+    [
+        ({"pl_bmassprov": "Mass"}, None),
+        ({"pl_bmassprov": "Msin(i)/sin(i)"}, None),  # corrected for the tilt: a true mass
+        ({"pl_bmassprov": "Msini"}, "msini"),
+        ({"pl_bmassprov": "M-R relationship"}, "calculated"),
+        ({"pl_bmassprov": "Mass", "pl_bmasselim": "1"}, "upper_limit"),
+        ({"pl_bmassprov": "Msini", "pl_bmasselim": "-1"}, "lower_limit"),
+        ({}, None),
+    ],
+    ids=["mass", "msini-over-sini", "msini", "from-radius", "upper", "lower", "no-provenance"],
+)
+def test_what_the_archive_says_of_a_mass(empty_catalog, row, qualifier):
+    land(empty_catalog, "pscomppars", {**PLANET, "pl_bmasse": "5", "pl_bmasselim": "0", **row})
+    _build(empty_catalog)
+    assert _claims(empty_catalog, "planet_mass_me") == {("pscomppars", 5.0, qualifier)}
+
+
+@pytest.mark.db
+def test_a_limit_is_marked_whatever_it_limits(empty_catalog):
+    limits = {"pl_orbper": "pl_orbperlim", "pl_rade": "pl_radelim", "pl_orbsmax": "pl_orbsmaxlim",
+              "pl_trandep": "pl_trandeplim", "pl_trandur": "pl_trandurlim",
+              "st_teff": "st_tefflim", "st_logg": "st_logglim", "st_rad": "st_radlim",
+              "st_mass": "st_masslim"}
+    row = {**PLANET, **dict.fromkeys(limits, "2"), **dict.fromkeys(limits.values(), "-1")}
+    land(empty_catalog, "ps", row)
+    land(empty_catalog, "pscomppars", row)
+    _build(empty_catalog)
+    got = empty_catalog.execute(
+        "SELECT DISTINCT attribute, qualifier FROM source_assertion "
+        "WHERE attribute <> 'disposition' ORDER BY 1").fetchall()
+    assert got == [(a, "lower_limit") for a in (
+        "depth_ppm", "duration_hr", "logg", "mstar_msun", "period_days", "planet_radius_re",
+        "rstar_rsun", "semi_major_axis_au", "teff_k")]
+
+
+@pytest.mark.db
+def test_the_composite_cites_the_paper_each_value_came_from(empty_catalog):
+    land(empty_catalog, "pscomppars", {
+        **PLANET, "pl_orbper": "4.2", "pl_orbper_reflink": DOE, "st_teff": "5000",
+        "st_teff_reflink": ROE, "sy_dist": "50"})
+    _build(empty_catalog)
+    refs = dict(empty_catalog.execute(
+        "SELECT attribute, source_ref FROM source_assertion WHERE attribute <> 'disposition'"))
+    assert refs == {"period_days": DOE, "teff_k": ROE, "distance_pc": None}
+
+
+@pytest.mark.db
+def test_a_host_without_a_tic_number_keeps_its_star_values(empty_catalog):
+    """Joined by TIC alone, all 299 such hosts (nearly every microlensing host) had no
+    temperature, mass or distance."""
+    row = {**PLANET, "tic_id": "", "st_mass": "0.3", "st_teff": "3400", "sy_dist": "7000"}
+    land(empty_catalog, "pscomppars", row)
+    land(empty_catalog, "ps", {**row, "discoverymethod": "Microlensing", "sy_dist": "6500",
+                               "sy_refname": ROE, "pl_refname": DOE})
+    _build(empty_catalog)
+    assert empty_catalog.execute(
+        "SELECT canonical_name, tic_id, teff_k::float8, mstar_msun::float8, distance_pc::float8 "
+        "FROM star").fetchall() == [("Test-1", None, 3400, 0.3, 7000)]
+    # a microlensing distance is part of each paper's solution, so the paper's is a claim too
+    assert _claims(empty_catalog, "distance_pc") == {("pscomppars", 7000, None), ("ps", 6500, None)}
+
+
+@pytest.mark.db
+def test_a_transit_papers_row_does_not_repeat_the_systems_distance(empty_catalog):
+    land(empty_catalog, "pscomppars", {**PLANET, "sy_dist": "50"})
+    land(empty_catalog, "ps", {**PLANET, "sy_dist": "50", "discoverymethod": "Transit"})
+    _build(empty_catalog)
+    assert _claims(empty_catalog, "distance_pc") == {("pscomppars", 50, None)}
+
+
+@pytest.mark.db
+def test_a_snapshot_from_before_the_flags_still_builds(empty_catalog):
+    """The first rebuild after a deploy reads rows the old loader landed: no flags, no
+    citations, none of the new columns."""
+    run = empty_catalog.execute(
+        "INSERT INTO ingest_run (source, endpoint, started_at, status) "
+        "VALUES ('nea', 'tap_pscomppars', now(), 'ok') RETURNING ingest_run_id").fetchone()[0]
+    empty_catalog.execute(
+        "INSERT INTO raw_pscomppars (pl_name, hostname, tic_id, period_days, planet_radius_re, "
+        "disc_facility, extra, ingest_run_id) VALUES ('Test-1 b', 'Test-1', 990000001, 4.2, 13.2, "
+        "'Kepler', '{}', %s)", (run,))
+    _build(empty_catalog)
+    assert empty_catalog.execute(
+        "SELECT period_days::float8, planet_radius_re::float8, disc_facility, disc_year, "
+        "discovery_method, qualifiers FROM candidate"
+    ).fetchall() == [(4.2, 13.2, "Kepler", None, None, {})]
+
+
+# ---- a claim that is not a measurement never counts as a disagreement ------------------------
+
+
+def _item(source, value, qualifier=None):
+    return {"source": source, "value": value, "qualifier": qualifier}
+
+
+def test_only_measurements_can_disagree():
+    meta = queries.ATTRIBUTES["planet_radius_re"]
+
+    def disagree(*items):
+        return queries._attribute_conflict("planet_radius_re", meta, list(items))
+
+    assert disagree(_item("ps", "10"), _item("koi", "20"))
+    for qualifier in ("calculated", "upper_limit", "lower_limit"):
+        assert not disagree(_item("ps", "10"), _item("pscomppars", "20", qualifier))
+    # ... and the measurements still do beside one
+    assert disagree(_item("ps", "10"), _item("koi", "20"), _item("pscomppars", "15", "calculated"))
+
+
+@pytest.mark.db
+def test_the_list_the_dossier_and_the_report_agree_on_what_is_a_disagreement(empty_catalog):
+    guess, real = dict(PLANET), {**PLANET, "pl_name": "Test-2 b", "hostname": "Test-2",
+                                 "tic_id": "TIC 990000002"}
+    land(empty_catalog, "pscomppars",
+         {**guess, "pl_rade": "13.2", "pl_rade_reflink": CALCULATED},
+         {**real, "pl_rade": "13.2", "pl_rade_reflink": DOE})
+    land(empty_catalog, "ps", {**guess, "pl_rade": "10", "pl_refname": DOE},
+         {**real, "pl_rade": "10", "pl_refname": ROE})
+    _build(empty_catalog)
+    with empty_catalog.cursor() as cur:
+        by_planet = report._per_source_aggregates(cur, "planet_radius_re", "candidate_id")
+    assert sorted(len(sources) for sources in by_planet.values()) == [1, 2]
+
+    empty_catalog.row_factory = dict_row
+    listed = queries.list_conflicts(empty_catalog, "radius", 10, 0)
+    assert [r["target"] for r in listed["rows"]] == ["Test-2 b"] and listed["total"] == 1
+    assert queries.resolve_target(empty_catalog, "Test-1 b")["conflict_attributes"] == []
+    assert queries.resolve_target(empty_catalog, "Test-2 b")["conflict_attributes"] == [
+        "planet_radius_re"]
+
+
+@pytest.mark.db
+def test_masses_and_distances_are_shown_and_not_flagged(empty_catalog):
+    """A microlensing planet's published solutions lie a factor of two apart by construction."""
+    row = {**PLANET, "tic_id": "", "discoverymethod": "Microlensing", "pl_bmassprov": "Mass"}
+    land(empty_catalog, "ps", {**row, "pl_bmasse": "3", "sy_dist": "4000", "pl_refname": DOE},
+         {**row, "pl_bmasse": "9", "sy_dist": "7000", "pl_refname": ROE})
+    land(empty_catalog, "pscomppars", {**row, "pl_bmasse": "9", "sy_dist": "7000"})
+    _build(empty_catalog)
+    empty_catalog.row_factory = dict_row
+    target = queries.resolve_target(empty_catalog, "Test-1 b")
+    assert target["conflict_attributes"] == []
+    mass = next(a for a in target["attributes"] if a["attribute"] == "planet_mass_me")
+    assert {a["value"] for a in mass["assertions"]} == {"3", "9"}
+
+
+@pytest.mark.db
+def test_the_landing_sizes_only_the_planets_somebody_measured(empty_catalog):
+    """The size chart and the "smallest" record drew the Archive's estimates as measurements."""
+    old = {"pl_name": "Old-1 b", "hostname": "Old-1"}
+    first = land(empty_catalog, "pscomppars", old)
+    empty_catalog.execute("UPDATE ingest_run SET finished_at = '2026-12-01T07:10Z'")
+    second = land(
+        empty_catalog, "pscomppars", old,
+        {"pl_name": "New-1 b", "hostname": "New-1", "pl_rade": "2.4", "pl_rade_reflink": DOE},
+        {"pl_name": "New-2 b", "hostname": "New-2", "pl_rade": "0.4",
+         "pl_rade_reflink": CALCULATED},
+        {"pl_name": "New-3 b", "hostname": "New-3", "pl_rade": "9", "pl_radelim": "1",
+         "pl_rade_reflink": DOE},
+        {"pl_name": "New-4 b", "hostname": "New-4"})
+    with empty_catalog.cursor(row_factory=dict_row) as cur:
+        out = stories._confirmed(cur, [{"run": first, "date": "2026-12-01"},
+                                       {"run": second, "date": "2026-12-22"}])
+    assert {b["bin"]: b["count"] for b in out["sizes"] if b["count"]} == {
+        "Sub-Neptune": 1, stories.NO_RADIUS: 3}
+    assert out["records"]["smallest"]["pl_name"] == "New-1 b"
+    assert {r["pl_name"]: (r["radius_re"], r["radius_qualifier"]) for r in out["newest"]} == {
+        "New-1 b": (2.4, None), "New-2 b": (0.4, "calculated"), "New-3 b": (9.0, "upper_limit"),
+        "New-4 b": (None, None)}
+
+
+def test_the_koi_table_and_the_candidate_lists_carry_no_flags():
+    """They publish measurements only, so their queries ask for none."""
+    for source in ("exofop_toi", "nea_toi", "exofop_ctoi", "koi"):
+        for spec in (*assertions._CANDIDATE_ATTRS[source], *assertions._STAR_ATTRS.get(source, ())):
+            assert spec[-1] == "NULL"
+    assert "lim" not in loaders.NEA_QUERIES["cumulative"]
