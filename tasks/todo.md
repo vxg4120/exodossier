@@ -272,3 +272,53 @@ closed port all passed; `pnpm build` clean.
 - [x] Laid out every card of the real graph once: no text leaves a card or covers another.
 - [x] /og/roman.png is the Roman page's card: its numbers and the map of the stars it has imaged.
 - [ ] After the deploy, paste a planet link into one chat app and one social network and look.
+
+# What counts as a disagreement, and a site that answers through the rebuild, 2026-12-22
+
+Two rounds of reviewers read main at d43b805 and confirmed each other's findings; the repairs were
+made in groups and reviewed again. The findings are named by their numbers in the commit bodies.
+
+## The graph
+- [x] One rule for what counts (identity/disagree.py), in words on /about and in README. The landing
+      page said the catalogs disagree about 3,437 planets; for 85 percent of them no two sources did.
+      A label NASA puts on one set of values, a Kepler table it has replaced, the 5,780 K the TESS
+      lists give an unmeasured star, and a radius larger than the Sun's are shown and do not count.
+- [x] Each planet has one page: 64 were stored twice (TOI-2010 b beside "TOI 2010.01"), and
+      Kepler-444 was two stars. NASA's own filing joins them, then the period.
+- [x] The 59 planets NASA marks as questioned are CONTROVERSIAL; six Kepler labels that had no word
+      are mapped (migration 0009).
+- [ ] After the first rebuild in production, open three planets of each conflict list. Expect about
+      470 rows for the verdict instead of 3,437.
+
+## The nightly
+- [x] Pages answer while the graph is rebuilt (they hung for up to 48 s, and a rebuild could
+      deadlock with the API's own threads), and while the database restarts.
+- [x] An error page, an empty table, a cut-off file or a pull with less than 90 percent of the last
+      good one's rows is refused, the last good data stay, and the owner hears of it.
+      EXO_ACCEPT_SHRINK=<endpoint> accepts a real shrink once.
+- [x] New planets carry the day NASA released them; the footer says how old the oldest data are.
+- [x] A page read before a rebuild is not kept after it.
+- [ ] The six graph tables level off at about twice their size (250 to 300 MB more), once.
+- [ ] Skipping the rebuild on nights without new data needs a record of what built the graph.
+- [ ] After a database outage, /planets showed its error once more after Retry.
+
+## Follow-up and light curves
+- [x] The forecast finds every crossing. It looked every 30 s, and a low satellite moves over 20
+      degrees in that time, so half of the crossings within 5 degrees were missing. Checked against
+      brute force on 16,100 synthetic satellites: none missed, none invented.
+- [x] It knows day, night and the Earth's shadow, starts on a good night and offers the next one.
+- [x] Target positions are carried from J2000 to the date in the API and on the page; they were up to
+      0.38 degrees off against the satellites.
+- [x] A missed planet's light-curve note says what the search found instead.
+- [ ] A satellite is called sunlit by its closest approach only (about 6 percent of passes at 5
+      degrees change on the way), and the next dark window can be months ahead without a word.
+- [ ] Regenerate recovery_report.md in production, where the 58-target run lives, and run one
+      forecast on real element sets.
+
+## Pages
+- [x] Links open at the top, Back returns to the place, lists keep their page and search in the
+      address, the tour closes when a page opens. Checked in Chromium only.
+- [x] /planets shows every disagreement beside the name; every page prints as ink on paper.
+- [x] Checked against outside sources: Roman's frames of September 14 were unfocused tests and its
+      first public images came on December 7; the Archive credits a place with a discovery, so the
+      page no longer says that an observatory "discovered" the planet.
