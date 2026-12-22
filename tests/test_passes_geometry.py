@@ -13,6 +13,7 @@ import math
 import re
 from pathlib import Path
 
+import erfa
 import numpy as np
 import pytest
 
@@ -62,8 +63,15 @@ def _direction(ra, dec):
     return np.array([math.cos(d) * math.cos(a), math.cos(d) * math.sin(a), math.sin(d)])
 
 
-def _radec(way):
-    return math.degrees(math.atan2(way[1], way[0])) % 360.0, math.degrees(math.asin(way[2]))
+def _on_date(target, when):
+    """Where a catalog position (axes of 2000) stands on the satellites' axes, those of the date."""
+    return erfa.pmat76(twoskies._to_jd(when), 0.0) @ _direction(*target)
+
+
+def _radec(way, when):
+    """The catalog position of a direction on the satellites' axes at that moment."""
+    x, y, z = way @ erfa.pmat76(twoskies._to_jd(when), 0.0)
+    return math.degrees(math.atan2(y, x)) % 360.0, math.degrees(math.asin(z))
 
 
 def _site_at(site, when):
@@ -78,7 +86,7 @@ def _site_at(site, when):
 
 def _overhead(site, when):
     """The point of the sky straight above the site at that moment."""
-    return _radec(_site_at(site, [when])[1][0])
+    return _radec(_site_at(site, [when])[1][0], when)
 
 
 def _orbit(norad, when, over_km, heading_deg):
@@ -113,7 +121,7 @@ def _aimed_at(target, site, start, minutes, count, spread_deg, seed=5):
     """Satellites that each pass within ``spread_deg`` of the target at some moment of the window,
     from every direction, at the heights of the big constellations."""
     rng = np.random.default_rng(seed)
-    way = _direction(*target)
+    way = _on_date(target, start)
     aside = np.cross(way, [0.0, 0.0, 1.0])
     aside /= np.linalg.norm(aside)
     rows = []
@@ -139,7 +147,7 @@ def _followed(rows, target, site, start, minutes, min_alt=20.0):
     site_km, up = _site_at(site, at)
     way = pos - site_km
     way /= np.linalg.norm(way, axis=-1, keepdims=True)
-    v = _direction(*target)
+    v = _on_date(target, start)
     counts = (err == 0) & ((way * up).sum(-1) > 0) & (up @ v >= math.sin(math.radians(min_alt)))
     sep = np.where(counts, np.degrees(np.arccos(np.clip(way @ v, -1.0, 1.0))), np.inf)
     j = sep.argmin(1)
@@ -156,7 +164,7 @@ def test_a_satellite_that_crosses_between_two_samples_is_listed(monkeypatch):
     _, pos, _ = twoskies._build_satrecs([row])[0].sgp4(
         np.array([twoskies._to_jd(NIGHT)]), np.array([15.0 / 86400.0]))
     way = pos[0, 0] - site_km
-    target = _radec(way / np.linalg.norm(way))
+    target = _radec(way / np.linalg.norm(way), when)
     body = _forecast(monkeypatch, [row], target, NIGHT, window_min=5, sep_deg=1.0)
     assert body["n_found"] == 1
     assert body["passes"][0]["closest_sep_deg"] < 0.1
@@ -237,10 +245,10 @@ def test_the_sun_and_the_target_stand_where_astropy_puts_them(ref):
     window = twoskies._window(dt.datetime.fromisoformat(ref["utc"]), 60, lat, lon, elev)
     assert twoskies._altitude_deg(window.sun, window.up)[0] == pytest.approx(
         ref["sun_alt_deg"], abs=0.02)
-    # the catalog position is used without precession, 0.38 degrees by 2026 (see CAVEATS)
-    target = _direction(ref["ra_deg"], ref["dec_deg"])
+    when = twoskies._to_jd(dt.datetime.fromisoformat(ref["utc"]))
+    target = twoskies._star_direction(ref["ra_deg"], ref["dec_deg"], when)
     assert twoskies._altitude_deg(target, window.up)[0] == pytest.approx(
-        ref["target_alt_deg"], abs=0.4)
+        ref["target_alt_deg"], abs=0.02)
 
 
 def test_a_satellite_is_lit_on_the_day_side_or_clear_of_the_shadow():

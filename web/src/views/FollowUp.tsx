@@ -19,6 +19,7 @@ import {
   MIN_ALT_DEG,
   nextDarkWindow,
   nextEvening,
+  ofDate,
   solarTime,
   sunAltitude,
   type SkyPoint,
@@ -112,7 +113,7 @@ export function skyLine(
   const later = (ms: number | undefined, subject = host) =>
     ms === undefined ? "" : ` ${subject} is next up in the dark on ${utc(ms).replace(" ", " from ")} UTC.`;
 
-  if (culmination(target, site) <= MIN_ALT_DEG) {
+  if (culmination(ofDate(target, start), site) <= MIN_ALT_DEG) {
     const better = defaultSite(target);
     return {
       text: `${host} never climbs above ${MIN_ALT_DEG}° at ${site.place}. It does at ${better.place}.`,
@@ -470,9 +471,8 @@ export function FollowUp() {
             <li>
               <strong>Every crossing is followed to the second.</strong> Each LEO payload whose path
               comes within the threshold while the target is up is listed once, at its closest
-              approach. Rocket stages and debris are left out. Frames are approximate: the
-              target&rsquo;s catalog position is used without precession, which puts the line of
-              sight up to 0.4° off, and refraction is ignored.
+              approach. Rocket stages and debris are left out. The target&rsquo;s catalog position
+              is carried from the year 2000 to the date of the forecast, and refraction is ignored.
             </li>
             <li>
               <strong>A streak needs a sunlit satellite and a dark sky.</strong> Both are checked at

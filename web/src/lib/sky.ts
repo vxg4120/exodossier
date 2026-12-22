@@ -25,8 +25,26 @@ export interface SkyPoint {
   dec_deg: number;
 }
 
-/** Height of a point of the sky above the horizon at a moment (epoch ms), in degrees. */
-export function altitude(point: SkyPoint, at: Place, ms: number): number {
+/** Where a star of the catalogs stands on the equator of the date. The catalogs give its place on
+    the axes of the year 2000, and by 2026 the Earth's own have turned 0.38 degrees away from
+    those (precession, IAU 1976). */
+export function ofDate(star: SkyPoint, ms: number): SkyPoint {
+  const t = (ms - J2000_MS) / DAY_MS / 36_525;
+  const angle = (a: number, b: number, c: number) => (((a + (b + c * t) * t) * t) / 3600) * RAD;
+  const zeta = angle(2306.2181, 0.30188, 0.017998);
+  const z = angle(2306.2181, 1.09468, 0.018203);
+  const theta = angle(2004.3109, -0.42665, -0.041833);
+  const ra = star.ra_deg * RAD + zeta;
+  const dec = star.dec_deg * RAD;
+  const x = Math.cos(theta) * Math.cos(dec) * Math.cos(ra) - Math.sin(theta) * Math.sin(dec);
+  const y = Math.cos(dec) * Math.sin(ra);
+  const up = Math.sin(theta) * Math.cos(dec) * Math.cos(ra) + Math.cos(theta) * Math.sin(dec);
+  return { ra_deg: (Math.atan2(y, x) + z) / RAD, dec_deg: Math.asin(up) / RAD };
+}
+
+/** Height above the horizon at a moment (epoch ms), in degrees, of a point on the equator of the
+    date. */
+function height(point: SkyPoint, at: Place, ms: number): number {
   const days = (ms - J2000_MS) / DAY_MS;
   const sidereal = 280.46061837 + 360.98564736629 * days + at.lon;
   const hour = (sidereal - point.ra_deg) * RAD;
@@ -35,6 +53,11 @@ export function altitude(point: SkyPoint, at: Place, ms: number): number {
   return (
     Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(hour)) / RAD
   );
+}
+
+/** Height of a star of the catalogs above the horizon at a moment (epoch ms), in degrees. */
+export function altitude(star: SkyPoint, at: Place, ms: number): number {
+  return height(ofDate(star, ms), at, ms);
 }
 
 /** Height of the Sun, from the low-precision formula of the Astronomical Almanac. */
@@ -48,10 +71,10 @@ export function sunAltitude(at: Place, ms: number): number {
     ra_deg: Math.atan2(Math.cos(tilt) * Math.sin(lon), Math.cos(lon)) / RAD,
     dec_deg: Math.asin(Math.sin(tilt) * Math.sin(lon)) / RAD,
   };
-  return altitude(sun, at, ms);
+  return height(sun, at, ms);
 }
 
-/** The highest a target ever stands at a place. */
+/** The highest a point on the equator of the date ever stands at a place. */
 export function culmination(point: SkyPoint, at: Place): number {
   return 90 - Math.abs(at.lat - point.dec_deg);
 }
@@ -76,11 +99,13 @@ export function nextEvening(at: Place, now: number): number {
     earlier than `from`; null when the target never climbs high enough there. A target that is
     never up for that long gets the next night on which it is up in the dark for all it has. */
 export function nextDarkWindow(
-  point: SkyPoint,
+  target: SkyPoint,
   at: Place,
   from: number,
   minutes: number,
 ): number | null {
+  // once for the whole search: a year moves a star by a hundredth of a degree or two
+  const point = ofDate(target, from);
   // A tenth of a degree inside both limits, so that the API never finds the first minute of the
   // window on the wrong side of one.
   const high = MIN_ALT_DEG + 0.1;
@@ -98,7 +123,7 @@ export function nextDarkWindow(
   let begin: number | null = null;
   // a year brings every target clear of the Sun once
   for (let t = Math.ceil(from / step) * step; t < from + 370 * DAY_MS; t += step) {
-    if (altitude(point, at, t) < high || sunAltitude(at, t) >= dark) {
+    if (height(point, at, t) < high || sunAltitude(at, t) >= dark) {
       begin = null;
       continue;
     }

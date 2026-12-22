@@ -15,7 +15,8 @@ The honest science (framed everywhere, never overclaimed):
     propagated forward from its own epoch, so positions carry along-track error of many km
     (arcminutes to degrees on the sky). This answers "roughly which objects sweep this patch of
     sky", not operational, collision-grade questions. Objects with a recorded decay are left out.
-  * Frames are approximate: TEME is treated as inertial (no precession/nutation), no refraction.
+  * Frames are approximate: SGP4's own axes (TEME) are taken as the equator and equinox of date, to
+    which a target's J2000 position is carried. Nutation, aberration and refraction are left out.
   * A satellite leaves a streak only while the Sun lights it and the sky is dark. Most satellites
     that cross a target late at night are in the Earth's shadow, so each pass says whether it is
     sunlit, and the window says whether the site is dark.
@@ -76,9 +77,8 @@ CAVEATS = [
     "not for collision-grade avoidance.",
     "Every LEO payload whose computed path comes within the threshold while the target is up is "
     "listed once, at its closest approach. The path is followed second by second. Rocket stages "
-    "and debris are not propagated. Coordinate frames are approximate: the target's catalog "
-    "position is used without precession, which puts the line of sight up to 0.4 degrees off, and "
-    "refraction is ignored.",
+    "and debris are not propagated. The target's catalog position is carried from the year 2000 to "
+    "the date of the forecast, and refraction is ignored.",
     "A satellite leaves a streak only in sunlight. Each pass says whether the satellite is sunlit "
     "or in the Earth's shadow at its closest approach, with the shadow taken as a cylinder as wide "
     "as the Earth. The sky counts as dark while the Sun is more than 12 degrees below the site's "
@@ -464,6 +464,31 @@ def _gmst_rad(jd_ut1):
     return np.radians(deg % 360.0)
 
 
+def _star_direction(ra_deg: float, dec_deg: float, jd: float) -> np.ndarray:
+    """Unit vector towards a star of the catalogs, on the equator and equinox of date like the SGP4
+    positions. The catalogs give its place on the axes of the year 2000, and by 2026 the Earth's
+    own have turned 0.38 degrees away from those (precession, IAU 1976). Used as it stood in the
+    catalog, a target had one satellite in eight on its list at 1 degree that does not come so
+    close, and one in ten that does was left out. Nutation and aberration, which stay out, move a
+    star by less than 0.01 degrees."""
+    t = (jd - 2451545.0) / 36525.0
+    zeta, z, theta = (
+        math.radians((a + (b + c * t) * t) * t / 3600.0)
+        for a, b, c in (
+            (2306.2181, 0.30188, 0.017998),
+            (2306.2181, 1.09468, 0.018203),
+            (2004.3109, -0.42665, -0.041833),
+        )
+    )
+    ra, dec = math.radians(ra_deg) + zeta, math.radians(dec_deg)
+    x = math.cos(theta) * math.cos(dec) * math.cos(ra) - math.sin(theta) * math.sin(dec)
+    y = math.cos(dec) * math.sin(ra)
+    up = math.sin(theta) * math.cos(dec) * math.cos(ra) + math.cos(theta) * math.sin(dec)
+    return np.array([
+        x * math.cos(z) - y * math.sin(z), x * math.sin(z) + y * math.cos(z), up,
+    ])
+
+
 def _sun_direction(jd: np.ndarray) -> np.ndarray:
     """Unit vectors towards the Sun, (n, 3), on the equator and equinox of date like the SGP4
     positions. The low-precision formula of the Astronomical Almanac: within 0.013 degrees of
@@ -775,10 +800,7 @@ def passes(
 
     # The site, the target's height and the Sun's cost nothing to have at every second.
     window = _window(start, seconds, s_lat, s_lon, s_elev)
-    ra_r, dec_r = math.radians(ra), math.radians(dec)
-    target = np.array([
-        math.cos(dec_r) * math.cos(ra_r), math.cos(dec_r) * math.sin(ra_r), math.sin(dec_r),
-    ])
+    target = _star_direction(ra, dec, _to_jd(start))
     tgt_alt = _altitude_deg(target, window.up)
     target_up = tgt_alt >= min_alt_deg
     sun_alt = _altitude_deg(window.sun, window.up)

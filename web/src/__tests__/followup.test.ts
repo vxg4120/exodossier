@@ -82,7 +82,7 @@ describe("skyLine before a forecast", () => {
 
   it("never rounds a target up to the very height it is short of", () => {
     // 19.8 degrees at this moment, which would round to the 20 it needs
-    const { text } = skyLine(HD_189733, kitt, at("2026-12-23T02:41Z"), 60, null);
+    const { text } = skyLine(HD_189733, kitt, at("2026-12-23T02:42Z"), 60, null);
     expect(text).toContain("is only 19° up at Kitt Peak, and the forecast needs 20°.");
   });
 
