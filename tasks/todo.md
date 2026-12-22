@@ -430,3 +430,26 @@ made in groups and reviewed again. The findings are named by their numbers in th
 - [ ] On a phone the caveats stand before the forecast form, and a conflict list begins 820 px down.
 - [ ] On a slow phone line (1.6 Mbit/s) the page stays black for about 1.8 s, although its text has
       been served: it is hidden on purpose until the script runs.
+
+# After the follow-up, 2026-12-22
+
+- [x] A planet's page draws its numbers paper by paper, by the year each paper came out
+      (`web/src/components/PaperYears.tsx`): 3,392 of the 6,488 planets have at least one value with
+      papers of three different years. The period of 55 Cnc e shows best what it is for.
+- [x] A forecast on /followup writes its settings into the address, so it can be kept and sent. Whoever
+      opens it gets the same question, asked of the newest element sets.
+- [x] The names of the IAU's three campaigns: `identity/proper_names.json`, read from NASA by
+      `scripts/collect_proper_names.py`. They find their planets, stand on their pages and in a list
+      on /planets, and join nothing. They appear with the first rebuild after the deploy.
+- [x] Icons for phones, bookmarks and link previews, and a manifest.
+- [x] Pages keep their place while they load: the shift on a slow phone line was 0.304 on a planet's
+      page and is 0.000.
+- [x] Three independent reviews of these, for the server, for the web and as a first-time visitor. Of
+      16 findings two were found twice and all were real: Back to a forecast's address showed another
+      planet's forecast, "pro" filtered a list down to every named planet, "KOI" opened XO-4 b, whose
+      star is Koit, a dot stood at another paper's year, and a window two months away was the "next".
+- [ ] Run `scripts/collect_proper_names.py` again when the IAU has named more worlds.
+- [ ] The values are kept without their uncertainties, so no picture can show error bars. NASA's tables
+      give them (`…err1`, `…err2`); `source_assertion` would need two more columns.
+- [ ] A page or feed of what each night changed: new planets, verdicts that turned, disagreements that
+      came and went. The graph is rebuilt every night and keeps no yesterday to compare with.
