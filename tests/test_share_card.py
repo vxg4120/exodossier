@@ -55,7 +55,7 @@ def _roman(found=(), **coverage):
                      "planets_imaged": 2727, "microlensing": 296, "microlensing_imaged": 58,
                      **coverage},
         "discoveries": [{"name": name} for name in found],
-        "milestones": [dict(m) for m in roman.MILESTONES],
+        "milestones": roman.milestones(),
         "milestones_as_of": roman.MILESTONES_AS_OF,
     }
 
@@ -124,6 +124,13 @@ def test_a_note_names_as_much_as_fits_on_its_line(layout):
             assert not [b[4] for b in boxes if b[4].endswith("…")]
     calm = card_for(_facts(conflict_attributes=[]))
     assert (calm.note, calm.disagrees) == ("No disagreement is recorded for this planet", False)
+
+
+def test_a_planet_of_one_source_is_not_said_to_be_without_disagreement(layout):
+    for source, cited in entity_head._CITE.items():
+        card = card_for(_facts(conflict_attributes=[], claims=[{"source": source}]))
+        assert (card.note, card.disagrees) == (f"One source only: {cited}", False)
+        assert not [b[4] for b in layout(card) if b[4].endswith("…")]  # it fits on its line
 
 
 def test_the_version_changes_with_the_card_and_not_with_the_rebuild():

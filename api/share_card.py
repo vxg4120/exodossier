@@ -28,7 +28,7 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageFont
 from PIL.PngImagePlugin import PngInfo
 
-from api.entity_head import LY_PER_PC, _families, _join, fmt
+from api.entity_head import LY_PER_PC, _families, _join, fmt, only_source
 
 SIZE = (1200, 630)
 DESIGN = 1  # part of every version: raise it when the drawing changes
@@ -142,7 +142,9 @@ def _figure(facts: dict[str, Any]) -> Figure | None:
 def _note(facts: dict[str, Any]) -> str:
     words = [w for a, w in _NOTE_WORD.items() if a in facts["conflict_attributes"]]
     if not words:
-        return "No disagreement is recorded for this planet"
+        only = only_source(facts)
+        return (f"One source only: {only}" if only
+                else "No disagreement is recorded for this planet")
     # as many of them as fit on the line
     for n in range(len(words), 0, -1):
         rest = [f"{len(words) - n} more"] if n < len(words) else []

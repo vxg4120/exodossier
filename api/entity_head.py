@@ -537,14 +537,22 @@ def summary_for(facts: dict[str, Any]) -> str | None:
     return f"{facts['name']} {_join(texts)}."
 
 
+def only_source(facts: dict[str, Any]) -> str | None:
+    """The one source that has the planet, which has nobody to disagree with; None for several."""
+    sources = {c["source"] for c in facts["claims"]}
+    if len(sources) != 1:
+        return None
+    source = sources.pop()
+    return _CITE.get(source, source)
+
+
 def conflict_line(facts: dict[str, Any]) -> str:
     words = [_CONFLICT_WORD[a] for a in _CONFLICT_WORD if a in facts["conflict_attributes"]]
     if words:
         return f"The sources disagree on {_join(words)}."
-    sources = sorted({c["source"] for c in facts["claims"]})
-    if len(sources) == 1:  # which has nobody to disagree with
-        return f"One source only: {_CITE.get(sources[0], sources[0])}."
-    return "No disagreement between these sources is recorded for this planet."
+    only = only_source(facts)
+    return (f"One source only: {only}." if only
+            else "No disagreement between these sources is recorded for this planet.")
 
 
 def crosswalk(facts: dict[str, Any]) -> list[dict[str, str]]:
