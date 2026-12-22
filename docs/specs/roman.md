@@ -62,7 +62,8 @@ work makes it ready for what Roman publishes, and uses what Roman has published 
 
 A bad night costs only that night. An answer from MAST that is empty, stops short, lacks a column, or
 has lost over 100 and over a tenth of the public exposures held is an error: nothing is changed, the
-nightly tells the owner, and the next one asks again.
+nightly tells the owner, and the next one asks again. If `star_roman` cannot be filled the graph is
+rebuilt all the same, and the pages go on showing the last coverage.
 
 Pages: `/roman`, and a panel on each planet's page whose star Roman has imaged. API: `/api/roman`,
 `/api/roman/sky`, `/api/roman/targets`, `/api/target/{id}/roman`. Agent tools: `roman_coverage`,

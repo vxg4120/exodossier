@@ -1,11 +1,14 @@
 """Which catalogued stars Roman has imaged (identity/roman.py): the geometry, and what counts."""
 
 import datetime as dt
+import tracemalloc
 
 import numpy as np
 import pytest
 
 from identity import roman
+from scripts.build_graph import run_pipeline
+from tests.archive_rows import land
 
 SQUARE = np.array([[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]])
 
@@ -175,3 +178,83 @@ def test_covering_again_replaces_what_was_there(sky):
 def test_an_empty_catalogue_or_an_unread_sky_is_no_error(clean_graph):
     clean_graph.execute("TRUNCATE roman_pointing, roman_exposure, roman_footprint")
     assert roman.cover(clean_graph) == {"roman_pointings": 0, "roman_stars": 0}
+
+
+@pytest.mark.db
+def test_the_outlines_are_read_a_few_pointings_at_a_time(sky):
+    """The surveys will leave tens of thousands of outlined pointings, and the rebuild runs beside
+    the site on a small server: the memory it needs must not grow with them."""
+    conn, ids, expose = sky
+    expose("a", "one", 1087, _t(1))
+    conn.execute(
+        "INSERT INTO roman_pointing (pointing_key, ra_deg, dec_deg) "
+        "SELECT 'far ' || n, 100, -40 FROM generate_series(1, 2000) n")
+    conn.execute(
+        "INSERT INTO roman_exposure SELECT pointing_key, 'v', 1, 't', 'COM', 'F146', now(), 50, "
+        "true, 'PUBLIC', now(), pointing_id, (SELECT min(ingest_run_id) FROM ingest_run) "
+        "FROM roman_pointing WHERE pointing_key LIKE 'far %'")
+    conn.execute(
+        "INSERT INTO roman_footprint SELECT pointing_id, d, %s "
+        "FROM roman_pointing, generate_series(1, 18) d WHERE pointing_key LIKE 'far %%'",
+        (_tile(100.0, -40.0, 0, 0),))
+    tracemalloc.start()
+    try:
+        assert roman.cover(conn) == {"roman_pointings": 2001, "roman_stars": 2}
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 5e6, f"{peak / 1e6:.0f} MB for 2,000 pointings"
+
+
+@pytest.mark.db
+def test_a_coverage_that_fails_costs_neither_the_graph_nor_the_last_coverage(
+        empty_catalog, monkeypatch, capsys):
+    """The catalogs are what the site is for. The night Roman's step breaks they are still
+    refreshed, the pages show the coverage of the night before and the owner is told."""
+    conn = empty_catalog
+    imaged = {"pl_name": "Kepler-9002 b", "hostname": "Kepler-9002", "tic_id": "TIC 990000009",
+              "ra": "290", "dec": "44"}
+    land(conn, "pscomppars", imaged)
+    run = conn.execute("SELECT max(ingest_run_id) FROM ingest_run").fetchone()[0]
+    pointing = conn.execute("INSERT INTO roman_pointing (pointing_key, ra_deg, dec_deg) "
+                            "VALUES ('one', 290, 44) RETURNING pointing_id").fetchone()[0]
+    conn.execute("INSERT INTO roman_footprint VALUES (%s, 1, %s)",
+                 (pointing, _tile(290.0, 44.0, 0, 0)))
+    conn.execute("INSERT INTO roman_exposure VALUES ('a', 'v', 1087, 't', 'COM', 'F146', %s, 50, "
+                 "true, 'PUBLIC', now(), %s, %s)", (_t(1), pointing, run))
+    assert run_pipeline(conn)["roman_stars"] == 1
+
+    # the next night another host is listed and takes the first star's number
+    conn.execute("DISCARD TEMP")  # as the commit in between would
+    land(conn, "pscomppars", {**imaged, "pl_name": "Kepler-9001 b", "hostname": "Kepler-9001",
+                              "tic_id": "TIC 990000001", "ra": "10"}, imaged)
+    monkeypatch.setattr(roman, "cover",
+                        lambda conn: conn.execute("SELECT corners FROM no_such_table"))
+    stats = run_pipeline(conn)
+    assert (stats["stars"], stats["roman_stars"]) == (2, "1 kept from the last rebuild")
+    assert conn.execute(
+        "SELECT s.canonical_name, r.n_exposures, r.pointing_ids FROM star_roman r "
+        "JOIN star s USING (star_id)").fetchall() == [("Kepler-9002", 1, [pointing])]
+    assert "!! exo Roman coverage failed" in capsys.readouterr().out
+
+
+@pytest.mark.db
+def test_a_star_in_the_bulge_survey_costs_what_its_exposures_do(sky):
+    """The survey takes a field every 12 minutes for months. Grouping by the star's list of
+    pointings made every exposure carry the whole list through the sort, so the cost grew with the
+    square of them."""
+    conn, ids, expose = sky
+    conn.execute(
+        "INSERT INTO roman_pointing (pointing_key, ra_deg, dec_deg) "
+        "SELECT 'day ' || n, 290, 44 FROM generate_series(1, 1000) n")
+    conn.execute(
+        "INSERT INTO roman_footprint SELECT pointing_id, 1, %s FROM roman_pointing "
+        "WHERE pointing_key LIKE 'day %%'", (_tile(290.0, 44.0, 0, 0),))
+    conn.execute(
+        "INSERT INTO roman_exposure SELECT pointing_key || '/' || n, 'v', 1, 't', 'GBS', 'F146', "
+        "now(), 50, true, 'PUBLIC', now(), pointing_id, (SELECT min(ingest_run_id) "
+        "FROM ingest_run) FROM roman_pointing, generate_series(1, 20) n "
+        "WHERE pointing_key LIKE 'day %'")
+    conn.execute("SET LOCAL temp_file_limit = '40MB'")  # it wrote 206 MB for this one star
+    assert roman.cover(conn) == {"roman_pointings": 1000, "roman_stars": 1}
+    assert _cover(conn, ids["Kepler-1"])["n_exposures"] == 20_000
