@@ -214,6 +214,25 @@ describe("the landing page", () => {
       "Ruled out63TESS candidates marked false positive or false alarm since Jul 15",
     ]);
   });
+
+  it("credits a place with a discovery, as a planet's page does, and does not say it found it", async () => {
+    await open("/");
+    expect([...host.querySelectorAll("thead th")].map((th) => th.textContent)).toContain("Credited to");
+    const panel = [...host.querySelectorAll(".panel")].find((p) => p.textContent!.startsWith("Who found them"))!;
+    expect(panel.querySelector(".story__headline")!.textContent).toBe(
+      "The archive credits TESS with 107 of the 134 new planets (80%).",
+    );
+  });
+
+  it("lets a size and its range part at the blank between them, not at the hyphen of the name", async () => {
+    await open("/");
+    const label = [...host.querySelectorAll(".story-bars__label")].find((l) =>
+      l.textContent!.startsWith("Super-Earth"),
+    )!;
+    expect(label.textContent).toBe("Super-Earth 1.25 to 2");
+    // the words of the range stay together (theme.css), and a blank among them would too
+    expect(label.querySelector(".muted")!.textContent).toBe("1.25 to 2");
+  });
 });
 
 /** VITE_API_MOCK=1 answers from files, by the API's rules. */

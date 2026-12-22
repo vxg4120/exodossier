@@ -1152,8 +1152,9 @@ def _list_numeric(
               "limit": limit, "offset": offset}
     cte = _numeric_conflict_cte(level)
     # the canonical columns are named after the attribute
-    columns = (f"x.mn, x.mx, x.spread, x.n_sources, "
-               f"{'c' if level == 'candidate_id' else 's'}.{attr} AS resolved_value")
+    owner = "c" if level == "candidate_id" else "s"
+    columns = (f"x.mn, x.mx, x.spread, x.n_sources, {owner}.{attr} AS resolved_value, "
+               f"{owner}.qualifiers->>'{attr}' AS resolved_qualifier")
     if ctype == "period":
         cte += _MULTIPLE_CTE
         columns += ", (SELECT m.times FROM multiple m WHERE m.eid = x.eid) AS times"
@@ -1173,6 +1174,8 @@ def _list_numeric(
             "unit": spec.get("unit"),
             "resolved": r["disposition"],
             "resolved_value": _f(r["resolved_value"]),
+            # a limit can stand outside the range, which is of what the sources measured
+            "resolved_qualifier": r["resolved_qualifier"],
             "min": _f(r["mn"]),
             "max": _f(r["mx"]),
             "spread_pct": round(float(r["spread"]) * 100, 1),

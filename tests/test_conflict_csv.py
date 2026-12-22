@@ -27,8 +27,8 @@ VERDICTS = {
 }
 PERIODS = {
     "target": "HD 106315 c", "host": "HD 106315", "tic_id": "56815340", "resolved": "CONFIRMED",
-    "resolved_value": 21.05704, "min": 21.05603, "max": 1221.27097726164, "spread_pct": 98.3,
-    "times": 58, "unit": "days",
+    "resolved_value": 21.05704, "resolved_qualifier": None, "min": 21.05603,
+    "max": 1221.27097726164, "spread_pct": 98.3, "times": 58, "unit": "days",
     "by_source": [
         {"source": "ps", "min": 21.05603, "max": 1221.27097726164, "n": 8},
         {"source": "pscomppars", "min": 21.05704, "max": 21.05704, "n": 1},
@@ -58,13 +58,22 @@ def test_a_verdict_row_has_one_column_per_source():
 def test_a_number_row_has_the_range_the_spread_and_each_source_s_own_range():
     header, (row,) = _read("period_days", PERIODS)
     assert header == ["planet", "host", "tic_id", "address", "resolved_disposition",
-                      "resolved_period_days", "lowest_period_days", "highest_period_days",
-                      "spread_percent", "whole_multiple", *SOURCES]
+                      "resolved_period_days", "resolved_qualifier", "lowest_period_days",
+                      "highest_period_days", "spread_percent", "whole_multiple", *SOURCES]
     assert (row["resolved_period_days"], row["lowest_period_days"], row["highest_period_days"],
             row["spread_percent"], row["whole_multiple"]) == (
         "21.05704", "21.05603", "1221.27097726164", "98.3", "58")
     assert (row["ps"], row["pscomppars"]) == ("21.05603 to 1221.27097726164", "21.05704")
-    assert row["nea_toi"] == ""
+    assert (row["nea_toi"], row["resolved_qualifier"]) == ("", "")
+
+
+def test_a_value_that_is_a_limit_says_so():
+    """TOI-3807 b: more than 18.5 Earth radii, beside a range that ends at 10.1."""
+    _, (row,) = _read("planet_radius_re", {
+        **PERIODS, "resolved_value": 18.49481816, "resolved_qualifier": "lower_limit",
+        "min": 8.52, "max": 10.0928, "times": None})
+    assert (row["resolved_planet_radius_re"], row["resolved_qualifier"]) == (
+        "18.49481816", "lower_limit")
 
 
 def test_only_periods_have_whole_multiples():

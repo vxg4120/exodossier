@@ -306,7 +306,7 @@ function ConfirmedPanel({ s }: { s: Stories }) {
     },
     {
       key: "facility",
-      header: "Found by",
+      header: "Credited to", // the Archive's word for it, and the planet's page's (lib/roman.ts)
       // wraps, or an observatory's full name pushes the dates off a tablet's screen
       render: (p) =>
         p.facility ? (
@@ -396,8 +396,9 @@ function SizesPanel({ s }: { s: Stories }) {
     key: b.bin,
     label: (
       <>
-        {b.bin}
-        {SIZE_HINT[b.bin] ? <span className="muted"> {SIZE_HINT[b.bin]}</span> : null}
+        {/* the blank is outside the span, whose words stay together: the line breaks there and not
+            at the hyphen of "Super-Earth" */}
+        {b.bin} {SIZE_HINT[b.bin] ? <span className="muted">{SIZE_HINT[b.bin]}</span> : null}
       </>
     ),
     value: b.count,
@@ -515,7 +516,7 @@ function FacilitiesPanel({ s }: { s: Stories }) {
       meta="discovery facility"
       headline={
         top
-          ? `${shortFacility(top.facility)} found ${fmtInt(top.count)} of the ${fmtInt(total)} new planets (${pct(top.count, total)}).`
+          ? `The archive credits ${shortFacility(top.facility)} with ${fmtInt(top.count)} of the ${fmtInt(total)} new planets (${pct(top.count, total)}).`
           : "No facility is recorded for the new planets."
       }
       how={

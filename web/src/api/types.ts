@@ -190,8 +190,10 @@ export interface ConflictRow {
   dispositions?: string[];
   dramatic?: boolean;
   // numeric rows
-  /** the value the dossier leads with */
+  /** the value the dossier leads with, and what kind of number it is when it is no plain value: a
+      limit can lie outside min to max, which is the range of what the sources measured */
   resolved_value?: number | null;
+  resolved_qualifier?: Qualifier | null;
   min?: number | null;
   max?: number | null;
   spread_pct?: number;
