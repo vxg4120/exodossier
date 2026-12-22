@@ -62,8 +62,10 @@ def render(page: dict[str, Any], attribute: str, origin: str) -> str:
     if verdicts:
         columns = {"false_positive_vs_planet": "dramatic"}
     else:
-        columns = {f"resolved_{attribute}": "resolved_value", f"lowest_{attribute}": "min",
-                   f"highest_{attribute}": "max", "spread_percent": "spread_pct"}
+        columns = {f"resolved_{attribute}": "resolved_value",
+                   "resolved_qualifier": "resolved_qualifier",  # empty for a plain value
+                   f"lowest_{attribute}": "min", f"highest_{attribute}": "max",
+                   "spread_percent": "spread_pct"}
         if attribute == "period_days":
             columns["whole_multiple"] = "times"
 

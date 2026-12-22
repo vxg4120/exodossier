@@ -157,7 +157,9 @@ def list_conflicts(
     false positive in one catalog is a confirmed or known planet in another. ``total`` counts the
     rows these keep and ``unfiltered_total`` the whole list. In a period row, ``times`` is how many
     of the shortest period the longest is, when every source gives a whole number of the shortest:
-    TESS lists such a multiple when it saw too few transits to tell."""
+    TESS lists such a multiple when it saw too few transits to tell. ``resolved_value`` is what the
+    dossier shows first; where ``resolved_qualifier`` calls it a limit, it can lie outside ``min``
+    to ``max``, which is the range of what the sources measured."""
     if type not in queries.CONFLICT_TYPES:
         return {
             "error": "bad_type",

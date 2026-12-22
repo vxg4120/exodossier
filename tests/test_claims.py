@@ -118,11 +118,18 @@ def test_a_radius_from_the_tess_list_gives_way_to_the_composites_lower_limit(emp
     land(empty_catalog, "pscomppars", {
         **PLANET, "pl_orbper": "2.9", "pl_orbper_reflink": DOE,
         "pl_rade": "18.49", "pl_radelim": "-1", "pl_rade_reflink": DOE})
+    land(empty_catalog, "ps", {
+        **PLANET, "pl_orbper": "2.9", "pl_rade": "8.5", "pl_radelim": "0", "pl_refname": ROE})
     _build(empty_catalog)
     assert empty_catalog.execute(
         "SELECT planet_radius_re::float8, qualifiers FROM candidate "
         "WHERE canonical_name = 'Test-1 b'").fetchone() == (
             18.49, {"planet_radius_re": "lower_limit"})
+    # in the list of radii the range is of the two that were measured, and the limit says it is one
+    empty_catalog.row_factory = dict_row
+    (row,) = queries.list_conflicts(empty_catalog, "radius")["rows"]
+    assert [row[k] for k in ("resolved_value", "resolved_qualifier", "min", "max")] == [
+        18.49, "lower_limit", 8.5, 10.0928]
 
 
 @pytest.mark.db
