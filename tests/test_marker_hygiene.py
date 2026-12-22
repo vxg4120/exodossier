@@ -28,7 +28,8 @@ _CLIENT_NAMES = {"client", "TestClient"}
 # Tests that build the app client on purpose without a database: the shell-head test serves a
 # static file, and the lifespan test monkeypatches every cache warmer before the app starts.
 # The target-head, crawler, famous-planets and Roman tests replace the one database lookup each
-# route makes. The database-down tests are about what is answered when no connection can be made.
+# route makes. The database-down tests are about what is answered when no connection can be made,
+# and the HEAD test asks for addresses that need none.
 # Listing them here is the declaration; a new entry needs the same kind of justification.
 _DB_FREE_API_TESTS = {
     "test_seo_head.py::test_served_shell_heads",
@@ -46,6 +47,7 @@ _DB_FREE_API_TESTS = {
     "test_database_down.py::test_every_way_of_giving_up_is_the_same_503",
     "test_database_down.py::test_a_bad_request_is_still_told_so",
     "test_database_down.py::test_overriding_the_connection_reaches_the_routes_that_open_it_late",
+    "test_head_method.py::test_head_says_what_get_would",
 }
 
 
