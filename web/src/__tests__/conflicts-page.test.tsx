@@ -215,6 +215,15 @@ describe("the landing page", () => {
     ]);
   });
 
+  it("credits a place with a discovery, as a planet's page does, and does not say it found it", async () => {
+    await open("/");
+    expect([...host.querySelectorAll("thead th")].map((th) => th.textContent)).toContain("Credited to");
+    const panel = [...host.querySelectorAll(".panel")].find((p) => p.textContent!.startsWith("Who found them"))!;
+    expect(panel.querySelector(".story__headline")!.textContent).toBe(
+      "The archive credits TESS with 107 of the 134 new planets (80%).",
+    );
+  });
+
   it("lets a size and its range part at the blank between them, not at the hyphen of the name", async () => {
     await open("/");
     const label = [...host.querySelectorAll(".story-bars__label")].find((l) =>
