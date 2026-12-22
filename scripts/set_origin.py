@@ -147,8 +147,9 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     print(f"set_origin: {verb} {old} -> {new} in {len(changes)} files")
     if not args.dry_run:
         print(
-            "Next: rebuild the web (pnpm build), restart the API, point DNS and the reverse proxy "
-            "at the new host, and redirect the old one."
+            "Next: redraw the share card, which prints the address (python scripts/make_og.py), "
+            "rebuild the web (pnpm build), restart the API, point DNS and the reverse proxy at "
+            "the new host, and redirect the old one."
         )
     return 0
 

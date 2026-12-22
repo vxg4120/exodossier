@@ -533,8 +533,9 @@ def dossier_body(facts: dict[str, Any]) -> dict[str, Any]:
 
 
 def compose(facts: dict[str, Any], origin: str, ident: str | None = None) -> dict[str, Any]:
-    """The head for one planet: ``{"title", "description", "canonical_path", "jsonld", "body"}``
-    (``body``: the prerendered dossier, ``dossier_body``).
+    """The head for one planet: ``{"title", "description", "canonical_path", "jsonld", "body",
+    "image"}`` (``body``: the prerendered dossier, ``dossier_body``; ``image``: its share card,
+    api/share_card.py, as a site-relative ``path`` and the ``alt`` that says what it shows).
 
     The canonical is the planet's preferred address; a planet with none that survives the
     rebuild (``preferred_id`` None) canonicalises to the address it was asked for, ``ident``."""
@@ -544,12 +545,17 @@ def compose(facts: dict[str, Any], origin: str, ident: str | None = None) -> dic
     path = target_path(preferred)
     title = title_for(facts)
     description = description_for(facts)
+    from api import share_card  # which reads this module's vocabulary
+
+    card = share_card.card_for(facts)
     return {
         "title": title,
         "description": description,
         "canonical_path": path,
         "jsonld": jsonld_for(facts, f"{origin}{path}", origin, title, description),
         "body": dossier_body(facts),
+        "image": {"path": f"/og{path}.png?v={share_card.version(card)}",
+                  "alt": share_card.alt(card)},
     }
 
 
@@ -612,7 +618,14 @@ def _head(facts: dict[str, Any], ident: str, origin: str) -> dict[str, Any]:
 
 def lookup(ident: str, origin: str) -> dict[str, Any] | None:
     """The composed head for ``ident``, ``MISSING`` when nothing resolves, or None when the
-    database could not be asked in time (the caller then serves the route table's generic head).
+    database could not be asked in time (the caller then serves the route table's generic
+    head)."""
+    facts = facts_for(ident)
+    return None if facts is None else _head(facts, ident, origin)
+
+
+def facts_for(ident: str) -> dict[str, Any] | None:
+    """What ``ident``'s head and share card are made of, cached; ``MISSING`` or None as above.
 
     The connection is bounded (api.deps.bounded_db): an unreachable host, the rebuild's lock or
     a slow statement makes this give up within seconds instead of holding a worker thread."""
@@ -621,7 +634,7 @@ def lookup(ident: str, origin: str) -> dict[str, Any] | None:
     if not check_stamp:
         cached = head_cache.get(key)
         if cached is not None:
-            return _head(cached, ident, origin)
+            return cached
     from api.deps import bounded_db
     from api.queries import graph_stamp as read_stamp
     from api.queries import target_head_facts
@@ -640,7 +653,5 @@ def lookup(ident: str, origin: str) -> dict[str, Any] | None:
         # head cached before the failure is still the best guess
         log.warning("target head for %r failed; serving the cached or generic head", ident,
                     exc_info=True)
-        facts = head_cache.get(key)
-        if facts is None:
-            return None
-    return _head(facts, ident, origin)
+        return head_cache.get(key)
+    return facts
