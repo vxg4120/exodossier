@@ -2121,7 +2121,8 @@ button {
   .claim__ref a {
     display: inline-block;
   }
-  .claim-list a {
+  .claim-list a,
+  .ts-caveat summary {
     padding: 10px 0;
   }
   /* the cell truncates with an ellipsis, which cannot shorten an atomic inline: the link
@@ -2292,6 +2293,15 @@ button {
   color: var(--ink-dim);
   margin: 3px 0;
   line-height: 1.5;
+}
+/* on a phone each caveat folds out from its point (views/FollowUp) */
+.ts-caveat li:has(> details) {
+  margin-left: -16px;
+  list-style: none;
+}
+.ts-caveat summary {
+  padding: 5px 0;
+  cursor: pointer;
 }
 .ts-lede {
   font-size: var(--fs-sm);

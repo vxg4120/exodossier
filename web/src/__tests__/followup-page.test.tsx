@@ -150,6 +150,26 @@ describe("the order of the page", () => {
   });
 });
 
+describe("the caveats", () => {
+  const points = () => [...host.querySelectorAll(".ts-caveat li")].map((li) => li.querySelector("strong")!.textContent);
+
+  it("stand written out, and on a phone fold out from their points", async () => {
+    await open();
+    expect(host.querySelectorAll(".ts-caveat details")).toHaveLength(0);
+    const all = points();
+    expect(all).toHaveLength(4);
+
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    act(() => root.unmount());
+    root = createRoot(host);
+    await open();
+    expect(points()).toEqual(all);
+    const folds = [...host.querySelectorAll<HTMLDetailsElement>(".ts-caveat details")];
+    expect(folds.map((d) => d.open)).toEqual([false, false, false, false]);
+    expect(folds[1].textContent).toMatch(/^Positions are approximate\.The element sets are refreshed/);
+  });
+});
+
 describe("the crowded sky", () => {
   it("names the largest operator when no element set is recent enough to count by", async () => {
     vi.stubGlobal("fetch", async (url: string) => {
