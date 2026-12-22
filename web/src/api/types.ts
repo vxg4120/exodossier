@@ -244,6 +244,8 @@ export interface LightcurveRow {
       exofop_toi claim for the TOI. Optional so an older API or fixture still renders. */
   tfopwg_disp_now?: string | null;
   canonical_disp: string | null;
+  /** The TOI list's period; null when it is not known (ExoFOP writes 0 there, and an API from
+      before 2026-12-22 sends that 0 on). */
   known_period_days: number | null;
   known_depth_ppm: number | null;
   tmag: number | null;
@@ -253,9 +255,13 @@ export interface LightcurveRow {
   runtime_s: number | null;
   data_vintage: string | null;
   finished_at: string | null;
+  /** A key of LightcurveSummary.verdicts. */
   verdict: string;
+  /** Found period over catalog period where the two match: 1, or a harmonic such as 0.5 or 2. */
   match: number | null;
   phase_offset: number | null;
+  /** Why a planet was missed (with the neighbour planet found instead, by name) or why there is no
+      result; null when there is nothing to explain. */
   reason: string | null;
   best: LightcurveDetection | null;
   single_event: LightcurveDetection | null;

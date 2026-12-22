@@ -906,6 +906,11 @@ button {
   white-space: normal;
   color: var(--ink-dim);
 }
+/* ... and it stands under its result, in the same cell */
+.result-note {
+  display: block;
+  margin-top: 3px;
+}
 
 /* =============================================================================
    Search + results
@@ -1661,10 +1666,15 @@ button {
   .dtable .bysrc {
     flex-wrap: nowrap;
   }
-  /* the light-curve note, for the same reason: its column starts past the phone's right edge, so
-     one line each, like the chips, and every row is as tall as the pinned name says */
+  /* a cell that wraps on a wide screen, for the same reason: past the phone's right edge it keeps
+     to one line, like the chips, and every row is as tall as the pinned name says */
   .dtable .wrap-cell {
     white-space: nowrap;
+  }
+  /* the light-curve note stands beside that name, on screen, and wraps to the room left there */
+  .dtable .result-note {
+    min-width: 20ch;
+    white-space: normal;
   }
   /* tables that name their rows in the first column (conflicts, light curves) keep that
      column pinned while the rest scrolls under it (ported from orbital) */
