@@ -388,7 +388,7 @@ function SmallPrint({ s }: { s: RomanSummary }) {
         </Note>
         <Note lead="The coronagraph is left out.">
           Roman also carries an instrument that blocks a star&rsquo;s light to photograph the planets
-          around it. Its files are not counted here, though some of its first observations were of{" "}
+          around it. Its files are not counted here, though some of its public test files are of{" "}
           <Link to={planetPath("11 UMi b")}>11 UMi</Link>, a star with a planet in this catalog. That
           planet orbits far too close to its star to be photographed this way.
         </Note>
