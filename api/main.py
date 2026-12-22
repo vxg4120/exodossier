@@ -27,6 +27,7 @@ from api.routers import (
     planets,
     roman,
     search,
+    share,
     sitemap,
     stats,
     stories,
@@ -92,8 +93,9 @@ app.include_router(twoskies.router, prefix="/api")
 app.include_router(lightcurves.router, prefix="/api")
 app.include_router(planets.router, prefix="/api")
 app.include_router(roman.router, prefix="/api")
-# /robots.txt and /sitemap.xml at the root, ahead of the SPA mount below
+# /robots.txt, /sitemap.xml and the share cards at the root, ahead of the SPA mount below
 app.include_router(sitemap.router)
+app.include_router(share.router)
 
 
 @app.get("/api/health", tags=["health"])

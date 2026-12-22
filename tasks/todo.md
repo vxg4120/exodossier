@@ -190,8 +190,8 @@ closed port all passed; `pnpm build` clean.
       of candidate and entity_identifier per uncached head); expression indexes on
       lower(canonical_name) / lower(id_value) would make both index lookups. Measure on the
       real graph first.
-- [ ] F. og:image is still the site-wide card on target pages; a per-planet card would need an
-      image renderer.
+- [x] F. og:image is still the site-wide card on target pages; a per-planet card would need an
+      image renderer. (Done 2026-12-22: api/share_card.py draws one with Pillow.)
 
 # Domain-ready SEO, review fixes, 2026-12-12 (same branch)
 
@@ -262,3 +262,13 @@ closed port all passed; `pnpm build` clean.
 - [ ] Should a value outside a published limit count as a disagreement? TOI-2796 b shows 15.08 Earth
       radii against "more than 17.26", TOI-3807 b 10.09 against "more than 18.49".
 - [ ] Should `/api/health` name a missing migration? It never looks at the database today.
+
+# A share card per planet, 2026-12-22 (docs/specs/share-cards.md)
+
+- [x] /og/target/{ident}.png draws a planet's name, status, numbers, disagreements and size beside
+      Earth from the facts its page head uses; og:image and twitter:image name it, with alt text.
+- [x] web/public/og.png is drawn by the same code and carries no number. The screenshot it replaces
+      showed November's counts. A test fails when it was drawn for another design or address.
+- [x] Laid out every card of the real graph once: no text leaves a card or covers another.
+- [x] /og/roman.png is the Roman page's card: its numbers and the map of the stars it has imaged.
+- [ ] After the deploy, paste a planet link into one chat app and one social network and look.

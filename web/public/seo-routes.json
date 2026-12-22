@@ -2,7 +2,11 @@
   "site": {
     "name": "ExoDossier",
     "origin": "https://exo.vibcreates.com",
-    "description": "A read-only catalog over the exoplanet identity graph. It crosswalks TIC, TOI, CTOI, KOI and Gaia identifiers, records what each source asserts with its provenance, and shows where the NASA Exoplanet Archive, ExoFOP and the Kepler KOI table disagree about the same star or candidate. It surfaces disagreement and does not adjudicate."
+    "description": "A read-only catalog over the exoplanet identity graph. It crosswalks TIC, TOI, CTOI, KOI and Gaia identifiers, records what each source asserts with its provenance, and shows where the NASA Exoplanet Archive, ExoFOP and the Kepler KOI table disagree about the same star or candidate. It surfaces disagreement and does not adjudicate.",
+    "image": {
+      "path": "/og.png?v=20261222",
+      "alt": "Where the exoplanet archives disagree: one planet drawn at the three sizes that NASA, ExoFOP and the Kepler KOI table give it."
+    }
   },
   "routes": [
     {
