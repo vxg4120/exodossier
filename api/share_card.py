@@ -4,12 +4,14 @@ Every page used to preview the same screenshot of the Overview, whatever planet 
 card is built from the facts the page's head is built from (``api.queries.target_head_facts``), so
 the picture, the title and the page say the same thing: the planet's name and status, up to four
 numbers with what kind of number each is, where the sources disagree, and the planet drawn to
-scale beside Earth. A planet nobody has a size for gets its orbit beside Earth's instead. Pages
-without a card of their own preview ``web/public/og.png``, which scripts/make_og.py draws here.
+scale beside Earth. A planet nobody has a size for gets its orbit beside Earth's instead. /roman
+has a card with its own numbers and the map of the stars it has imaged. Pages without a card of
+their own preview ``web/public/og.png``, which scripts/make_og.py draws here.
 
-``card_for`` is pure and decides what the card says; ``draw`` turns it into a PNG and decides
-nothing. ``version`` changes only when a card would look different, so a link preview is fetched
-again when a value changes and not on every rebuild. The typefaces in ``fonts/`` are the site's.
+``card_for`` and ``roman_card`` are pure and decide what a card says; ``draw`` and ``draw_roman``
+turn one into a PNG and decide nothing. ``version`` changes only when a card would look different,
+so a link preview is fetched again when a value changes and not on every rebuild. The typefaces in
+``fonts/`` are the site's.
 """
 
 from __future__ import annotations
@@ -177,6 +179,44 @@ def card_for(facts: dict[str, Any]) -> Card:
     )
 
 
+@dataclass(frozen=True)
+class RomanCard:
+    """The card of /roman. The stars of its map are passed to ``draw_roman`` beside it: they move
+    only when these numbers do, so the numbers alone make its version."""
+    title: str
+    line: str
+    facts: tuple[Fact, ...]
+    note: str
+
+
+def roman_card(summary: dict[str, Any]) -> RomanCard | None:
+    """``summary``: api/roman.summary. None while no exposure is on record: its map would be a
+    picture of nothing."""
+    coverage, exposures = summary["coverage"], summary["exposures"]
+    if not exposures["total"]:
+        return None
+    found = len(summary["discoveries"])
+    return RomanCard(
+        title="Roman Space Telescope",
+        line="What it has already imaged of this catalog",
+        facts=(
+            Fact("Stars imaged", f"{coverage['stars_imaged']:,}",
+                 f"of {coverage['stars']:,} here"),
+            Fact("Their planets", f"{coverage['planets_imaged']:,}", "confirmed"),
+            Fact("Exposures", f"{exposures['total']:,}", "public at MAST"),
+        ),
+        note=(f"It has discovered {found:,} planet{'' if found == 1 else 's'} so far" if found
+              else "Planets it discovers appear here once NASA's archive lists them"),
+    )
+
+
+def roman_alt(card: RomanCard) -> str:
+    stars, planets, exposures = card.facts
+    return (f"{card.title}: {stars.value} {stars.unit.removesuffix(' here')} catalogued stars "
+            f"imaged, with {planets.value} confirmed planets around them, in {exposures.value} "
+            f"public exposures. {card.note}.")
+
+
 def alt(card: Card) -> str:
     """What the picture says, for a reader who cannot see it."""
     numbers = ", ".join(f"{f.label.lower()} {f.value} {f.unit}" for f in card.facts)
@@ -186,7 +226,7 @@ def alt(card: Card) -> str:
                                    numbers[:1].upper() + numbers[1:], card.note))) + "."
 
 
-def version(card: Card) -> str:
+def version(card: Card | RomanCard) -> str:
     text = json.dumps([DESIGN, asdict(card)], sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()[:10]
 
@@ -403,6 +443,36 @@ def draw(card: Card, host: str) -> bytes:
     elif card.figure:
         _draw_orbit(pen, card.figure)
     _draw_note(pen, card.note, card.disagrees)
+    return pen.png()
+
+
+def draw_roman(card: RomanCard, field: dict[str, Any], host: str) -> bytes:
+    """``field``: one of api/roman.sky's fields, drawn as the page draws it: north up, east to the
+    left, the imaged stars in blue over the ones still waiting."""
+    pen = _Pen()
+    _frame(pen, (), host)
+    size, top = 346, 108
+    column = _RIGHT - size - 30 - _LEFT
+    pen.text(_LEFT, 206, card.title, _DISPLAY,
+             _fit(pen, card.title, _DISPLAY, (66, 62, 58), column), INK)
+    pen.text(_LEFT, 258, card.line, _MONO, 25, DIM)
+    step = column / len(card.facts)
+    for i, f in enumerate(card.facts):
+        x = _LEFT + i * step
+        pen.text(x, 346, f.label.upper(), _MONO, 15, FAINT, spacing=0.6)
+        pen.text(x, 406, f.value, _DISPLAY,
+                 _fit(pen, f.value, _DISPLAY, (56, 50, 44, 38), step - 18), INK)
+        pen.text(x, 434, f.unit, _MONO, 17, DIM)
+
+    left = _RIGHT - size
+    k = size / (2 * field["half"])
+    for imaged, color in ((False, _mix(VOID, FAINT, 0.62)), (True, SIGNAL)):
+        for _, east, north, n in field["stars"]:
+            if (n > 0) is imaged:
+                pen.disc(left + size / 2 - east * k, top + size / 2 - north * k, 1.3, fill=color)
+    caption = f"{field['title']}: {field['imaged']:,} of {len(field['stars']):,} stars"
+    pen.text(_RIGHT, top + size + 28, caption, _MONO, 17, DIM, "rs")
+    _draw_note(pen, card.note, False)
     return pen.png()
 
 

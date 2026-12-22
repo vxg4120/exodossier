@@ -1,8 +1,9 @@
-"""The picture a shared planet link previews with (api/share_card.py, api/routers/share.py).
+"""The pictures shared links preview with (api/share_card.py, api/routers/share.py).
 
-``card_for`` decides what the card says, so its wording is tested on planted facts. ``draw`` only
-places it, so the drawing is tested for what goes wrong in a layout: a text past the margin or on
-top of another. No database: the endpoint's facts are replaced.
+``card_for`` and ``roman_card`` decide what a card says, so their wording is tested on planted
+facts. ``draw`` and ``draw_roman`` only place it, so the drawing is tested for what goes wrong in
+a layout: a text past the margin or on top of another. No database: what the endpoints read is
+replaced.
 """
 
 import io
@@ -17,7 +18,7 @@ warnings.filterwarnings("ignore", message=r"Using `httpx`")
 import pytest  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from api import entity_head, queries, share_card  # noqa: E402
+from api import entity_head, queries, roman, share_card  # noqa: E402
 from api.routers import share  # noqa: E402
 from api.seo import load_routes, render_head, site_origin  # noqa: E402
 from api.share_card import Fact, Figure, alt, card_for, draw, version  # noqa: E402
@@ -43,6 +44,25 @@ def _facts(**over):
         "identifiers": [], "conflict_attributes": ["planet_radius_re"],
     }
     return {**facts, **over}
+
+
+def _roman(found=(), **coverage):
+    return {
+        "launched": roman.LAUNCHED,
+        "exposures": {"total": 15096, "first_at": "2026-09-15T01:00:00+00:00",
+                      "last_at": "2026-12-20T05:00:00+00:00"},
+        "coverage": {"stars": 17512, "stars_imaged": 7756, "hosts_imaged": 1931, "planets": 6588,
+                     "planets_imaged": 2727, "microlensing": 296, "microlensing_imaged": 58,
+                     **coverage},
+        "discoveries": [{"name": name} for name in found],
+        "milestones": [dict(m) for m in roman.MILESTONES],
+        "milestones_as_of": roman.MILESTONES_AS_OF,
+    }
+
+
+def _field(*stars):
+    return {"key": "kepler", "title": "Kepler field", "half": 540, "stars": list(stars),
+            "imaged": sum(1 for s in stars if s[3])}
 
 
 # ---- what a card says --------------------------------------------------------------------------
@@ -117,6 +137,41 @@ def test_the_version_changes_with_the_card_and_not_with_the_rebuild():
 # ---- where it puts it --------------------------------------------------------------------------
 
 
+def test_the_roman_card_carries_the_pages_numbers():
+    card = share_card.roman_card(_roman())
+    assert [(f.label, f.value, f.unit) for f in card.facts] == [
+        ("Stars imaged", "7,756", "of 17,512 here"), ("Their planets", "2,727", "confirmed"),
+        ("Exposures", "15,096", "public at MAST")]
+    assert share_card.roman_alt(card) == (
+        "Roman Space Telescope: 7,756 of 17,512 catalogued stars imaged, with 2,727 confirmed "
+        "planets around them, in 15,096 public exposures. Planets it discovers appear here once "
+        "NASA's archive lists them.")
+    assert version(card) == version(share_card.roman_card(_roman()))
+    assert version(card) != version(share_card.roman_card(_roman(stars_imaged=7757)))
+
+
+def test_the_roman_card_counts_the_planets_it_has_found():
+    def note(*found):
+        return share_card.roman_card(_roman(found)).note
+
+    assert note("a") == "It has discovered 1 planet so far"
+    assert note("a", "b") == "It has discovered 2 planets so far"
+
+
+def test_the_roman_map_is_the_sky_as_the_page_draws_it():
+    """North up and east to the left, imaged stars in the site's blue and the rest gray."""
+    card = share_card.roman_card(_roman())
+    png = share_card.draw_roman(card, _field(["NE", 400, 400, 3], ["SW", -400, -400, 0]), HOST)
+    with Image.open(io.BytesIO(png)) as image:
+        assert (image.format, image.size) == ("PNG", (1200, 630))
+        # the map is 346 px square with its top right corner at (1136, 108)
+        middle, reach = (1136 - 173, 108 + 173), 400 / 540 * 173
+        ne = image.getpixel((round(middle[0] - reach), round(middle[1] - reach)))
+        sw = image.getpixel((round(middle[0] + reach), round(middle[1] + reach)))
+    assert ne[2] > 200 and ne[2] - ne[0] > 100
+    assert 40 < min(sw) and max(sw) - min(sw) < 30
+
+
 @pytest.fixture
 def layout(monkeypatch):
     """layout(card) -> the boxes of every text the card draws, without drawing it."""
@@ -185,6 +240,19 @@ def test_every_card_is_a_picture_of_the_size_the_head_declares(over):
     with Image.open(io.BytesIO(png)) as image:
         assert (image.format, image.size) == ("PNG", (1200, 630))
     assert len(png) < 300_000
+
+
+@pytest.mark.parametrize("found, coverage, exposures", [
+    ((), {}, 15096),
+    (range(1_250), {"stars": 217512, "stars_imaged": 187756, "planets_imaged": 126588}, 2_750_960),
+])
+def test_the_roman_card_fits_today_and_after_years_of_surveys(layout, found, coverage, exposures):
+    data = _roman(found, **coverage)
+    data["exposures"]["total"] = exposures
+    field = {**_field(["a", 0, 0, 1]), "stars": [["a", 0, 0, 1]] * 126588, "imaged": 126588}
+    layout.boxes.clear()
+    share_card.draw_roman(share_card.roman_card(data), field, HOST)
+    assert _collisions(layout.boxes) == []
 
 
 def test_the_sites_own_card_fits(layout):
@@ -285,6 +353,41 @@ def test_the_page_head_points_at_the_card_the_endpoint_serves(serving):
     # a page without a card of its own keeps the site's
     plain, _ = render_head(shell, "/conflicts")
     assert f'"og:image" content="{origin}{load_routes()["site"]["image"]["path"]}"' in plain
+
+
+def test_the_roman_page_points_at_a_card_of_its_own(serving, monkeypatch):
+    data = _roman()
+    monkeypatch.setattr(roman, "cached_summary", lambda: data)
+    monkeypatch.setattr(roman, "cached_sky", lambda: {"fields": [_field(["a", 0, 0, 1])]})
+    image = roman.page_head(data, site_origin(), "t", "d", "h")["image"]
+    assert re.fullmatch(r"/og/roman\.png\?v=[0-9a-f]{10}", image["path"])
+    assert image["alt"].startswith("Roman Space Telescope: 7,756 of 17,512")
+    api = serving(None)
+    r = api.get(image["path"])
+    assert (r.status_code, r.headers["content-type"]) == (200, "image/png")
+    assert r.headers["etag"] == f'"{image["path"].rsplit("=", 1)[1]}"'
+    assert api.get("/og/roman.png", headers={"if-none-match": r.headers["etag"]}
+                   ).status_code == 304
+
+
+def test_without_exposures_or_a_database_the_roman_page_keeps_the_sites_card(serving, monkeypatch):
+    def refused():
+        raise OSError("connection refused")
+
+    empty = _roman()
+    empty["exposures"] = {"total": 0, "first_at": None, "last_at": None}
+    monkeypatch.setattr(roman, "cached_sky", lambda: {"fields": [_field()]})
+    api = serving(None)
+    for summary in (lambda: empty, refused):
+        monkeypatch.setattr(roman, "cached_summary", summary)
+        r = api.get("/og/roman.png")
+        assert (r.status_code, r.headers["location"], r.headers["cache-control"]) == (
+            302, "/og.png", "no-store")
+    head = roman.page_head(empty, site_origin(), "t", "d", "h")
+    shell = (WEB / "index.html").read_text(encoding="utf-8")
+    out, _ = render_head(shell, "/roman", head=head)
+    own = load_routes()["site"]["image"]["path"]
+    assert f'"og:image" content="{site_origin()}{own}"' in out
 
 
 def test_the_card_has_a_word_for_every_disposition():

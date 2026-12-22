@@ -20,7 +20,7 @@ from typing import Any
 
 import psycopg
 
-from api import graph_stamp
+from api import graph_stamp, share_card
 from api.cache import RefreshingCache
 from api.entity_head import AUTHOR_ID, target_path
 from api.queries import (
@@ -469,6 +469,9 @@ def page_head(data: dict[str, Any], origin: str, title: str, description: str,
               heading: str) -> dict[str, Any]:
     """The /roman head for api/seo.render_head. Pure."""
     canonical = f"{origin}{PATH}"
+    card = share_card.roman_card(data)
+    image = card and {"path": f"/og{PATH}.png?v={share_card.version(card)}",
+                      "alt": share_card.roman_alt(card)}
     return {
         "title": title,
         "description": description,
@@ -486,6 +489,7 @@ def page_head(data: dict[str, Any], origin: str, title: str, description: str,
                       "sameAs": "https://science.nasa.gov/mission/roman-space-telescope/"},
         },
         "body": page_body(data, heading),
+        "image": image,
     }
 
 

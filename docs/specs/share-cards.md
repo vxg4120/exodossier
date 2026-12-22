@@ -14,6 +14,8 @@ Overview from November, with counts that were out of date the next morning.
   orbit beside Earth's; a false positive gets no figure, because there is no planet to draw.
 - The page's head names the card in `og:image` and `twitter:image`, with alt text that says what the
   card shows.
+- `GET /og/roman.png` is the Roman page's own: how many stars, planets and exposures, and the map of
+  the Kepler field with the imaged stars lit. It keeps the site's card until there is an exposure.
 - Every other page previews `web/public/og.png`, drawn by the same code (`scripts/make_og.py`). It
   has no number on it, so it does not go out of date.
 

@@ -251,4 +251,5 @@ closed port all passed; `pnpm build` clean.
 - [x] web/public/og.png is drawn by the same code and carries no number. The screenshot it replaces
       showed November's counts. A test fails when it was drawn for another design or address.
 - [x] Laid out every card of the real graph once: no text leaves a card or covers another.
+- [x] /og/roman.png is the Roman page's card: its numbers and the map of the stars it has imaged.
 - [ ] After the deploy, paste a planet link into one chat app and one social network and look.
