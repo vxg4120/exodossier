@@ -396,8 +396,9 @@ function SizesPanel({ s }: { s: Stories }) {
     key: b.bin,
     label: (
       <>
-        {b.bin}
-        {SIZE_HINT[b.bin] ? <span className="muted"> {SIZE_HINT[b.bin]}</span> : null}
+        {/* the blank is outside the span, whose words stay together: the line breaks there and not
+            at the hyphen of "Super-Earth" */}
+        {b.bin} {SIZE_HINT[b.bin] ? <span className="muted">{SIZE_HINT[b.bin]}</span> : null}
       </>
     ),
     value: b.count,
