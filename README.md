@@ -78,8 +78,10 @@ copy disagrees.
   candidate queue, the conflict corpus and the dramatic cases, then the graph under the hood.
 - **Search (`/search`)** — resolve any star or candidate by TIC, TOI, CTOI, KOI, planet name or
   host name.
-- **Target (`/target/:id`)** — one candidate and its host: the identifier crosswalk, what every
-  source asserts about each attribute (the who-says-what table), and where they disagree.
+- **Target (`/target/:id`)** — one candidate and its host: the identifier crosswalk with links to
+  the archives' own pages, what every source asserts about each attribute (the who-says-what table:
+  each value with its paper, the claims drawn on one axis, all of it as a CSV file), and where they
+  disagree.
 - **Conflicts (`/conflicts`)** — the browsable corpus: disposition, planet-radius and host Teff
   disagreements, every row linking to the target.
 - **Light curves (`/lightcurves`)** — the pipeline's transit-recovery results, graded against the

@@ -13,6 +13,7 @@ import { dispositionMeta } from "../lib/dispositions";
 import { fmtExact, fmtNum, fmtValue } from "../lib/format";
 import { periodNotes } from "../lib/periods";
 import { fmtQualified, kindWord, qualifierTag, qualifierTitle } from "../lib/qualifiers";
+import { ClaimStrip } from "./ClaimStrip";
 import { Qualified } from "./Qualified";
 import { SourceBadge } from "./SourceBadge";
 
@@ -263,14 +264,19 @@ function AttributeRow({ group }: { group: AttributeGroup }) {
         </span>
       </td>
       <td role="cell" className={`claims__said${group.conflict ? " is-conflict" : ""}`}>
-        {claims.map((c) => (
-          <Claim key={c.source} claim={c} group={group} />
-        ))}
-        {notes.map((note) => (
-          <p className="claims__note" key={note}>
-            {note}.
-          </p>
-        ))}
+        <div className="claims__split">
+          <ClaimStrip group={group} />
+          <div>
+            {claims.map((c) => (
+              <Claim key={c.source} claim={c} group={group} />
+            ))}
+            {notes.map((note) => (
+              <p className="claims__note" key={note}>
+                {note}.
+              </p>
+            ))}
+          </div>
+        </div>
       </td>
     </tr>
   );

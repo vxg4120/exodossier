@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { StaticRouter } from "react-router-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import targets from "../api/fixtures/targets.json";
 import type { Assertion, AttributeGroup, TargetDetail } from "../api/types";
 import { archiveLinks } from "../lib/archives";
 import { TargetCard } from "../views/Target";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const planet = (name: string) =>
   Object.values((targets as unknown as { targets: Record<string, TargetDetail> }).targets).find(
@@ -144,6 +149,11 @@ describe("a planet found by microlensing", () => {
 });
 
 describe("a planet's page as a whole", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
   it("has the planet's name as its one main heading", () => {
     const headings = [...page(planet("HD 106315 c")).querySelectorAll("h1")];
     expect(headings.map((h) => h.textContent)).toEqual(["HD 106315 c"]);
@@ -156,6 +166,39 @@ describe("a planet's page as a whole", () => {
     expect(row.querySelector(".claims__note")!.textContent).toBe(
       "TESS lists 58 times this period: it probably saw too few transits to tell.",
     );
+  });
+
+  it("shows the key only above a table that has a drawing", () => {
+    expect(page(planet("TRAPPIST-1 b")).querySelectorAll(".strip-key")).toHaveLength(3);
+    expect(page(planet("TOI 2183.01")).querySelectorAll(".strip, .strip-key")).toHaveLength(0);
+  });
+
+  it("gives the claims as a file named after the planet", () => {
+    const made = vi.fn((_: Blob) => "blob:claims");
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static createObjectURL = made;
+        static revokeObjectURL = () => {};
+      },
+    );
+    const names: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      names.push(this.download);
+    });
+    const box = document.createElement("div");
+    const root = createRoot(box);
+    act(() =>
+      root.render(
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <TargetCard detail={planet("HD 106315 c")} />
+        </MemoryRouter>,
+      ),
+    );
+    act(() => box.querySelector<HTMLButtonElement>(".claims-bar button")!.click());
+    expect(names).toEqual(["HD_106315_c_claims.csv"]);
+    expect(made.mock.calls[0][0].size).toBeGreaterThan(5000);
+    act(() => root.unmount());
   });
 
   it("still renders an answer from before any of this", () => {

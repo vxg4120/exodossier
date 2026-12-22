@@ -1164,6 +1164,19 @@ button {
   padding: 3px 0;
 }
 
+/* above the claims: what the marks of the drawings mean, and the claims as a file */
+.claims-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--rule);
+}
+.claims-bar .btn {
+  margin-left: auto;
+}
+
 /* the who-says-what claims table (the visual payoff) */
 .claims {
   width: 100%;
@@ -1320,8 +1333,70 @@ button {
 .claim-list .is-aside .claim-list__val {
   color: var(--ink-faint);
 }
+/* the drawing stands above the words it draws, and beside them where the cell has room for both */
+.claims__split {
+  display: grid;
+  gap: 8px 24px;
+}
+@media (min-width: 1200px) {
+  .claims__split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 400px);
+  }
+  .claims__split > .strip {
+    grid-area: 1 / 2;
+  }
+}
 .claims__note {
   margin: 6px 0 0;
+  font-size: var(--fs-xs);
+  color: var(--ink-dim);
+}
+
+/* the claims drawn on one axis (components/ClaimStrip): dots in the source's badge color, hollow
+   for a number nobody measured and faint for one that does not count */
+.strip__lane {
+  --dot: var(--ink-faint);
+}
+.strip__lane.src-exofop {
+  --dot: var(--src-exofop);
+}
+.strip__lane.src-nea {
+  --dot: var(--src-nea);
+}
+.strip__lane.src-ps {
+  --dot: var(--src-ps);
+}
+.strip__lane.src-pscomppars {
+  --dot: var(--src-pscomppars);
+}
+.strip__lane.src-koi {
+  --dot: var(--src-koi);
+}
+/* a step up from the other charts' hairlines: a row that is tinted as a conflict swallows those */
+.strip .story-grid {
+  stroke: var(--rule-2);
+}
+.strip__dot {
+  fill: var(--dot);
+  stroke: var(--surface);
+  stroke-width: 1;
+}
+.strip__dot.is-hollow {
+  fill: var(--surface);
+  stroke: var(--dot);
+  stroke-width: 1.5;
+}
+.strip__dot.is-aside {
+  opacity: 0.55;
+}
+.strip__resolved {
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+.strip-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   font-size: var(--fs-xs);
   color: var(--ink-dim);
 }
@@ -3111,6 +3186,16 @@ button {
     width: 100% !important;
     height: auto !important;
     aspect-ratio: 1;
+  }
+  /* the drawings of a planet's claims were measured on the screen: wider than the paper, their
+     right end was cut off */
+  .strip .story-svg {
+    max-width: 100%;
+    height: auto;
+  }
+  /* without a key the bar above the claims held only the button */
+  .claims-bar:not(:has(.strip-key)) {
+    display: none;
   }
   /* no row, tile or chart is cut in two by the end of a page, and no title is left behind on one */
   tr,

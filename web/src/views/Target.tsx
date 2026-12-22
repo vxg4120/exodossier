@@ -6,9 +6,11 @@ import { useApi } from "../hooks/useApi";
 import { DASH } from "../lib/format";
 import { archiveLinks } from "../lib/archives";
 import { onlySource, severalSolutions } from "../lib/claims";
+import { claimsCsv, csvName, downloadCsv } from "../lib/claimsCsv";
 import { dispositionMeta, sourceName } from "../lib/dispositions";
 import { famousEntry } from "../lib/famous";
 import { discoveredLine, lightYears } from "../lib/roman";
+import { isDrawn, StripKey } from "../components/ClaimStrip";
 import { Panel } from "../components/Panel";
 import { DispositionBadge } from "../components/DispositionBadge";
 import { Qualified } from "../components/Qualified";
@@ -170,6 +172,16 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
         }
         flush
       >
+        <div className="claims-bar">
+          {detail.attributes.some(isDrawn) ? <StripKey /> : null}
+          <button
+            type="button"
+            className="btn"
+            onClick={() => downloadCsv(csvName(candidate.name), claimsCsv(detail.attributes))}
+          >
+            Download CSV
+          </button>
+        </div>
         <WhoSaysWhat attributes={detail.attributes} />
         <p className="conflict-headline" style={{ borderTop: "1px solid var(--rule)", borderBottom: "none" }}>
           Highlighted rows are attributes where the catalogs disagree. &ldquo;Resolved&rdquo; is the
