@@ -22,6 +22,7 @@ import { SourceBadge } from "../components/SourceBadge";
 import { SourceKey, WhoSaysWhat } from "../components/WhoSaysWhat";
 import { Async } from "../components/States";
 import { useDocumentTitle } from "../seo";
+import { NotFound } from "./NotFound";
 
 /** The verdicts of a planet. */
 const PLANETS = ["CONFIRMED", "KNOWN_PLANET", "CONTROVERSIAL"];
@@ -65,6 +66,9 @@ export function Target() {
   const detail = useTarget(id);
   // only for the link back to /planets: a failed or slow list leaves the dossier as it was
   const famous = useApi(() => getFamousPlanets(), []);
+
+  // a dead link or a name that nobody has, not a lost signal: asking again does not help
+  if (detail.error?.startsWith("404 ")) return <NotFound target={id} />;
 
   return (
     <div className="view fadein">
