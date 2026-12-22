@@ -186,7 +186,7 @@ closed port all passed; `pnpm build` clean.
 - [ ] D. On the switch day: run set_origin.py, rebuild web, restart; the Caddyfile (orbital
       repo deploy/) proxies the new host and 301s exo.vibcreates.com to it, path kept; submit
       the new sitemap in Search Console (a new property; the verification meta is per account).
-- [ ] E. The canonical-name check and the resolver match lower(name) without an index (a scan
+- [x] E. The canonical-name check and the resolver match lower(name) without an index (a scan
       of candidate and entity_identifier per uncached head); expression indexes on
       lower(canonical_name) / lower(id_value) would make both index lookups. Measure on the
       real graph first.
@@ -210,7 +210,7 @@ closed port all passed; `pnpm build` clean.
 - [ ] K. Which twin owns a shared name is still the lowest candidate_id (the resolver's own
       rule, shared with /api/target); a rebuild can hand the name to the other twin. Both
       canonicals stay self-consistent; a stable tie-break belongs in the resolver.
-- [ ] L. Measure the sitemap's cold compute and the head query on the real graph (E still
+- [x] L. Measure the sitemap's cold compute and the head query on the real graph (E still
       applies: the owner lookups match lower() without an index).
 
 # Testing gaps closed, 2026-12-16
@@ -322,3 +322,64 @@ made in groups and reviewed again. The findings are named by their numbers in th
 - [x] Checked against outside sources: Roman's frames of September 14 were unfocused tests and its
       first public images came on December 7; the Archive credits a place with a discovery, so the
       page no longer says that an observatory "discovered" the planet.
+
+# The planet's page, 2026-12-22
+
+- [x] A range made by several papers was credited to one of them. A cell cites a paper only when
+      nothing else stands behind it; else it says how many references there are and whose the ends
+      are, and opens every claim, linked to its paper (source_url in /api/target).
+- [x] "Sources agree" stood beside planets that only one source knows. The page, the served text and
+      the share card now name the one source, or say that no disagreement is recorded.
+- [x] On a phone each attribute stands above its claims. The values used to lie past the edge.
+- [x] Three or more numbers that differ are drawn on one axis, a dot a claim, because a range does
+      not say whether one value is off or all of them differ. "Download CSV" gives every claim.
+- [x] The page says when a number is TESS's default, when TESS lists a multiple of the period, when
+      the same signal stands under another star, when NASA's planet tables do not list the planet,
+      and why a microlensing paper gives several values. It links to NASA's and ExoFOP's own pages.
+- [x] One paper does not disagree with itself (identity/disagree.py): 7 of 378 periods were pairs of
+      solutions that one paper gives.
+- [x] The front page stands when no TOI was alerted in any month shown, and its first chart fits on
+      paper.
+- [ ] After the deploy, open one ExoFOP link from a planet's page: that host is blocked where this
+      was built.
+
+# The conflict lists can be searched and taken away, 2026-12-22
+
+- [x] /planets shows what the sources disagree on and the archives beside the planet's name, in view
+      from 768 to 1920 px. The subject of the page was the last of nine columns. A table's first
+      column stays put while the rest scrolls, on every screen.
+- [x] /conflicts finds a planet or a host in a list by any name the search knows, can keep only the
+      false positives that another catalog confirms, and gives the rows it shows as CSV. Before, a
+      list of 3,000 rows could only be paged through. The filters are in the address; a line says how
+      many rows of how many, as of which day and from whom. The agent tool takes the same filters.
+- [x] A fourth list: orbital periods more than 1 percent apart, 371 on a graph without ExoFOP's own
+      tables. Of the first 80 rows, 31 are whole multiples of a shorter period and say so ("58
+      times"), 33 are orbits of 700 days or more that later papers measured again, 16 are others. A
+      period of 0 means unknown and never counts.
+- [x] Lists, counts, filters, file, agent tool and report read the one rule in identity/disagree.py.
+- [ ] After the first rebuild in production, look at the first page of the period list with ExoFOP's
+      rows in it.
+- [ ] Open a downloaded file once in Excel, Numbers and LibreOffice; it was checked as text only.
+
+# Finding a planet and linking to it, 2026-12-22
+
+- [x] A planet is found however its name or number is written (api/spellings.py, one list of rules
+      for search, addresses and the agent tools). Before, "Kepler-452b", "TOI-700.02" and "51 Pegasi
+      b" were "Page not found". What was typed is tried unchanged first, so all 79,859 stored names
+      open the planet they opened before; none of 68,295 other spellings opens a wrong one.
+- [x] Links last. The nightly rebuild numbers the candidates again, so every row now carries
+      preferred_id, and web/src/lib/planetLink.ts builds every link from it. A test fails when a view
+      writes one by hand. A dossier opened under a number or an alias takes the planet's own address.
+      Old numbers still answer.
+- [x] The agent tools take an id as a number or as text and say which one to keep.
+- [x] Search lists each planet once, counts planets, and its examples are disagreements that count,
+      checked against the built graph by a test.
+- [x] E and L above, measured on a copy of the real graph (old code, then new): an address 22 ms,
+      2 ms; a page head 68 ms, 13 ms; the sitemap from cold 10 to 14 s, 3 s; the broadest search
+      0.74 s, 0.15 s. Migration 0012 keeps every name without case, blanks and hyphens in an indexed
+      generated column. An index on lower() alone would not have found "Kepler-452b".
+- [x] Connections that only read switch off Postgres's query compiler (SET LOCAL jit = off): it took
+      1.2 s over a lookup that runs in 0.03 s, and a connection lives for one request.
+- [ ] K above stays open: the lowest candidate_id still owns a name that two records share.
+- [ ] After the deploy, open a few saved numeric addresses and one spelling such as
+      /target/Kepler-452b in production.
