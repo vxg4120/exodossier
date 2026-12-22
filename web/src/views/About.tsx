@@ -83,13 +83,16 @@ export function About() {
             radius conflicts that explains most of the gap.
           </p>
           <p>
-            Only values somebody measured take part. Where nobody has measured a planet&rsquo;s radius
-            or mass, the Archive&rsquo;s composite table estimates the one from the other, and a
-            publication may give a limit or a minimum instead of a value. All of these are shown and
-            labeled for what they are, and none of them counts as a disagreement. Mass, orbit size,
-            host mass and distance are listed with their sources but not checked for conflicts:
-            a planet found by microlensing often has several published solutions far apart, which is
-            one measurement with more than one reading, not two archives at odds.
+            Only values that a source gives outright take part. Where no publication gives a
+            planet&rsquo;s radius or mass, the Archive&rsquo;s composite table estimates the one from
+            the other, and a publication may give a limit or a minimum instead of a value. All of
+            these are shown and labeled for what they are, and none of them counts as a disagreement.
+          </p>
+          <p>
+            Mass, orbit size, host mass and distance are listed with their sources and compared for
+            no planet. For one found by microlensing, several published solutions far apart often
+            fit the same event, which is one measurement with more than one reading, not two
+            archives at odds.
           </p>
           <p>
             Three kinds of value are shown and do not count either: one that the Archive copied from

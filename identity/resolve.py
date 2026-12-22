@@ -2,12 +2,14 @@
 
 For each candidate/star and attribute the resolver applies the per-attribute source precedence and
 writes the winner to the canonical column; losing assertions stay queryable in source_assertion
-("disagreements are data, not errors"). A value somebody measured beats one the Archive calculated,
-and either beats a limit, whichever source each came from; the row's `qualifiers` says which kind
-won. A claim that does not count as a disagreement (identity/disagree.py: a replaced table, a
-placeholder, a failed fit) wins only when there is no other. Disposition resolves through the
-disposition_mapping table (per-source vocabulary -> canonical taxonomy). No commit — the caller
-owns the transaction. Ported in shape from the satellite platform's identity/resolve.py.
+("disagreements are data, not errors"). A value a source gives outright beats one the Archive
+calculated, and either beats a limit, whichever source each came from; the row's `qualifiers` says
+which kind won. (Outright does not always mean measured: a published radius of a planet that never
+crosses its star comes from its light and a model.) A claim that does not count as a disagreement
+(identity/disagree.py: a replaced table, a placeholder, a failed fit) wins only when there is no
+other. Disposition resolves through the disposition_mapping table (per-source vocabulary ->
+canonical taxonomy). No commit — the caller owns the transaction. Ported in shape from the
+satellite platform's identity/resolve.py.
 """
 
 from __future__ import annotations
