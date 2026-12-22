@@ -111,7 +111,7 @@ const MOCK_LATENCY_MS = 130;
 export const delay = <T>(value: T): Promise<T> =>
   new Promise((resolve) => setTimeout(() => resolve(value), MOCK_LATENCY_MS));
 
-const searchPool = (searchFixture as { results: SearchResult[] }).results;
+const searchPool: SearchResult[] = searchFixture.results;
 const targetData = targetsFixture as unknown as {
   targets: Record<string, TargetDetail>;
   aliases: Record<string, number>;
@@ -123,41 +123,50 @@ const conflictFixtures: Record<ConflictType, ConflictsResponse> = {
   teff: conflictsTeff as ConflictsResponse,
 };
 
-/** "TIC 278892590" / "tic-278892590" -> "278892590": identifiers are stored bare, and the API
-    strips the same catalog prefix before matching. */
-export function stripCatalogPrefix(q: string): string {
-  return q.trim().replace(/^(tic|kic|epic|gaia(?:\s+dr\d)?)[\s-]+(?=\d)/i, "");
+/* The spellings that the fixtures can tell apart. api/spellings.py knows more of them: Greek
+   letters, constellations, TOI and KOI numbers, the names of famous planets. */
+
+/** "TIC 278892590" / "TIC278892590" -> "278892590": a star's number is stored without the name of
+    its catalog. "Gaia-4 b" is a planet and keeps its first word. */
+function stripCatalogPrefix(q: string): string {
+  return q.trim().replace(/^(?:(?:tic|kic|epic)[\s-]*(?=\d)|gaia[\s-]*(?:dr\d[\s-]*)?(?=\d{6}))/i, "");
 }
 
+/** A name without case, blanks and hyphens: "Kepler-452b" and "Kepler-452 b" are the same. */
+function squash(name: string): string {
+  return name.toLowerCase().replace(/[ -]/g, "");
+}
+
+/** What the text names exactly comes first, a planet before its star, then the names that begin
+    with it, then those that contain it. */
 function mockSearch(q: string): SearchResponse {
-  const query = stripCatalogPrefix(q).toLowerCase();
-  if (!query) return { query: q, count: 0, results: [] };
-  const hits = searchPool
-    .filter(
-      (r) =>
-        r.target.toLowerCase().includes(query) ||
-        r.host.toLowerCase().includes(query) ||
-        (r.tic_id ?? "").toLowerCase().includes(query) ||
-        String(r.candidate_id) === query,
-    )
-    .sort((a, b) => {
-      const ap = a.target.toLowerCase().startsWith(query) ? 0 : 1;
-      const bp = b.target.toLowerCase().startsWith(query) ? 0 : 1;
-      return ap - bp || a.target.localeCompare(b.target);
-    })
-    .slice(0, 50);
+  const key = squash(stripCatalogPrefix(q));
+  const rank = (r: SearchResult) => {
+    const names = [r.target, r.host, r.tic_id ?? ""].map(squash);
+    if (names.includes(key)) return names[0] === key ? 0 : 1;
+    if (names.some((n) => n.startsWith(key))) return 2;
+    return names.some((n) => n.includes(key)) ? 3 : 4;
+  };
+  const hits = key
+    ? searchPool
+        .filter((r) => rank(r) < 4)
+        .sort((a, b) => rank(a) - rank(b) || a.target.localeCompare(b.target))
+        .slice(0, 50)
+    : [];
   return { query: q, count: hits.length, results: hits };
 }
 
+/** A row number, bare as it is; then a name in any case and spacing; then a star's TIC number. */
 function mockTarget(id: string): TargetDetail {
-  const byId = targetData.targets[id];
-  if (byId) return byId;
-  const cid = targetData.aliases[id.toLowerCase()];
-  if (cid !== undefined) {
-    const resolved = targetData.targets[String(cid)];
-    if (resolved) return resolved;
-  }
-  throw new ApiError(`No target resolves for ${id} (mock)`, 404);
+  const { targets, aliases } = targetData;
+  const named = Object.keys(aliases).find((name) => squash(name) === squash(id));
+  const found =
+    targets[id] ??
+    (named
+      ? targets[String(aliases[named])]
+      : Object.values(targets).find((t) => t.star.tic_id === stripCatalogPrefix(id)));
+  if (!found) throw new ApiError(`No target resolves for ${id} (mock)`, 404);
+  return found;
 }
 
 /** A name as the API's filter compares it: without case, blanks and hyphens. */

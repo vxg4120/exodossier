@@ -16,6 +16,7 @@ const BASE = "/api/twoskies";
 
 export interface TwoSkyTarget {
   candidate_id: number | null;
+  preferred_id?: string | null;
   candidate: string;
   host: string;
   tic_id: string | null;

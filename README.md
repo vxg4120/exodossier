@@ -82,7 +82,7 @@ copy disagrees.
 - **Target (`/target/:id`)** — one candidate and its host: the identifier crosswalk with links to
   the archives' own pages, what every source asserts about each attribute (the who-says-what table:
   each value with its paper, the claims drawn on one axis, all of it as a CSV file), and where they
-  disagree.
+  disagree. Any spelling opens it, and the page then takes the planet's own address.
 - **Conflicts (`/conflicts`)** — the browsable corpus: disposition, planet-radius, orbital-period and
   host Teff disagreements, every row linking to the target. A field finds a planet or a host in a
   list, and the rows it leaves can be downloaded as CSV.
@@ -101,7 +101,10 @@ Endpoints: `/api/health`, `/api/stats`, `/api/stories`, `/api/search?q=`, `/api/
 `/api/conflicts?type=disposition|radius|period|teff&q&dramatic&limit&offset`,
 `/api/conflicts.csv?type&q&dramatic`, `/api/attribution`,
 `/api/lightcurves/*`, `/api/twoskies/*`, `/api/roman`, `/api/roman/sky`,
-`/api/roman/targets?kind&limit&offset`, `/api/target/{id}/roman`. For crawlers, `/robots.txt` and `/sitemap.xml` (the
+`/api/roman/targets?kind&limit&offset`, `/api/target/{id}/roman`. Every row that names a planet
+carries `preferred_id`, the identifier to link by: the nightly rebuild numbers the candidates again,
+so a `candidate_id` opens another planet the next day (in the web app `web/src/lib/planetLink.ts`
+builds every such link). For crawlers, `/robots.txt` and `/sitemap.xml` (the
 sections plus every named planet (confirmed, known or controversial) and every planet or host with a
 recorded conflict, at its one canonical address; a sitemap index over `/sitemap-N.xml` past 45,000
 URLs), and each

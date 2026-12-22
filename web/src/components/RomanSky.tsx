@@ -11,6 +11,7 @@ import { Link, useNavigate } from "react-router-dom";
 import type { RomanField } from "../api/types";
 import { useWidth } from "../hooks/useWidth";
 import { fmtInt } from "../lib/format";
+import { planetPath } from "../lib/planetLink";
 
 /** The panel never draws wider than this: beyond it the dots only drift apart. */
 const MAX_SIZE = 560;
@@ -146,7 +147,7 @@ export function RomanSky({ field }: { field: RomanField }) {
       setPicked((was) => stepStar(stars, was, e.key));
       setNamed(true);
     } else if (e.key === "Enter" && star) {
-      navigate(starHref(star[0]));
+      navigate(planetPath(star[0]));
     }
   };
 
@@ -186,7 +187,7 @@ export function RomanSky({ field }: { field: RomanField }) {
               const i = find(e);
               if (i === null) return;
               if (!press.current.mouse) setPicked(i);
-              else if (i === press.current.star) navigate(starHref(stars[i][0]));
+              else if (i === press.current.star) navigate(planetPath(stars[i][0]));
             }}
           />
           {star ? (
@@ -216,7 +217,7 @@ export function RomanSky({ field }: { field: RomanField }) {
       <p className="sky__readout hint" role="status">
         {star ? (
           <>
-            <Link to={starHref(star[0])} className="mono-hi">
+            <Link to={planetPath(star[0])} className="mono-hi">
               {star[0]}
             </Link>{" "}
             {starNote(star[3])}
@@ -227,10 +228,6 @@ export function RomanSky({ field }: { field: RomanField }) {
       </p>
     </figure>
   );
-}
-
-function starHref(name: string): string {
-  return `/target/${encodeURIComponent(name)}`;
 }
 
 function starNote(n: number): string {

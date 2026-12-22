@@ -6,6 +6,7 @@ import { useApi } from "../hooks/useApi";
 import { DASH, fmtDate, fmtInt, fmtNum } from "../lib/format";
 import { CONFLICT_TABS, dramaticCounterpart } from "../lib/conflicts";
 import { runStatusMeta } from "../lib/dispositions";
+import { planetPath } from "../lib/planetLink";
 import {
   awaitingVerdict,
   confirmedFromCandidates,
@@ -279,8 +280,6 @@ function Story({
   );
 }
 
-const targetHref = (ident: string) => `/target/${encodeURIComponent(ident)}`;
-
 /* ---- a. how the confirmed list moved ----------------------------------------------------- */
 function ConfirmedPanel({ s }: { s: Stories }) {
   const c = s.confirmed;
@@ -298,7 +297,7 @@ function ConfirmedPanel({ s }: { s: Stories }) {
       key: "name",
       header: "Planet",
       render: (p) => (
-        <Link to={targetHref(p.pl_name)} className="mono-hi">
+        <Link to={planetPath(p.pl_name)} className="mono-hi">
           {p.pl_name}
         </Link>
       ),
@@ -477,7 +476,7 @@ function RecordTile({
         {value} <span className="story-record__unit">{unit}</span>
       </span>
       <span className="story-record__line">
-        <Link to={targetHref(rec.pl_name)}>{rec.pl_name}</Link>, {children}
+        <Link to={planetPath(rec.pl_name)}>{rec.pl_name}</Link>, {children}
       </span>
     </div>
   );
@@ -617,7 +616,7 @@ function VerdictsPanel({ s }: { s: Stories }) {
           <ul className="story-demoted__list">
             {demoted.map((d) => (
               <li key={d.toi}>
-                <Link to={targetHref(d.toi)} className="mono-hi">
+                <Link to={planetPath(d.toi)} className="mono-hi">
                   TOI-{d.toi}
                 </Link>
                 <span className="story-move" role="group" aria-label={`${tfopwgMeta(d.from).label} to ${tfopwgMeta(d.to).label}`}>
@@ -705,7 +704,7 @@ function DramaticList({ rows, total }: { rows: ConflictRow[]; total: number }) {
   return (
     <div className="stack stack--sm">
       {shown.map((r) => (
-        <Link key={r.candidate_id} to={`/target/${r.candidate_id}`} className="assert-line">
+        <Link key={r.candidate_id} to={planetPath(r, r.target)} className="assert-line">
           <span className="assert-val mono-hi">{r.target}</span>
           <span className="badge badge--conflict">
             <span className="badge__glyph" aria-hidden="true" />

@@ -28,6 +28,10 @@ export function scrollRule(action: `${NavigationType}`, from: string, to: string
   return bare(from) === bare(to) ? "stay" : "top";
 }
 
+/** The state of a navigation that only writes the address of the open page another way, as
+    useTarget does once it knows which planet a number stands for. The page goes on as it was. */
+export const SAME_PAGE = { samePage: true };
+
 const STORE = "exo_scroll";
 const PATIENCE_MS = 2000;
 /** A page can come back a little shorter than it was left (a row less, a line that wraps
@@ -175,9 +179,9 @@ function arrive(action: `${NavigationType}`, to: Location): void {
   const from = here;
   here = { id: entryId(to), path: to.pathname };
   const rule = from ? scrollRule(action, from.path, here.path) : "return";
-  // The same page under a rewritten address (a search being typed): nothing moves, and a return
-  // that is still under way goes on.
-  if (action === "REPLACE" && rule === "stay") return;
+  // The same page under a rewritten address (a search being typed, a planet's name in place of its
+  // number): nothing moves, and a return or a wait for the heading that is under way goes on.
+  if (action === "REPLACE" && (rule === "stay" || to.state?.samePage)) return;
 
   if (from) left.set(from.id, target ?? lastY);
   else recall(here.id);

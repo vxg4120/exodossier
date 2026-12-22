@@ -1,35 +1,101 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { StaticRouter } from "react-router-dom/server";
-import { Results } from "../views/Search";
+import { describe, expect, it, vi } from "vitest";
+import type { SearchResult } from "../api/types";
+import { Results, Search } from "../views/Search";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const planet = (n: number): SearchResult => ({
+  candidate_id: n,
+  preferred_id: `HD ${n} b`,
+  target: `HD ${n} b`,
+  host: `HD ${n}`,
+  tic_id: String(n),
+  disposition: "CONFIRMED",
+});
+let hits: SearchResult[] = [];
+vi.mock("../api/client", async (original) => ({
+  ...(await original<object>()),
+  searchTargets: async (q: string) => ({ query: q, count: hits.length, results: hits }),
+}));
 
 const noop = () => {};
 // the server router: the example links need a router, and this one has no layout effect to warn about
 const render = (el: JSX.Element) => renderToStaticMarkup(<StaticRouter location="/search">{el}</StaticRouter>);
+const show = (results: SearchResult[], query = "HD") =>
+  render(<Results query={query} loading={false} error={null} results={results} reload={noop} />);
+const links = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
 
 /** The result list's three non-list states. A failed search offers its own Retry: retyping the
     same query does not re-run the hook, so without the button the visitor had no way back. */
 describe("Search results", () => {
   it("offers a retry when the search failed", () => {
     const html = render(
-      <Results query="TOI" loading={false} error="Failed to fetch" results={[]} onPick={noop} reload={noop} />,
+      <Results query="TOI" loading={false} error="Failed to fetch" results={[]} reload={noop} />,
     );
     expect(html).toContain("Signal lost");
     expect(html).toContain(">Retry<");
   });
-  it("echoes the query and restores the examples when nothing matches", () => {
-    const html = render(
-      <Results query="zzzzqqq" loading={false} error={null} results={[]} onPick={noop} reload={noop} />,
-    );
+  it("echoes the query, says how a name and a number are written, and restores the examples when nothing matches", () => {
+    const html = show([], "zzzzqqq");
     expect(html).toContain("No matches for");
     expect(html).toContain('<q class="state__q">zzzzqqq</q>');
+    expect(html).toContain("Kepler-452 b");
+    expect(html).toContain("TIC 278892590");
     expect(html).toContain('class="example-list"');
   });
   it("shows the examples alone before anything is typed", () => {
-    const html = render(
-      <Results query="" loading={false} error={null} results={[]} onPick={noop} reload={noop} />,
-    );
+    const html = show([], "");
     expect(html).toContain("Try an example");
     expect(html).not.toContain("No matches");
+  });
+
+  it("links each planet by the address that outlives the nightly renumbering", () => {
+    const twin = { ...planet(3), target: "Kepler-9 b", preferred_id: "K00377.01" };
+    const older = { ...planet(4), preferred_id: undefined };
+    expect(links(show([planet(1), twin, older]))).toEqual([
+      "/target/HD%201%20b",
+      "/target/K00377.01",
+      "/target/HD%204%20b",
+    ]);
+  });
+});
+
+it("names a star once when its TIC number is its only name", () => {
+  const html = show([{ ...planet(154926644), target: "TOI 7000.01", host: "TIC 154926644" }], "TOI-700");
+  expect(html.match(/TIC 154926644/g)).toHaveLength(1);
+  expect(show([planet(1)])).toContain("TIC 1<");
+});
+
+/** Every archive agrees on TOI-1836 b, which the example "disposition fight" used to open. That the
+    claims behind the examples are real is checked on the built catalog (tests/test_finding_planets.py). */
+it("offers examples that open the planet they tell about", () => {
+  const html = show([], "");
+  expect(links(html)).toContain("/target/TOI-1836%20c");
+  expect(links(html)).not.toContain("/target/TOI-1836");
+  for (const [, href, name] of html.matchAll(/href="\/target\/([^"]+)">([^<]+) · /g)) {
+    expect(decodeURIComponent(href)).toBe(name);
+  }
+  expect(html).not.toMatch(/[—→]/);
+});
+
+describe("the count", () => {
+  it.each([
+    [1, "1 planet"],
+    [7, "7 planets"],
+    [50, "first 50 planets · narrow the search"],
+  ])("of %i hits says how many planets there are", async (n, words) => {
+    hits = Array.from({ length: n }, (_, i) => planet(i + 1));
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () => root.render(<MemoryRouter initialEntries={["/search?q=HD"]}><Search /></MemoryRouter>));
+    expect(host.querySelector(".panel__meta")!.textContent).toBe(words);
+    expect(host.querySelectorAll("a.result-row")).toHaveLength(n);
+    await act(async () => root.unmount());
   });
 });

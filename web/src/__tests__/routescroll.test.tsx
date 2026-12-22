@@ -5,7 +5,7 @@ import { Link, MemoryRouter, useNavigate, useParams, type NavigateFunction } fro
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { useApi } from "../hooks/useApi";
-import { scrollRule } from "../hooks/useRouteScroll";
+import { SAME_PAGE, scrollRule } from "../hooks/useRouteScroll";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -302,6 +302,24 @@ describe("the window across navigations", () => {
     };
     expect(await leaveAndLoad("reload")).toBe(3_600);
     expect(await leaveAndLoad("navigate")).toBe(0);
+  });
+
+  // a dossier takes the planet's own address once it has arrived (useTarget)
+  it("goes on with a return when the page gets another address on the way", async () => {
+    await mount(["/target/a"]);
+    await answer();
+    await scrollBy(900);
+    await follow("all conflicts");
+    await navigate(-1);
+    expect(window.scrollY).toBe(0); // the planet is still loading
+    await act(async () => go("/target/A", { replace: true, state: SAME_PAGE }));
+    await answer();
+    expect(window.scrollY).toBe(900);
+    // and the place is kept under the new address
+    await follow("all conflicts");
+    await navigate(-1);
+    await answer();
+    expect(window.scrollY).toBe(900);
   });
 
   it("takes the scroll over from the browser", async () => {

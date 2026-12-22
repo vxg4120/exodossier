@@ -1,8 +1,9 @@
 import { useMemo, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
-import { getFamousPlanets, getTarget } from "../api/client";
+import { getFamousPlanets } from "../api/client";
 import type { FamousPlanet, Identifier, Sibling, TargetDetail } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { useTarget } from "../hooks/useTarget";
 import { DASH } from "../lib/format";
 import { archiveLinks } from "../lib/archives";
 import { attributeLabel } from "../lib/attributes";
@@ -10,6 +11,7 @@ import { onlySource, severalSolutions } from "../lib/claims";
 import { claimsCsv, csvName, downloadCsv } from "../lib/claimsCsv";
 import { dispositionMeta, sourceName } from "../lib/dispositions";
 import { famousEntry } from "../lib/famous";
+import { planetPath } from "../lib/planetLink";
 import { discoveredLine, lightYears } from "../lib/roman";
 import { isDrawn, StripKey } from "../components/ClaimStrip";
 import { Panel } from "../components/Panel";
@@ -57,7 +59,7 @@ export function followupHref(
 
 export function Target() {
   const { id = "" } = useParams<{ id: string }>();
-  const detail = useApi<TargetDetail>(() => getTarget(id), [id]);
+  const detail = useTarget(id);
   // only for the link back to /planets: a failed or slow list leaves the dossier as it was
   const famous = useApi(() => getFamousPlanets(), []);
 
@@ -103,10 +105,6 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
           <Link to="/search" className="hint back-link">
             ‹ Search
           </Link>
-          <span className="hint" aria-hidden="true">
-            ·
-          </span>
-          <span className="hint">candidate #{candidate.candidate_id}</span>
           {famous ? (
             <>
               <span className="hint" aria-hidden="true">
@@ -205,9 +203,13 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
       </Panel>
 
       {detail.roman ? (
-        // by name: the candidate's number changes with every nightly rebuild, and a page left open
+        // not by the candidate's number: it changes with every nightly rebuild, and a page left open
         // over one would list the files of another star
-        <RomanPanel ident={candidate.name} star={star.name} coverage={detail.roman} />
+        <RomanPanel
+          ident={candidate.preferred_id ?? candidate.name}
+          star={star.name}
+          coverage={detail.roman}
+        />
       ) : null}
 
       <Panel
@@ -251,7 +253,7 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
       {(detail.same_signal ?? []).map((s) => (
         <p className="footnote" key={s.candidate_id}>
           Same signal, also listed as{" "}
-          <Link to={`/target/${encodeURIComponent(s.name)}`}>{s.name}</Link>
+          <Link to={planetPath(s, s.name)}>{s.name}</Link>
           {s.tic_id ? ` (TIC ${s.tic_id})` : ""}
           {s.disposition ? `: ${dispositionMeta(s.disposition).label.toLowerCase()}` : ""}
         </p>
@@ -264,7 +266,7 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
           flush
         >
           {detail.sibling_candidates.map((s) => (
-            <Link key={s.candidate_id} to={`/target/${s.candidate_id}`} className="assert-line">
+            <Link key={s.candidate_id} to={planetPath(s, s.name)} className="assert-line">
               <span className="assert-val mono-hi">{s.name}</span>
               <DispositionBadge disposition={s.disposition} />
             </Link>

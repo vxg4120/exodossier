@@ -15,6 +15,7 @@ import { fmtInt, fmtNum } from "../lib/format";
 import { plural } from "../lib/stories";
 import { CONFLICT_TABS, dramaticCounterpart, type ConflictTab } from "../lib/conflicts";
 import { dispositionMeta } from "../lib/dispositions";
+import { planetPath } from "../lib/planetLink";
 import { Panel } from "../components/Panel";
 import { DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
 import { DispositionBadge } from "../components/DispositionBadge";
@@ -44,7 +45,7 @@ export function Conflicts() {
     { keep: true, keepKey: tab.key },
   );
   const counts = stats.data?.conflicts;
-  const open = (r: ConflictRow) => navigate(`/target/${r.candidate_id}`);
+  const open = (r: ConflictRow) => navigate(planetPath(r, r.target));
 
   // on a phone the strip of tabs scrolls, and a link can open one that stands past its edge
   const strip = useRef<HTMLDivElement>(null);
@@ -267,7 +268,7 @@ function BySourceRanges({ rows }: { rows: BySourceRange[] }) {
     be opened in a new tab and a screen reader hears where the row goes. */
 function TargetLink({ row }: { row: ConflictRow }) {
   return (
-    <Link to={`/target/${row.candidate_id}`} className="mono-hi" onClick={(e) => e.stopPropagation()}>
+    <Link to={planetPath(row, row.target)} className="mono-hi" onClick={(e) => e.stopPropagation()}>
       {row.target}
     </Link>
   );

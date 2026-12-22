@@ -31,6 +31,9 @@ export interface Stats {
 
 export interface SearchResult {
   candidate_id: number;
+  /** The planet's own name or number, which outlives the nightly renumbering of candidate_id.
+      Link with it, through planetPath. An older API leaves it out. */
+  preferred_id?: string | null;
   target: string;
   host: string;
   tic_id: string | null;
@@ -89,6 +92,7 @@ export interface AttributeGroup {
 
 export interface Sibling {
   candidate_id: number;
+  preferred_id?: string | null;
   name: string;
   disposition: string | null;
 }
@@ -103,6 +107,7 @@ export interface Discovery {
 /** A candidate on another star within 2 arcseconds with the same period: one dip, listed twice. */
 export interface SameSignal {
   candidate_id: number;
+  preferred_id?: string | null;
   name: string;
   tic_id: string | null;
   disposition: string | null;
@@ -125,6 +130,7 @@ export interface RomanCoverage {
 export interface TargetDetail {
   candidate: {
     candidate_id: number;
+    preferred_id?: string | null;
     name: string;
     disposition: string | null;
     period_days: number | null;
@@ -173,6 +179,7 @@ export interface BySourceRange {
 
 export interface ConflictRow {
   candidate_id: number;
+  preferred_id?: string | null;
   target: string;
   host: string;
   tic_id: string | null;
@@ -275,6 +282,7 @@ export interface LightcurveRow {
   target_id: number;
   /** The candidate this TOI resolves to in the current graph; null when it no longer resolves. */
   candidate_id: number | null;
+  preferred_id?: string | null;
   name: string;
   host: string | null;
   tic_id: string;
@@ -501,6 +509,7 @@ export interface RomanTarget {
   n_programs: number;
   candidates: {
     candidate_id: number;
+    preferred_id?: string | null;
     name: string;
     disposition: string | null;
     method: string | null;

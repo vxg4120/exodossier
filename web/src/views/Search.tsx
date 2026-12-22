@@ -1,28 +1,30 @@
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { searchTargets } from "../api/client";
 import type { SearchResult } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
 import { useSearchBox } from "../hooks/useSearchBox";
-import { fmtInt } from "../lib/format";
+import { planetPath } from "../lib/planetLink";
+import { plural } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { DispositionBadge } from "../components/DispositionBadge";
 import { EmptyState, ErrorState, Loading } from "../components/States";
 
-/** The API answers at most this many hits (api/routers/search.py), with no total. */
+/** The API answers at most this many planets (api/routers/search.py), with no total. */
 const SEARCH_CAP = 50;
 const LIST = { limit: SEARCH_CAP };
 
+/* Each says what sources that count disagree about today, checked claim by claim. The rebuild can
+   settle one: tests/test_finding_planets.py reads them against a built catalog. */
 const EXAMPLES = [
-  { q: "K2-52", label: "K2-52 · Teff conflict (3260 K vs 7147 K)" },
-  { q: "Kepler-1517 b", label: "Kepler-1517 b · FALSE POSITIVE vs CONFIRMED" },
-  { q: "TOI-1836", label: "TOI-1836 · disposition fight" },
-  { q: "Kepler-444 e", label: "Kepler-444 e · radius conflict (0.5 vs 86.5 Earth radii)" },
-  { q: "55 Cnc", label: "55 Cnc · a bright multi-planet host" },
+  { planet: "TOI-1836 c", about: "FALSE POSITIVE vs CONFIRMED" },
+  { planet: "Kepler-1517 b", about: "confirmed by Kepler, a false positive to TESS" },
+  { planet: "55 Cnc e", about: "a year of 18 hours or of 2.8 days" },
+  { planet: "Kepler-444 e", about: "0.5 or 86.5 times Earth’s radius" },
+  { planet: "K2-52 b", about: "a host star at 3,260 K or at 7,147 K" },
 ];
 
 export function Search() {
-  const navigate = useNavigate();
   const list = useListParams(LIST);
   const [query, setQuery] = useSearchBox(list.q, list.search);
 
@@ -37,9 +39,9 @@ export function Search() {
         <div>
           <h1 className="vhead__title">Search</h1>
           <p className="vhead__desc">
-            Resolve any star or candidate by TIC, TOI, CTOI, KOI, planet name or host name. A host
-            match returns every candidate in the system. Pick a result to open its full provenance —
-            the crosswalk and the who-says-what table.
+            Find a planet or a candidate by its name, by its star, or by a TOI, CTOI, KOI, TIC or KIC
+            number. A star finds every planet and candidate it hosts. Each result opens a page with
+            all the names it goes by and what every source says about it.
           </p>
         </div>
       </header>
@@ -53,7 +55,7 @@ export function Search() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="e.g. TRAPPIST-1, TOI-1836, Kepler-1517 b, K03728.01, TIC 278892590"
-          aria-label="Search stars and candidates"
+          aria-label="Search planets, candidates and stars"
           autoComplete="off"
           spellCheck={false}
         />
@@ -64,8 +66,8 @@ export function Search() {
         meta={
           search.data
             ? search.data.count >= SEARCH_CAP
-              ? `first ${fmtInt(SEARCH_CAP)} hits · narrow the search`
-              : `${fmtInt(search.data.count)} hits`
+              ? `first ${SEARCH_CAP} planets · narrow the search`
+              : plural(search.data.count, "planet", "planets")
             : undefined
         }
         flush
@@ -75,7 +77,6 @@ export function Search() {
           loading={search.loading}
           error={search.error}
           results={search.data?.results ?? []}
-          onPick={(id) => navigate(`/target/${id}`)}
           reload={search.reload}
         />
       </Panel>
@@ -89,8 +90,10 @@ function Examples() {
       <span className="label">Try an example</span>
       <ul className="example-list">
         {EXAMPLES.map((e) => (
-          <li key={e.q}>
-            <Link to={`/target/${encodeURIComponent(e.q)}`}>{e.label}</Link>
+          <li key={e.planet}>
+            <Link to={planetPath(e.planet)}>
+              {e.planet} · {e.about}
+            </Link>
           </li>
         ))}
       </ul>
@@ -104,14 +107,12 @@ export function Results({
   loading,
   error,
   results,
-  onPick,
   reload,
 }: {
   query: string;
   loading: boolean;
   error: string | null;
   results: SearchResult[];
-  onPick: (id: number) => void;
   /** Re-runs the search: retyping the same query does not, so the error state offers it. */
   reload: () => void;
 }) {
@@ -119,8 +120,8 @@ export function Results({
   if (error) return <ErrorState message={error} onRetry={reload} />;
   if (loading) return <Loading label="Searching" rows={4} />;
   if (results.length === 0)
-    // Echo the query (in its own case: the title is uppercased), say which forms resolve, and put
-    // the examples back — the placeholder that listed them is gone once something is typed.
+    // Echo the query (in its own case: the title is uppercased), say how a name and a number are
+    // written, and put the examples back: the placeholder that listed some is gone by now.
     return (
       <>
         <EmptyState
@@ -129,7 +130,7 @@ export function Results({
               No matches for <q className="state__q">{query}</q>
             </>
           }
-          message="Search takes a TIC, TOI, CTOI or KOI number, a planet name or a host name — e.g. TIC 278892590, TOI-1836, K03728.01, Kepler-1517 b or TRAPPIST-1."
+          message="Write a planet as its star’s name and a letter, like Kepler-452 b, and a number with its catalog in front, like TIC 278892590. Capitals, blanks and hyphens make no difference."
         />
         <Examples />
       </>
@@ -139,11 +140,12 @@ export function Results({
     <ul className="results">
       {results.map((r) => (
         <li key={r.candidate_id}>
-          <button className="result-row" onClick={() => onPick(r.candidate_id)}>
+          <Link to={planetPath(r, r.target)} className="result-row">
             <span className="result-row__name">{r.target}</span>
             <span className="result-row__meta">
               <span className="muted">{r.host}</span>
-              {r.tic_id ? (
+              {/* most hosts of a candidate have no other name than their TIC number */}
+              {r.tic_id && r.host !== `TIC ${r.tic_id}` ? (
                 <>
                   {" · "}
                   <span className="num">TIC {r.tic_id}</span>
@@ -151,7 +153,7 @@ export function Results({
               ) : null}
             </span>
             <DispositionBadge disposition={r.disposition} />
-          </button>
+          </Link>
         </li>
       ))}
     </ul>

@@ -12,6 +12,7 @@ import {
 } from "../api/twoskies";
 import { useApi } from "../hooks/useApi";
 import { compact, fmtDateTime, fmtInt } from "../lib/format";
+import { planetPath } from "../lib/planetLink";
 import {
   altitude,
   culmination,
@@ -633,7 +634,7 @@ export function FollowUp() {
                     <>
                       {" "}
                       ·{" "}
-                      <Link to={`/target/${current.candidate_id}`} className="hint">
+                      <Link to={planetPath(current, current.candidate)} className="hint">
                         view dossier ›
                       </Link>
                     </>

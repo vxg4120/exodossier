@@ -9,6 +9,7 @@ import type {
 import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
 import { fmtDate, fmtInt, fmtNum } from "../lib/format";
+import { planetPath } from "../lib/planetLink";
 import { Panel } from "../components/Panel";
 import { Cell, DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
 import { StatTile } from "../components/StatTile";
@@ -83,7 +84,7 @@ export function Lightcurves() {
     { keep: true, keepKey: cohort },
   );
   // A TOI the current graph no longer resolves has no target page to open (see isLinkable below).
-  const open = (r: LightcurveRow) => navigate(`/target/${r.candidate_id}`);
+  const open = (r: LightcurveRow) => navigate(planetPath(r, r.name));
 
   return (
     <div className="view fadein">
@@ -260,7 +261,7 @@ const COLUMNS: Column<LightcurveRow>[] = [
     render: (r) => (
       <span>
         {r.candidate_id !== null ? (
-          <Link to={`/target/${r.candidate_id}`} className="mono-hi" onClick={(e) => e.stopPropagation()}>
+          <Link to={planetPath(r, r.name)} className="mono-hi" onClick={(e) => e.stopPropagation()}>
             {r.name}
           </Link>
         ) : (

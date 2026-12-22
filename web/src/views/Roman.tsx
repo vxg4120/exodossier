@@ -12,6 +12,7 @@ import type {
 import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
 import { DASH, fmtDate, fmtInt } from "../lib/format";
+import { planetPath } from "../lib/planetLink";
 import { dateSpan, exposureTime, milestoneWhen, overlapSentence, share } from "../lib/roman";
 import { fmtDay, plural } from "../lib/stories";
 import { DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
@@ -114,10 +115,6 @@ export function RomanPage({ s }: { s: RomanSummary }) {
   );
 }
 
-/** By name: the graph's own numbers change with every nightly rebuild, and a page left open over
-    one would send its visitor to another star. */
-const targetHref = (name: string) => `/target/${encodeURIComponent(name)}`;
-
 function Discoveries({ s }: { s: RomanSummary }) {
   return (
     <Panel
@@ -126,7 +123,7 @@ function Discoveries({ s }: { s: RomanSummary }) {
       flush
     >
       {s.discoveries.map((d) => (
-        <Link key={d.name} to={targetHref(d.name)} className="assert-line">
+        <Link key={d.name} to={planetPath(d.name)} className="assert-line">
           <span className="assert-val mono-hi">{d.name}</span>
           <span className="hint">{[d.method, d.year].filter(Boolean).join(", ")}</span>
         </Link>
@@ -328,7 +325,7 @@ const STAR_COLUMNS: Column<RomanTarget>[] = [
     key: "host",
     header: "Star",
     render: (r) => (
-      <Link to={targetHref(r.candidates[0].name)} className="mono-hi">
+      <Link to={planetPath(r.candidates[0], r.candidates[0].name)} className="mono-hi">
         {r.host}
       </Link>
     ),
@@ -358,7 +355,7 @@ function Planets({ row }: { row: RomanTarget }) {
     <span className="inline">
       {row.candidates.slice(0, PLANETS_SHOWN).map((c) => (
         <span className="inline" key={c.candidate_id}>
-          <Link to={targetHref(c.name)} className="mono-hi">
+          <Link to={planetPath(c, c.name)} className="mono-hi">
             {c.name}
           </Link>
           <DispositionBadge disposition={c.disposition} />
@@ -392,7 +389,7 @@ function SmallPrint({ s }: { s: RomanSummary }) {
         <Note lead="The coronagraph is left out.">
           Roman also carries an instrument that blocks a star&rsquo;s light to photograph the planets
           around it. Its files are not counted here, though some of its first observations were of{" "}
-          <Link to={targetHref("11 UMi b")}>11 UMi</Link>, a star with a planet in this catalog. That
+          <Link to={planetPath("11 UMi b")}>11 UMi</Link>, a star with a planet in this catalog. That
           planet orbits far too close to its star to be photographed this way.
         </Note>
         {s.spacecraft_url ? (

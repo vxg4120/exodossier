@@ -3,6 +3,9 @@ every address, and the address that every list gives with the planets it names.
 
 How a typed text is read is tests/test_spellings.py, without a database."""
 
+import re
+from pathlib import Path
+
 import pytest
 from psycopg.rows import dict_row
 
@@ -298,3 +301,35 @@ def test_a_request_does_not_wait_for_postgres_to_compile_its_queries():
     A connection lives for one request, so the next one paid the same again."""
     with bounded_db() as db:
         assert db.execute("SHOW jit").fetchone()["jit"] == "off"
+
+
+# ---- the built catalog ------------------------------------------------------------------------
+
+
+@pytest.mark.graph
+def test_the_examples_on_the_search_page_are_real_disagreements(db_conn):
+    """Each names a planet and what is said of it. The two values it quotes must both count."""
+    quoted = {
+        "TOI-1836 c": ("disposition", "FP", "CONFIRMED"),
+        "Kepler-1517 b": ("disposition", "FP", "CONFIRMED"),
+        "55 Cnc e": ("period_days", 0.7365, 2.8),  # 0.7365 days are 17.7 hours
+        "Kepler-444 e": ("planet_radius_re", 0.5, 86.5),
+        "K2-52 b": ("teff_k", 3260, 7147),
+    }
+    page = (Path(__file__).resolve().parent.parent / "web/src/views/Search.tsx").read_text()
+    assert re.findall(r'\{ planet: "([^"]+)", about: ', page) == list(quoted)
+    db_conn.row_factory = dict_row
+    by_source = {}
+    for planet, (attribute, *values) in quoted.items():
+        dossier = queries.resolve_target(db_conn, planet)
+        assert dossier["candidate"]["name"] == planet
+        assert attribute in dossier["conflict_attributes"], planet
+        said = next(a for a in dossier["attributes"] if a["attribute"] == attribute)["assertions"]
+        by_source[planet] = {a["source"]: a["value"] for a in said}
+        counted = [a["value"] for a in said if a["set_aside"] is None]
+        for value in values:
+            assert any(c == value if isinstance(value, str) else
+                       float(c) == pytest.approx(value, rel=0.005) for c in counted), planet
+    # "confirmed by Kepler, a false positive to TESS"
+    said = by_source["Kepler-1517 b"]
+    assert (said["koi"], said["nea_toi"]) == ("CONFIRMED", "FP")

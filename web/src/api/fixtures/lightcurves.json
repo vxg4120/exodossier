@@ -85,6 +85,7 @@
   {
    "target_id": 100,
    "candidate_id": 12326,
+   "preferred_id": "55 Cnc e",
    "name": "55 Cnc e",
    "host": "55 Cnc",
    "tic_id": "332064670",
@@ -120,6 +121,7 @@
   {
    "target_id": 101,
    "candidate_id": 7745,
+   "preferred_id": "TOI-1836 b",
    "name": "TOI-1836 b",
    "host": "TOI-1836",
    "tic_id": "207468071",
@@ -155,6 +157,7 @@
   {
    "target_id": 102,
    "candidate_id": 15446,
+   "preferred_id": "AU Mic b",
    "name": "AU Mic b",
    "host": "AU Mic",
    "tic_id": "441420236",
@@ -183,6 +186,7 @@
   {
    "target_id": 103,
    "candidate_id": 10589,
+   "preferred_id": "TRAPPIST-1 b",
    "name": "TRAPPIST-1 b",
    "host": "TRAPPIST-1",
    "tic_id": "278892590",
@@ -218,6 +222,7 @@
   {
    "target_id": 104,
    "candidate_id": 2008,
+   "preferred_id": "HD 106315 b",
    "name": "HD 106315 b",
    "host": "HD 106315",
    "tic_id": "56815340",
@@ -253,6 +258,7 @@
   {
    "target_id": 105,
    "candidate_id": 16218,
+   "preferred_id": "ZTF J1230-2655 b",
    "name": "ZTF J1230-2655 b",
    "host": "ZTF J1230-2655",
    "tic_id": "951438622",
@@ -288,6 +294,7 @@
   {
    "target_id": 106,
    "candidate_id": 14716,
+   "preferred_id": "K2-289 b",
    "name": "K2-289 b",
    "host": "K2-289",
    "tic_id": "413753029",
@@ -323,6 +330,7 @@
   {
    "target_id": 107,
    "candidate_id": 7746,
+   "preferred_id": "TOI-1836 c",
    "name": "TOI-1836 c",
    "host": "TOI-1836",
    "tic_id": "207468071",
@@ -358,6 +366,7 @@
   {
    "target_id": 108,
    "candidate_id": 5847,
+   "preferred_id": "Kepler-1517 b",
    "name": "Kepler-1517 b",
    "host": "Kepler-1517",
    "tic_id": "158555987",
@@ -393,6 +402,7 @@
   {
    "target_id": 109,
    "candidate_id": 5711,
+   "preferred_id": "Kepler-404 b",
    "name": "Kepler-404 b",
    "host": "Kepler-404",
    "tic_id": "158268972",
@@ -428,6 +438,7 @@
   {
    "target_id": 110,
    "candidate_id": 5712,
+   "preferred_id": "Kepler-404 c",
    "name": "Kepler-404 c",
    "host": "Kepler-404",
    "tic_id": "158268972",
@@ -463,6 +474,7 @@
   {
    "target_id": 111,
    "candidate_id": 6006,
+   "preferred_id": "Kepler-1512 b",
    "name": "Kepler-1512 b",
    "host": "Kepler-1512",
    "tic_id": "158989438",
@@ -498,6 +510,7 @@
   {
    "target_id": 112,
    "candidate_id": 4239,
+   "preferred_id": "Kepler-1946 b",
    "name": "Kepler-1946 b",
    "host": "Kepler-1946",
    "tic_id": "123451321",
@@ -533,6 +546,7 @@
   {
    "target_id": 113,
    "candidate_id": 4665,
+   "preferred_id": "Kepler-1649 b",
    "name": "Kepler-1649 b",
    "host": "Kepler-1649",
    "tic_id": "137558813",
@@ -561,6 +575,7 @@
   {
    "target_id": 114,
    "candidate_id": 820,
+   "preferred_id": "TOI-2010 b",
    "name": "TOI-2010 b",
    "host": "TOI-2010",
    "tic_id": "26547036",
@@ -603,6 +618,7 @@
   {
    "target_id": 115,
    "candidate_id": 1656,
+   "preferred_id": "KOI K07378.02",
    "name": "KOI K07378.02",
    "host": "Kepler-1999",
    "tic_id": "48131702",
@@ -645,6 +661,7 @@
   {
    "target_id": 116,
    "candidate_id": 13654,
+   "preferred_id": "Kepler-230 b",
    "name": "Kepler-230 b",
    "host": "Kepler-230",
    "tic_id": "377782363",
@@ -687,6 +704,7 @@
   {
    "target_id": 117,
    "candidate_id": 12324,
+   "preferred_id": "55 Cnc c",
    "name": "55 Cnc c",
    "host": "55 Cnc",
    "tic_id": "332064670",
@@ -729,6 +747,7 @@
   {
    "target_id": 118,
    "candidate_id": 15449,
+   "preferred_id": "AU Mic e",
    "name": "AU Mic e",
    "host": "AU Mic",
    "tic_id": "441420236",
@@ -771,6 +790,7 @@
   {
    "target_id": 119,
    "candidate_id": 819,
+   "preferred_id": "CTOI 26547036.01",
    "name": "CTOI 26547036.01",
    "host": "TOI-2010",
    "tic_id": "26547036",

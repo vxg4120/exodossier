@@ -3,6 +3,7 @@
   "targets": [
    {
     "candidate_id": 10589,
+    "preferred_id": "TRAPPIST-1 b",
     "candidate": "TRAPPIST-1 b",
     "host": "TRAPPIST-1",
     "tic_id": "278892590",
@@ -15,6 +16,7 @@
    },
    {
     "candidate_id": 12323,
+    "preferred_id": "55 Cnc b",
     "candidate": "55 Cnc b",
     "host": "55 Cnc",
     "tic_id": "332064670",
@@ -27,6 +29,7 @@
    },
    {
     "candidate_id": 15446,
+    "preferred_id": "AU Mic b",
     "candidate": "AU Mic b",
     "host": "AU Mic",
     "tic_id": "441420236",
@@ -39,6 +42,7 @@
    },
    {
     "candidate_id": 5847,
+    "preferred_id": "Kepler-1517 b",
     "candidate": "Kepler-1517 b",
     "host": "Kepler-1517",
     "tic_id": "158555987",
@@ -51,6 +55,7 @@
    },
    {
     "candidate_id": 7746,
+    "preferred_id": "TOI-1836 c",
     "candidate": "TOI-1836 c",
     "host": "TOI-1836",
     "tic_id": "207468071",
