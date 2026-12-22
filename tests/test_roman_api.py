@@ -2,6 +2,7 @@
 the end of the nightly rebuild, api/roman.py, the dossier, the page heads and the sitemap."""
 
 import datetime as dt
+import json
 import warnings
 
 warnings.filterwarnings("ignore", message=r"Using `httpx`")
@@ -386,6 +387,20 @@ def test_a_request_the_list_cannot_answer_is_refused(client):
                    {"offset": 1_000_001}):
         assert client.get("/api/roman/targets", params=params).status_code == 422, params
     assert client.get("/api/target/no-such-planet/roman").status_code == 404
+
+
+def test_the_map_is_answered_ready_made(monkeypatch):
+    """FastAPI looks at every value of a plain answer, on the event loop. The map has some 46,000:
+    that was 56 of its 66 ms, and every other request waited for them."""
+    from fastapi.responses import JSONResponse
+
+    from api.routers.roman import get_roman_sky
+
+    sky = {"fields": [{"key": "bulge", "stars": [["TEST-1", 1.5, -2, 0]]}]}
+    monkeypatch.setattr(roman, "cached_sky", lambda: sky)
+    answer = get_roman_sky()
+    assert isinstance(answer, JSONResponse)
+    assert json.loads(answer.body) == sky
 
 
 def test_without_a_database_the_page_is_told_so(monkeypatch):
