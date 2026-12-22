@@ -358,6 +358,11 @@ _ROW = {
     "distance_pc": "Distance (parsecs)",
 }
 
+# A planet found one of these ways was seen beside its star, or bent light there: the Archive's
+# column for the size of an orbit then holds how far apart the two are on the sky (its definition of
+# pl_orbsmax). The page says the same (web/src/lib/attributes.ts).
+_SEEN_BESIDE_THE_STAR = ("Microlensing", "Imaging")
+
 # the kinds of value a cell can hold, in the order it lists them: qualifier -> its words around
 # one value, and around several
 _CELL_KIND: dict[str | None, tuple[str, str]] = {
@@ -438,11 +443,11 @@ def _spread(items: list[dict]) -> tuple[str, int]:
     return text, len({v for v, _r in numeric}) + len(other)
 
 
-def _numeric_cell(attribute: str, items: list[dict], references: int | None) -> str:
-    """Measured values first, then minimum masses, estimates and limits, each named as what it
-    is, with how many references (ps) or values stand behind the cell. A value that does not count
-    is no end of the range: it is counted beside it, or shown with the reason when it is all there
-    is."""
+def _numeric_cell(items: list[dict], references: int | None, basis: str | None) -> str:
+    """Measured values first, then minimum masses, estimates (from ``basis``) and limits, each named
+    as what it is, with how many references (ps) or values stand behind the cell. A value that does
+    not count is no end of the range: it is counted beside it, or shown with the reason when it is
+    all there is."""
     counted = _counting(items)
     parts, count = [], 0
     for qualifier, words in _CELL_KIND.items():
@@ -450,7 +455,7 @@ def _numeric_cell(attribute: str, items: list[dict], references: int | None) -> 
         if group:
             text, n = _spread(group)
             count += n
-            parts.append(words[n > 1].format(text, basis=_BASIS.get(attribute)))
+            parts.append(words[n > 1].format(text, basis=basis))
     notes = []
     if references and references > 1:
         notes.append(_plural(references, "reference"))
@@ -472,8 +477,13 @@ def archive_table(facts: dict[str, Any]) -> dict[str, Any] | None:
         return None
     sources = [s for s in _COLUMN if any(c["source"] == s for c in claims)]
     refs = facts.get("ps_references") or {}
+    # an estimate comes from the planet's other number, and that mass is often only a minimum
+    basis = _BASIS | ({"planet_radius_re": "minimum mass"}
+                      if facts["qualifiers"].get("planet_mass_me") == "msini" else {})
     rows = []
     for attr, label in _ROW.items():
+        if attr == "semi_major_axis_au" and facts.get("discovery_method") in _SEEN_BESIDE_THE_STAR:
+            label = "Separation from its star (au)"
         per_source = {s: [c for c in claims if c["attribute"] == attr and c["source"] == s]
                       for s in sources}
         if not any(per_source.values()):
@@ -486,7 +496,8 @@ def archive_table(facts: dict[str, Any]) -> dict[str, Any] | None:
             elif attr == "disposition":
                 cells.append(_disposition_cell(items))
             else:
-                cells.append(_numeric_cell(attr, items, refs.get(attr) if s == "ps" else None))
+                cells.append(_numeric_cell(items, refs.get(attr) if s == "ps" else None,
+                                           basis.get(attr)))
         rows.append({"label": label, "cells": cells})
     return {"caption": "What each archive says", "columns": [_COLUMN[s] for s in sources],
             "rows": rows}

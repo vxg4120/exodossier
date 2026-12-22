@@ -5,6 +5,7 @@ import type { FamousPlanet, Identifier, Sibling, TargetDetail } from "../api/typ
 import { useApi } from "../hooks/useApi";
 import { DASH } from "../lib/format";
 import { archiveLinks } from "../lib/archives";
+import { attributeLabel } from "../lib/attributes";
 import { onlySource, severalSolutions } from "../lib/claims";
 import { claimsCsv, csvName, downloadCsv } from "../lib/claimsCsv";
 import { dispositionMeta, sourceName } from "../lib/dispositions";
@@ -182,7 +183,7 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
             Download CSV
           </button>
         </div>
-        <WhoSaysWhat attributes={detail.attributes} />
+        <WhoSaysWhat attributes={detail.attributes} method={detail.discovery?.method} />
         <p className="conflict-headline" style={{ borderTop: "1px solid var(--rule)", borderBottom: "none" }}>
           Highlighted rows are attributes where the catalogs disagree. &ldquo;Resolved&rdquo; is the
           value this site shows first: its pick among the claims, not a verdict.
@@ -277,7 +278,7 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
 /** The figures a visitor looks for first: the planet's, then the star's, then where it is. The
     ones a source rarely gives (mass, orbit size, host mass, distance) appear only when there is
     a value, so a candidate with a bare transit does not open with a row of dashes. */
-function KeyValues({ detail: { candidate, star } }: { detail: TargetDetail }) {
+function KeyValues({ detail: { candidate, star, discovery } }: { detail: TargetDetail }) {
   const planet = (attribute: string, value: number | null | undefined) => (
     <Qualified attribute={attribute} value={value} qualifier={candidate.qualifiers?.[attribute]} />
   );
@@ -292,7 +293,9 @@ function KeyValues({ detail: { candidate, star } }: { detail: TargetDetail }) {
         <KV k="Mass (M⊕)">{planet("planet_mass_me", candidate.planet_mass_me)}</KV>
       ) : null}
       {candidate.semi_major_axis_au != null ? (
-        <KV k="Orbit size (au)">{planet("semi_major_axis_au", candidate.semi_major_axis_au)}</KV>
+        <KV k={`${attributeLabel("semi_major_axis_au", discovery?.method)} (au)`}>
+          {planet("semi_major_axis_au", candidate.semi_major_axis_au)}
+        </KV>
       ) : null}
       <KV k="Host Teff (K)">{host("teff_k", star.teff_k)}</KV>
       <KV k="Host R (R☉)">{host("rstar_rsun", star.rstar_rsun)}</KV>

@@ -122,6 +122,23 @@ def test_the_archive_table_has_a_row_per_attribute_and_a_column_per_source():
     assert rows["Transit depth (ppm)"] == ["", "", "195.6"]
 
 
+def test_an_estimated_radius_names_the_mass_it_comes_from():
+    guess = [{**_claim("planet_radius_re", "pscomppars", "14.2"), "qualifier": "calculated"}]
+    for mass, words in ((None, "mass"), ("msini", "minimum mass")):
+        kinds = {"planet_radius_re": "calculated", **({"planet_mass_me": mass} if mass else {})}
+        t = archive_table(_facts(claims=guess, qualifiers=kinds, ps_references={}))
+        assert t["rows"][0]["cells"] == [f"14.2, estimated from the {words}"]
+
+
+def test_a_planet_seen_beside_its_star_has_a_separation_and_not_an_orbit_size():
+    claims = [_claim("semi_major_axis_au", "pscomppars", "2.6")]
+    for method, label in (("Microlensing", "Separation from its star (au)"),
+                          ("Imaging", "Separation from its star (au)"),
+                          ("Transit", "Orbit size (au)"), (None, "Orbit size (au)")):
+        t = archive_table(_facts(claims=claims, discovery_method=method, ps_references={}))
+        assert t["rows"] == [{"label": label, "cells": ["2.6"]}]
+
+
 def test_a_disposition_cell_keeps_the_sources_word_and_adds_the_canonical_one_when_it_differs():
     t = archive_table(_facts(claims=[_claim("disposition", "exofop_toi", "PC", "CANDIDATE"),
                                      _claim("disposition", "exofop_toi", "FP", "FALSE_POSITIVE")]))

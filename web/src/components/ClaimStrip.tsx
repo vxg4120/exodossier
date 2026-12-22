@@ -125,12 +125,12 @@ function placeEnds(xs: [number, number], texts: [string, string], width: number)
 }
 
 /** The picture in a sentence. */
-function sentence(group: AttributeGroup, strip: Strip): string {
+function sentence(group: AttributeGroup, strip: Strip, method?: string | null): string {
   const dots = strip.lanes.flatMap((l) => l.dots);
   const aside = dots.filter((d) => d.claim.set_aside).length;
   const sources = strip.lanes.length;
   let text =
-    `${attributeLabel(group.attribute)}: ${dots.length} claims by ` +
+    `${attributeLabel(group.attribute, method)}: ${dots.length} claims by ` +
     `${sources === 1 ? "one source" : `${sources} sources`}, from ${fmtNum(strip.low)} to ` +
     `${fmtNum(strip.high)}${unitWords(group.unit)}`;
   if (aside > 0) text += `, ${aside} of them set aside`;
@@ -200,12 +200,12 @@ export function StripKey() {
   );
 }
 
-export function ClaimStrip({ group }: { group: AttributeGroup }) {
+export function ClaimStrip({ group, method }: { group: AttributeGroup; method?: string | null }) {
   const claims = drawn(group);
-  return claims.length > 0 ? <Drawing group={group} claims={claims} /> : null;
+  return claims.length > 0 ? <Drawing group={group} claims={claims} method={method} /> : null;
 }
 
-function Drawing({ group, claims }: { group: AttributeGroup; claims: Numbered[] }) {
+function Drawing({ group, claims, method }: { group: AttributeGroup; claims: Numbered[]; method?: string | null }) {
   const [ref, width] = useWidth<HTMLDivElement>(320);
   const W = Math.max(width, 200);
   const strip = layout(group, claims, W);
@@ -227,7 +227,7 @@ function Drawing({ group, claims }: { group: AttributeGroup; claims: Numbered[] 
         height={height + 16}
         viewBox={`0 0 ${W} ${height + 16}`}
         role="img"
-        aria-label={sentence(group, strip)}
+        aria-label={sentence(group, strip, method)}
       >
         {lanes.map((l) => (
           <line key={l.source} className="story-grid" x1={left} x2={W} y1={l.y + l.height / 2} y2={l.y + l.height / 2} />

@@ -148,6 +148,37 @@ describe("a planet found by microlensing", () => {
   });
 });
 
+describe("how far a planet is from its star", () => {
+  const apart: AttributeGroup = {
+    attribute: "semi_major_axis_au",
+    level: "candidate",
+    unit: "au",
+    kind: "numeric",
+    conflict: false,
+    resolved: 2.6,
+    assertions: [{ source: "ps", value: "2.6", source_ref: null, canonical_disposition: null, observed_at: null }],
+  };
+  const labels = (method: string) => {
+    const detail = planet("TRAPPIST-1 b");
+    const shown = page({
+      ...detail,
+      candidate: { ...detail.candidate, semi_major_axis_au: 2.6 },
+      discovery: { method, year: 2022, facility: "MOA" },
+      attributes: [apart],
+    });
+    return [
+      [...shown.querySelectorAll(".kv__k")].map((k) => k.textContent).find((k) => /au/.test(k!)),
+      shown.querySelector(".claims__attr")!.firstChild!.textContent!.trim(),
+    ];
+  };
+
+  it("is the size of its orbit, or a separation when it was seen beside the star", () => {
+    expect(labels("Transit")).toEqual(["Orbit size (au)", "Orbit size"]);
+    expect(labels("Microlensing")).toEqual(["Separation (au)", "Separation"]);
+    expect(labels("Imaging")).toEqual(["Separation (au)", "Separation"]);
+  });
+});
+
 describe("a planet's page as a whole", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

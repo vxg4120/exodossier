@@ -234,7 +234,7 @@ function Claim({ claim, group }: { claim: SourceClaim; group: AttributeGroup }) 
   );
 }
 
-function AttributeRow({ group }: { group: AttributeGroup }) {
+function AttributeRow({ group, method }: { group: AttributeGroup; method?: string | null }) {
   const claims = summarize(group.assertions);
   const unit = unitLabel(group.unit);
   const notes = group.attribute === "period_days" ? periodNotes(group.assertions, group.resolved) : [];
@@ -243,7 +243,7 @@ function AttributeRow({ group }: { group: AttributeGroup }) {
     // some browsers then stop telling a screen reader that it is one (theme.css)
     <tr role="row" className={group.conflict ? "is-conflict" : undefined}>
       <th role="rowheader" className="claims__attr" scope="row" title={group.attribute}>
-        {attributeLabel(group.attribute)}
+        {attributeLabel(group.attribute, method)}
         {group.conflict ? (
           <span className="claims__flag" role="img" aria-label="sources disagree" title="sources disagree" />
         ) : null}
@@ -265,7 +265,7 @@ function AttributeRow({ group }: { group: AttributeGroup }) {
       </td>
       <td role="cell" className={`claims__said${group.conflict ? " is-conflict" : ""}`}>
         <div className="claims__split">
-          <ClaimStrip group={group} />
+          <ClaimStrip group={group} method={method} />
           <div>
             {claims.map((c) => (
               <Claim key={c.source} claim={c} group={group} />
@@ -282,7 +282,8 @@ function AttributeRow({ group }: { group: AttributeGroup }) {
   );
 }
 
-export function WhoSaysWhat({ attributes }: { attributes: AttributeGroup[] }) {
+/** `method` is how the planet was discovered, which decides what one of the numbers is. */
+export function WhoSaysWhat({ attributes, method }: { attributes: AttributeGroup[]; method?: string | null }) {
   return (
     <div className="table-wrap">
       <table className="claims" role="table">
@@ -295,7 +296,7 @@ export function WhoSaysWhat({ attributes }: { attributes: AttributeGroup[] }) {
         </thead>
         <tbody role="rowgroup">
           {attributes.map((g) => (
-            <AttributeRow key={g.attribute} group={g} />
+            <AttributeRow key={g.attribute} group={g} method={method} />
           ))}
         </tbody>
       </table>

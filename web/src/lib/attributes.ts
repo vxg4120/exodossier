@@ -31,7 +31,14 @@ const UNITS: Record<string, string> = {
   days: "d",
 };
 
-export function attributeLabel(attribute: string): string {
+/* A planet found one of these ways was seen beside its star, or bent light there: the Archive's
+   column for the size of an orbit then holds how far apart the two are on the sky. The served page
+   says the same (api/entity_head.py). */
+const SEEN_BESIDE_THE_STAR = new Set(["Microlensing", "Imaging"]);
+
+/** The reader-facing name of an attribute; `method` is how the planet was discovered. */
+export function attributeLabel(attribute: string, method?: string | null): string {
+  if (attribute === "semi_major_axis_au" && method && SEEN_BESIDE_THE_STAR.has(method)) return "Separation";
   return LABELS[attribute] ?? attribute;
 }
 

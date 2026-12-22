@@ -6,8 +6,12 @@ import type { Qualifier } from "../api/types";
 import { DASH, fmtNum } from "./format";
 
 /* the Archive's composite table fills a missing radius from the mass and a missing mass from the
-   radius; nothing else in the graph is estimated */
-const BASIS: Record<string, string> = { planet_radius_re: "mass", planet_mass_me: "radius" };
+   radius; nothing else in the graph is estimated. For more than half of the radii the mass is only
+   a minimum. */
+const BASIS: Record<string, string> = {
+  planet_radius_re: "mass, or from its minimum mass where only that is known",
+  planet_mass_me: "radius",
+};
 
 const SIGN: Partial<Record<Qualifier, string>> = { upper_limit: "< ", lower_limit: "> " };
 
