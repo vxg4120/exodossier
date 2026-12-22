@@ -5,11 +5,11 @@ describe("the text over each list", () => {
   it("spells out the words that only an astronomer knows", () => {
     const teff = CONFLICT_TABS.find((t) => t.key === "teff")!;
     expect(teff.headline).toContain("effective temperature (Teff)");
-    for (const t of CONFLICT_TABS) expect(t.headline).not.toMatch(/\bHZ\b|deep-link|corpus/);
+    for (const t of CONFLICT_TABS) expect(t.headline + t.more).not.toMatch(/\bHZ\b|deep-link|corpus/);
   });
   it("says in the same words how far apart the values are, and which row comes first", () => {
     for (const t of CONFLICT_TABS.filter((t) => t.unit)) {
-      expect(t.headline).toMatch(/^The same .* more than \d+% apart between sources, the widest gap first\./);
+      expect(t.headline).toMatch(/^The same .* more than \d+% apart between sources, the widest gap first\.$/);
     }
   });
 });

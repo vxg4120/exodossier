@@ -21,6 +21,7 @@ import { revealActive } from "../lib/revealFocus";
 import { Panel } from "../components/Panel";
 import { DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
 import { DispositionBadge } from "../components/DispositionBadge";
+import { Fold } from "../components/Fold";
 import { Sigma } from "../components/Sigma";
 import { Async, EmptyState } from "../components/States";
 
@@ -61,9 +62,8 @@ export function Conflicts() {
         <div>
           <h1 className="vhead__title">Conflicts</h1>
           <p className="vhead__desc">
-            The browsable corpus of cross-source disagreement — the same star or candidate described
-            differently by ExoFOP, the NASA TOI table, the Kepler KOI table, and the Archive&rsquo;s
-            per-publication and composite tables. Every row deep-links to the full provenance.
+            Where the catalogs contradict each other about one planet or its star. Every row opens a
+            page with everything that each source says about it.
           </p>
         </div>
       </header>
@@ -95,7 +95,11 @@ export function Conflicts() {
           })}
         </div>
 
-        <p className="conflict-headline">{tab.headline}</p>
+        <div className="conflict-headline">
+          <Fold key={tab.key} point={tab.headline}>
+            {tab.more}
+          </Fold>
+        </div>
 
         <div className="listbar">
           <div className="searchbar">

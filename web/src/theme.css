@@ -2241,7 +2241,8 @@ button {
     display: inline-block;
   }
   .claim-list a,
-  .ts-caveat summary {
+  .ts-caveat summary,
+  .conflict-headline summary {
     padding: 10px 0;
   }
   /* the cell truncates with an ellipsis, which cannot shorten an atomic inline: the link
@@ -2413,12 +2414,13 @@ button {
   margin: 3px 0;
   line-height: 1.5;
 }
-/* on a phone each caveat folds out from its point (views/FollowUp) */
+/* on a phone each caveat folds out from its point, as does the text over a list (components/Fold) */
 .ts-caveat li:has(> details) {
   margin-left: -16px;
   list-style: none;
 }
-.ts-caveat summary {
+.ts-caveat summary,
+.conflict-headline summary {
   padding: 5px 0;
   cursor: pointer;
 }

@@ -524,3 +524,6 @@ made in groups and reviewed again. The findings are named by their numbers in th
 - [x] Firefox 162 and WebKitGTK 2.52, which is Safari's engine, for the first time: all pages at 1,280 and
   390 px show the same text as Chromium, without a script error or a sideways scroll, and searching,
   filters, paging, Back, the tour, the fold-outs and a forecast work. A real phone is still to be tried.
+- [x] A phone's keyboard lay over the results of a search, and its "Search" key did nothing: it puts the
+  keyboard away now, on both search fields. The conflict lists begin 140 to 155 px higher on a phone: the
+  introduction is two plain sentences, and the text over each list folds behind its first one.

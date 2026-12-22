@@ -13,7 +13,6 @@ import {
   type TwoSkyTarget,
 } from "../api/twoskies";
 import { useApi, type AsyncState } from "../hooks/useApi";
-import { useMedia } from "../hooks/useMedia";
 import { dispositionMeta } from "../lib/dispositions";
 import {
   fromField,
@@ -45,6 +44,7 @@ import { Panel } from "../components/Panel";
 import { StatTile } from "../components/StatTile";
 import { CongestionHeatmap } from "../components/CongestionHeatmap";
 import { DataTable, type Column } from "../components/DataTable";
+import { Fold } from "../components/Fold";
 import { Async, EmptyState, ErrorState, Loading } from "../components/States";
 
 /** The observatory a target starts on: the first preset it climbs well clear of the horizon at.
@@ -316,28 +316,14 @@ const CAVEATS: { point: string; why: ReactNode }[] = [
   },
 ];
 
-/** On a phone each reason waits behind its point: written out, they were a screen of text before
-    the form. */
 function Caveats() {
-  const phone = useMedia("(max-width: 560px)");
   return (
     <div className="ts-caveat">
       <span className="ts-caveat__title">Read this first — honest caveats</span>
       <ul>
         {CAVEATS.map(({ point, why }) => (
           <li key={point}>
-            {phone ? (
-              <details>
-                <summary>
-                  <strong>{point}</strong>
-                </summary>
-                {why}
-              </details>
-            ) : (
-              <>
-                <strong>{point}</strong> {why}
-              </>
-            )}
+            <Fold point={<strong>{point}</strong>}>{why}</Fold>
           </li>
         ))}
       </ul>

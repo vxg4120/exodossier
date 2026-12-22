@@ -93,6 +93,28 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
+describe("the text over a list", () => {
+  const over = () => host.querySelector(".conflict-headline")!;
+
+  it("stands written out, and on a phone folds out from its first sentence, for every list anew", async () => {
+    await open("/conflicts?tab=radius");
+    expect(over().querySelector("details")).toBeNull();
+    const all = over().textContent;
+    expect(all).toMatch(/the widest gap first\. At the top are fits that went wrong/);
+
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    act(() => root.unmount());
+    await open("/conflicts?tab=radius");
+    const fold = () => over().querySelector("details")!;
+    expect(fold().open).toBe(false);
+    expect(fold().querySelector("summary")!.textContent).toMatch(/^The same planet, .* the widest gap first\.$/);
+    expect(fold().textContent!.replace("first.At", "first. At")).toBe(all);
+    fold().open = true;
+    await press("Period");
+    expect(fold().open).toBe(false);
+  });
+});
+
 describe("the filters of a conflict list", () => {
   it("find a planet, from the first page on, and live in the address", async () => {
     await open("/conflicts?page=3");
