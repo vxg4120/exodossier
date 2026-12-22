@@ -3597,8 +3597,9 @@
   ],
   "caveats": [
    "TESS itself is largely immune: it observes from a high lunar-resonant orbit far above LEO, so megaconstellations do not streak its frames. The contamination risk is to GROUND-BASED follow-up -- the TFOP network and wide-field surveys that confirm TESS candidates from Earth.",
-   "Positions are ILLUSTRATIVE, not operational. The satellite element sets are refreshed from CelesTrak twice a day and from Space-Track once a day, and most have an epoch within the last day or two. Each set is propagated forward from its own epoch, so positions carry along-track error of many kilometres, which is arcminutes to degrees on the sky. They are good for roughly which objects cross this patch of sky, not for collision-grade avoidance.",
-   "Only LEO payloads are propagated (the streak/interference source). Coordinate frames are approximate -- TEME treated as inertial, no precession/nutation/refraction correction."
+   "Positions are ILLUSTRATIVE, not operational. The satellite element sets are refreshed from CelesTrak twice a day and from Space-Track once a day, and most have an epoch within the last day or two. Each set is propagated forward from its own epoch, so positions carry along-track error of many kilometres, which is arcminutes to degrees on the sky and more the further ahead the window is. They are good for roughly which objects cross this patch of sky, not for collision-grade avoidance.",
+   "Every LEO payload whose computed path comes within the threshold while the target is up is listed once, at its closest approach. The path is followed second by second. Rocket stages and debris are not propagated. Coordinate frames are approximate: the target's catalog position is used without precession, which puts the line of sight up to 0.4 degrees off, and refraction is ignored.",
+   "A satellite leaves a streak only in sunlight. Each pass says whether the satellite is sunlit or in the Earth's shadow at its closest approach, with the shadow taken as a cylinder as wide as the Earth. The sky counts as dark while the Sun is more than 12 degrees below the site's horizon. How bright a streak would be is not estimated."
   ],
   "note": "IAU Centre for the Protection of the Dark and Quiet Sky from Satellite Constellation Interference (IAU CPS) coordinates the community response to this issue."
  },
@@ -3610,132 +3611,170 @@
   "site": {
    "key": "kitt_peak",
    "name": "Kitt Peak, Arizona (TFOP)",
-   "lat_deg": 31.9633,
-   "lon_deg": -111.6,
+   "lat_deg": 31.9583,
+   "lon_deg": -111.5967,
    "elev_km": 2.096
   },
   "window": {
-   "start_utc": "2026-11-04T05:00:00Z",
-   "end_utc": "2026-11-04T07:00:00Z",
+   "start_utc": "2026-11-04T01:30:00Z",
+   "end_utc": "2026-11-04T03:30:00Z",
    "window_min": 120,
-   "step_sec": 30,
-   "steps": 240
+   "step_sec": 120,
+   "steps": 61
   },
   "sep_deg": 3.0,
   "min_alt_deg": 20.0,
   "target_visible": true,
-  "target_max_alt_deg": 52.7,
-  "n_considered": 11030,
+  "target_max_alt_deg": 52.9,
+  "sun_alt_deg": {
+   "start": -12.2,
+   "middle": -24.8,
+   "end": -37.6
+  },
+  "dark": true,
+  "dark_parts": [
+   {
+    "start_utc": "2026-11-04T01:30:00Z",
+    "end_utc": "2026-11-04T03:30:00Z"
+   }
+  ],
+  "n_considered": 16187,
   "n_found": 12,
+  "n_sunlit": 6,
+  "n_streaks": 6,
   "truncated": false,
   "passes": [
    {
-    "norad": 44713,
-    "name": "STARLINK-1007",
-    "operator": "SpaceX",
-    "alt_km": 494.6,
-    "closest_sep_deg": 1.12,
-    "alt_deg": 49.6,
-    "time_utc": "2026-11-04T05:02:45Z"
-   },
-   {
-    "norad": 46220,
-    "name": "IRIDIUM 161",
-    "operator": "Iridium",
-    "alt_km": 503.1,
-    "closest_sep_deg": 2.42,
-    "alt_deg": 60.3,
-    "time_utc": "2026-11-04T05:10:37Z"
-   },
-   {
-    "norad": 44850,
-    "name": "STARLINK-1068",
-    "operator": "SpaceX",
-    "alt_km": 555.9,
-    "closest_sep_deg": 0.87,
-    "alt_deg": 62.5,
-    "time_utc": "2026-11-04T05:22:02Z"
-   },
-   {
-    "norad": 44987,
-    "name": "STARLINK-1129",
-    "operator": "SpaceX",
-    "alt_km": 499.8,
-    "closest_sep_deg": 1.04,
-    "alt_deg": 42.6,
-    "time_utc": "2026-11-04T05:28:24Z"
-   },
-   {
-    "norad": 45124,
-    "name": "STARLINK-1190",
-    "operator": "SpaceX",
-    "alt_km": 565.6,
-    "closest_sep_deg": 1.39,
-    "alt_deg": 66.5,
-    "time_utc": "2026-11-04T05:37:57Z"
+    "norad": 45809,
+    "name": "FLOCK 4X-8",
+    "operator": "Planet Labs",
+    "alt_km": 487.0,
+    "closest_sep_deg": 0.289,
+    "alt_deg": 52.44,
+    "time_utc": "2026-11-04T03:06:25Z",
+    "sunlit": false,
+    "dark": true
    },
    {
     "norad": 45261,
     "name": "STARLINK-1251",
     "operator": "SpaceX",
-    "alt_km": 556.5,
-    "closest_sep_deg": 2.72,
-    "alt_deg": 76.8,
-    "time_utc": "2026-11-04T05:51:14Z"
-   },
-   {
-    "norad": 45398,
-    "name": "ONEWEB-0125",
-    "operator": "Eutelsat",
-    "alt_km": 536.4,
-    "closest_sep_deg": 0.48,
-    "alt_deg": 72.1,
-    "time_utc": "2026-11-04T05:56:48Z"
+    "alt_km": 472.0,
+    "closest_sep_deg": 0.31,
+    "alt_deg": 49.06,
+    "time_utc": "2026-11-04T02:28:50Z",
+    "sunlit": false,
+    "dark": true
    },
    {
     "norad": 45535,
     "name": "ONEWEB-0126",
     "operator": "Eutelsat",
-    "alt_km": 1194.7,
-    "closest_sep_deg": 0.86,
-    "alt_deg": 53.8,
-    "time_utc": "2026-11-04T06:08:27Z"
+    "alt_km": 1217.0,
+    "closest_sep_deg": 0.41,
+    "alt_deg": 50.62,
+    "time_utc": "2026-11-04T02:47:56Z",
+    "sunlit": true,
+    "dark": true
    },
    {
-    "norad": 45672,
-    "name": "KUIPER-307",
-    "operator": "Amazon",
-    "alt_km": 502.2,
-    "closest_sep_deg": 2.34,
-    "alt_deg": 38.2,
-    "time_utc": "2026-11-04T06:19:38Z"
+    "norad": 44713,
+    "name": "STARLINK-1007",
+    "operator": "SpaceX",
+    "alt_km": 551.0,
+    "closest_sep_deg": 0.577,
+    "alt_deg": 41.59,
+    "time_utc": "2026-11-04T01:32:01Z",
+    "sunlit": true,
+    "dark": true
    },
    {
-    "norad": 45809,
-    "name": "FLOCK 4X-8",
-    "operator": "Planet Labs",
-    "alt_km": 559.5,
-    "closest_sep_deg": 0.96,
-    "alt_deg": 52.7,
-    "time_utc": "2026-11-04T06:24:29Z"
+    "norad": 43249,
+    "name": "IRIDIUM 161",
+    "operator": "Iridium",
+    "alt_km": 778.0,
+    "closest_sep_deg": 0.763,
+    "alt_deg": 44.41,
+    "time_utc": "2026-11-04T01:42:19Z",
+    "sunlit": true,
+    "dark": true
+   },
+   {
+    "norad": 45124,
+    "name": "STARLINK-1190",
+    "operator": "SpaceX",
+    "alt_km": 483.0,
+    "closest_sep_deg": 0.808,
+    "alt_deg": 48.73,
+    "time_utc": "2026-11-04T02:16:22Z",
+    "sunlit": false,
+    "dark": true
+   },
+   {
+    "norad": 44987,
+    "name": "STARLINK-1129",
+    "operator": "SpaceX",
+    "alt_km": 549.0,
+    "closest_sep_deg": 0.973,
+    "alt_deg": 46.54,
+    "time_utc": "2026-11-04T02:06:17Z",
+    "sunlit": true,
+    "dark": true
    },
    {
     "norad": 45946,
     "name": "LEMUR-2-9",
     "operator": "Spire",
-    "alt_km": 554.1,
-    "closest_sep_deg": 1.78,
-    "alt_deg": 66.3,
-    "time_utc": "2026-11-04T06:37:39Z"
+    "alt_km": 502.0,
+    "closest_sep_deg": 1.003,
+    "alt_deg": 51.4,
+    "time_utc": "2026-11-04T03:11:15Z",
+    "sunlit": false,
+    "dark": true
+   },
+   {
+    "norad": 45398,
+    "name": "ONEWEB-0125",
+    "operator": "Eutelsat",
+    "alt_km": 1204.0,
+    "closest_sep_deg": 1.369,
+    "alt_deg": 49.22,
+    "time_utc": "2026-11-04T02:33:44Z",
+    "sunlit": true,
+    "dark": true
    },
    {
     "norad": 46083,
     "name": "OBJECT 2026010",
     "operator": null,
-    "alt_km": 552.3,
-    "closest_sep_deg": 0.44,
-    "alt_deg": 53.6,
-    "time_utc": "2026-11-04T06:44:29Z"
+    "alt_km": 552.0,
+    "closest_sep_deg": 1.666,
+    "alt_deg": 52.07,
+    "time_utc": "2026-11-04T03:28:19Z",
+    "sunlit": false,
+    "dark": true
+   },
+   {
+    "norad": 44850,
+    "name": "STARLINK-1068",
+    "operator": "SpaceX",
+    "alt_km": 545.0,
+    "closest_sep_deg": 1.668,
+    "alt_deg": 44.43,
+    "time_utc": "2026-11-04T01:58:33Z",
+    "sunlit": true,
+    "dark": true
+   },
+   {
+    "norad": 45672,
+    "name": "KUIPER-307",
+    "operator": "Amazon",
+    "alt_km": 630.0,
+    "closest_sep_deg": 2.442,
+    "alt_deg": 49.12,
+    "time_utc": "2026-11-04T02:51:40Z",
+    "sunlit": false,
+    "dark": true
    }
   ],
   "operator_tally": [
@@ -3764,15 +3803,16 @@
     "count": 1
    },
    {
-    "operator": "unattributed",
+    "operator": "Unattributed",
     "count": 1
    }
   ],
-  "elapsed_ms": 412,
+  "elapsed_ms": 1412.0,
   "caveats": [
    "TESS itself is largely immune: it observes from a high lunar-resonant orbit far above LEO, so megaconstellations do not streak its frames. The contamination risk is to GROUND-BASED follow-up -- the TFOP network and wide-field surveys that confirm TESS candidates from Earth.",
-   "Positions are ILLUSTRATIVE, not operational. The satellite element sets are refreshed from CelesTrak twice a day and from Space-Track once a day, and most have an epoch within the last day or two. Each set is propagated forward from its own epoch, so positions carry along-track error of many kilometres, which is arcminutes to degrees on the sky. They are good for roughly which objects cross this patch of sky, not for collision-grade avoidance.",
-   "Only LEO payloads are propagated (the streak/interference source). Coordinate frames are approximate -- TEME treated as inertial, no precession/nutation/refraction correction."
+   "Positions are ILLUSTRATIVE, not operational. The satellite element sets are refreshed from CelesTrak twice a day and from Space-Track once a day, and most have an epoch within the last day or two. Each set is propagated forward from its own epoch, so positions carry along-track error of many kilometres, which is arcminutes to degrees on the sky and more the further ahead the window is. They are good for roughly which objects cross this patch of sky, not for collision-grade avoidance.",
+   "Every LEO payload whose computed path comes within the threshold while the target is up is listed once, at its closest approach. The path is followed second by second. Rocket stages and debris are not propagated. Coordinate frames are approximate: the target's catalog position is used without precession, which puts the line of sight up to 0.4 degrees off, and refraction is ignored.",
+   "A satellite leaves a streak only in sunlight. Each pass says whether the satellite is sunlit or in the Earth's shadow at its closest approach, with the shadow taken as a cylinder as wide as the Earth. The sky counts as dark while the Sun is more than 12 degrees below the site's horizon. How bright a streak would be is not estimated."
   ]
  }
 }
