@@ -190,7 +190,7 @@ export function Lightcurves() {
 function SummaryStrip({ s }: { s: LightcurveSummary }) {
   const runtime = s.median_runtime_s === null ? null : Math.round(s.median_runtime_s);
   return (
-    <div className="grid grid--stats" style={{ marginBottom: "var(--pad)" }}>
+    <div className="grid grid--stats">
       <StatTile
         lead
         hero

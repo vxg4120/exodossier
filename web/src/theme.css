@@ -2747,6 +2747,9 @@ button {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.story-bars__label .muted {
+  white-space: nowrap; /* "Super-Earth 1.25 to" broke before its "2" */
+}
 .story-bars__track {
   display: block;
   height: 10px;

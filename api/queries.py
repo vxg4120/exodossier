@@ -1743,11 +1743,11 @@ def attribution() -> dict[str, Any]:
         ],
         "notes": (
             "Disposition vocabularies are mapped to a canonical taxonomy (CONFIRMED, KNOWN_PLANET, "
-            "CONTROVERSIAL, CANDIDATE, AMBIGUOUS, FALSE_POSITIVE) per db/migrations "
-            "disposition_mapping. Conflict counts are recomputed live from the identity graph, so "
-            "they change as the catalogs refresh and no longer match the figures in the frozen v0 "
-            "conflict report of July 15, 2026. That report also counted duplicate rows, the label "
-            "NASA gives each published set of values, and placeholder values."
+            "CONTROVERSIAL, CANDIDATE, AMBIGUOUS, FALSE_POSITIVE). Conflict counts are recomputed "
+            "live from the identity graph, so they change as the catalogs refresh and no longer "
+            "match the figures in the frozen v0 conflict report of July 15, 2026. That report also "
+            "counted duplicate rows, the label NASA gives each published set of values, and "
+            "placeholder values."
         ),
     }
 

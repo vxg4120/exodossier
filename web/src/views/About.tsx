@@ -34,14 +34,14 @@ export function About() {
           </p>
           <p>
             <strong>It surfaces disagreement; it does not adjudicate or confirm.</strong> When a row
-            is marked &ldquo;Resolved,&rdquo; that is the graph&rsquo;s current canonical winner under
-            a precedence policy — not a claim that the other sources are wrong. Confirming a planet is
-            a telescope problem, not a software one, and we never pretend otherwise. Today ExoDossier
-            is a read-only catalog and API, an independent light-curve check on a fixed slice of TOIs,
-            and a tool that shows which satellites cross a candidate&rsquo;s line of sight during a
-            ground-based follow-up window. The agent tools, an MCP server, are in the open-source
-            repository. AI-orchestrated dossiers that weigh the evidence come later, and even then a
-            human adjudicates.
+            is marked &ldquo;Resolved,&rdquo; that is the value this site shows first: a measured one
+            before an estimate or a limit, then the sources in a fixed order. It does not say that the
+            other sources are wrong. Confirming a planet is a telescope problem, not a software one,
+            and we never pretend otherwise. Today ExoDossier is a read-only catalog and API, an
+            independent light-curve check on a fixed slice of TOIs, and a tool that shows which
+            satellites cross a candidate&rsquo;s line of sight during a ground-based follow-up window.
+            The agent tools, an MCP server, are in the open-source repository. AI-orchestrated dossiers
+            that weigh the evidence come later, and even then a human adjudicates.
           </p>
           <p>
             For the exoplanets people search for by name, the{" "}
@@ -76,9 +76,9 @@ export function About() {
           <p>
             A numeric attribute is in conflict when at least two <em>distinct sources</em> report
             values whose relative spread, <code>(max − min) / max</code>, exceeds a threshold: 10% for
-            planet radius, 1% for the orbital period, 5% for host effective temperature (Kane 2014 — a
-            ~5% Teff error shifts the habitable-zone boundary ~10%, so HZ membership can flip). A
-            source that holds several publications keeps their full range, but one paper that gives
+            planet radius, 1% for the orbital period, 5% for host effective temperature (5% on it
+            moves the edge of the habitable zone by about 10%, Kane 2014, so a planet can drop out of
+            it). A source that holds several publications keeps their full range, but one paper that gives
             several solutions does not disagree with itself. A transit measures a planet
             against its star, so a new size for the star moves the planet&rsquo;s radius too, and
             often that explains most of the gap. When TESS sees two transits far apart, the time
