@@ -6,3 +6,6 @@
 ALTER TABLE source_assertion
     ADD COLUMN err_plus  NUMERIC CHECK (err_plus > 0),   -- how much larger it can be, in its unit
     ADD COLUMN err_minus NUMERIC CHECK (err_minus > 0);  -- how much smaller, also without a sign
+
+-- the planner learns now that both are empty until the next rebuild, or it takes them for filled
+ANALYZE source_assertion;
