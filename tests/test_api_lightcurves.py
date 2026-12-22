@@ -499,7 +499,11 @@ def test_the_offline_results_are_what_the_api_would_answer(monkeypatch):
     for r in rows:
         dossier = dossiers[str(r["candidate_id"])]
         assert (r["name"], r["tic_id"]) == (dossier["candidate"]["name"], dossier["star"]["tic_id"])
-        period = dossier["candidate"]["period_days"]
+        # the answer key is the TOI list's own period, not the one the planet's page shows: the
+        # list gives TOI-2010 b 8 times the published period
+        listed = [float(c["value"]) for a in dossier["attributes"] for c in a["assertions"]
+                  if a["attribute"] == "period_days" and c["source"] == "exofop_toi"]
+        period = listed[0] if r["toi"] else dossier["candidate"]["period_days"]
         assert r["known_period_days"] == (pytest.approx(period, rel=0.01) if period else None)
         run = {"status": r["run_status"], "notes": None} if r["run_status"] else None
         dets = [d | {"epoch_bjd": None} for d in (r["best"], r["single_event"]) if d]

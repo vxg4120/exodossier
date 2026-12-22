@@ -4,9 +4,13 @@ import { getFamousPlanets, getTarget } from "../api/client";
 import type { FamousPlanet, Identifier, Sibling, TargetDetail } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { DASH } from "../lib/format";
-import { dispositionMeta } from "../lib/dispositions";
+import { archiveLinks } from "../lib/archives";
+import { onlySource, severalSolutions } from "../lib/claims";
+import { claimsCsv, csvName, downloadCsv } from "../lib/claimsCsv";
+import { dispositionMeta, sourceName } from "../lib/dispositions";
 import { famousEntry } from "../lib/famous";
 import { discoveredLine, lightYears } from "../lib/roman";
+import { isDrawn, StripKey } from "../components/ClaimStrip";
 import { Panel } from "../components/Panel";
 import { DispositionBadge } from "../components/DispositionBadge";
 import { Qualified } from "../components/Qualified";
@@ -77,15 +81,21 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
   useDocumentTitle(candidate.name ? `${candidate.name} · ExoDossier` : undefined);
   const nConflict = detail.conflict_attributes.length;
   const crosswalk = useMemo(() => groupBySource(detail.identifiers), [detail.identifiers]);
+  const elsewhere = archiveLinks(detail);
   const discovered = discoveredLine(detail.discovery);
+  const only = onlySource(detail.attributes);
+  // what the verdict on the badge leaves out: that NASA has dropped the planet, or what an unusual
+  // word means
+  const verdict = dispositionMeta(candidate.disposition).title;
 
   return (
     <div className="stack">
-      {/* the chapter head every route opens with (Fraunces narrates); the candidate's name is
-          the dossier's own heading below it, not the page title */}
+      {/* the chapter head every route opens with (Fraunces narrates). Here it is no heading: the
+          page is about the planet on the card below, whose name is the h1, the words a screen
+          reader says when a link to the planet opens */}
       <header className="vhead">
         <div>
-          <h1 className="vhead__title">Target</h1>
+          <p className="vhead__title">Target</p>
           <p className="vhead__desc">Every source&rsquo;s claim about one candidate, before resolution.</p>
         </div>
         <div className="inline">
@@ -111,7 +121,7 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
 
       <div className={`idhead${nConflict > 0 ? " is-conflict" : ""}`}>
         <div>
-          <h2 className="idhead__name">{candidate.name}</h2>
+          <h1 className="idhead__name">{candidate.name}</h1>
           <div className="idhead__host">
             host <span className="mono-hi">{star.name}</span>
             {star.tic_id ? <span className="muted"> · TIC {star.tic_id}</span> : null}
@@ -125,9 +135,18 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
                 {nConflict} conflicting {nConflict === 1 ? "attribute" : "attributes"}
               </span>
             ) : (
-              <span className="badge">sources agree</span>
+              <span className="badge">
+                {only ? `one source: ${sourceName(only)}` : "no disagreement recorded"}
+              </span>
             )}
           </div>
+          {detail.not_in_planet_tables ? (
+            <p className="idhead__note">
+              NASA&rsquo;s planet tables do not list this planet; only its Kepler table calls it
+              confirmed.
+            </p>
+          ) : null}
+          {verdict ? <p className="idhead__note">{verdict}.</p> : null}
         </div>
         <KeyValues detail={detail} />
       </div>
@@ -153,11 +172,34 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
         }
         flush
       >
+        <div className="claims-bar">
+          {detail.attributes.some(isDrawn) ? <StripKey /> : null}
+          <button
+            type="button"
+            className="btn"
+            onClick={() => downloadCsv(csvName(candidate.name), claimsCsv(detail.attributes))}
+          >
+            Download CSV
+          </button>
+        </div>
         <WhoSaysWhat attributes={detail.attributes} />
         <p className="conflict-headline" style={{ borderTop: "1px solid var(--rule)", borderBottom: "none" }}>
-          Highlighted rows are attributes where the catalogs disagree. Values are the per-source
-          claims; &ldquo;Resolved&rdquo; is the graph&rsquo;s current canonical winner — surfaced,
-          not adjudicated.
+          Highlighted rows are attributes where the catalogs disagree. &ldquo;Resolved&rdquo; is the
+          value this site shows first: its pick among the claims, not a verdict.
+          {detail.attributes.some((g) => g.assertions.some((a) => a.set_aside)) ? (
+            <>
+              {" "}
+              A claim that is &ldquo;set aside&rdquo; does not count as a disagreement; the list it
+              stands in says why.
+            </>
+          ) : null}
+          {detail.discovery?.method === "Microlensing" && severalSolutions(detail.attributes) ? (
+            <>
+              {" "}
+              This planet was found by microlensing: several solutions can fit one light curve, and a
+              paper lists them all, so a range from one paper is nobody&rsquo;s error.
+            </>
+          ) : null}
         </p>
       </Panel>
 
@@ -187,7 +229,32 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
             ))}
           </div>
         ))}
+        {elsewhere.length > 0 ? (
+          <div className="crosswalk-src">
+            <div className="crosswalk-src__head">
+              <span className="hint">On the archives&rsquo; own sites</span>
+            </div>
+            <ul className="archive-links">
+              {elsewhere.map(({ site, what, href }) => (
+                <li key={href}>
+                  <a href={href} target="_blank" rel="noreferrer noopener">
+                    {what} at {site === "ExoFOP" ? site : `the ${site}`}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </Panel>
+
+      {(detail.same_signal ?? []).map((s) => (
+        <p className="footnote" key={s.candidate_id}>
+          Same signal, also listed as{" "}
+          <Link to={`/target/${encodeURIComponent(s.name)}`}>{s.name}</Link>
+          {s.tic_id ? ` (TIC ${s.tic_id})` : ""}
+          {s.disposition ? `: ${dispositionMeta(s.disposition).label.toLowerCase()}` : ""}
+        </p>
+      ))}
 
       {detail.sibling_candidates.length > 0 ? (
         <Panel

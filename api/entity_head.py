@@ -369,6 +369,12 @@ _CELL_KIND: dict[str | None, tuple[str, str]] = {
 }
 # what the Archive's composite table estimates a value from when nobody has measured it
 _BASIS = {"planet_radius_re": "mass", "planet_mass_me": "radius"}
+# why a claim does not count (identity/disagree.py), in the page's words (web/src/lib/claims.ts)
+_SET_ASIDE = {
+    "tess_default": "TESS default, not measured",
+    "superseded_table": "from a replaced Kepler table",
+    "larger_than_sun": "larger than the Sun",
+}
 
 # crosswalk: (owner, id_type) -> label, in the order listed
 _CROSSWALK = (
@@ -397,9 +403,11 @@ def _plural(n: int, word: str) -> str:
 
 
 def _disposition_cell(items: list[dict]) -> str:
-    """Each value as the source writes it, with the canonical reading when it says more."""
+    """Each verdict as the source writes it, with the canonical reading when it says more. A label
+    that NASA gives to one set of values is no verdict on the planet, and is only counted."""
+    counted = _counting(items)
     parts = []
-    for raw in sorted({i["value"] for i in items}):
+    for raw in sorted({i["value"] for i in counted or items}):
         canon = {i["canonical_disposition"] for i in items
                  if i["value"] == raw and i["canonical_disposition"]}
         words = sorted(_DISPOSITION.get(c, c.lower()) for c in canon)
@@ -407,7 +415,9 @@ def _disposition_cell(items: list[dict]) -> str:
             parts.append(f"{raw} ({' / '.join(words)})")
         else:
             parts.append(raw)
-    return " / ".join(parts)
+    text = " / ".join(parts)
+    labels = len({i["value"] for i in items if i.get("set_aside")})
+    return f"{text}, {_plural(labels, 'label')} set aside" if counted and labels else text
 
 
 def _spread(items: list[dict]) -> tuple[str, int]:
@@ -428,22 +438,30 @@ def _spread(items: list[dict]) -> tuple[str, int]:
     return text, len({v for v, _r in numeric}) + len(other)
 
 
-def _numeric_cell(attribute: str, items: list[dict], publications: int | None) -> str:
+def _numeric_cell(attribute: str, items: list[dict], references: int | None) -> str:
     """Measured values first, then minimum masses, estimates and limits, each named as what it
-    is, with how many publications (ps) or values stand behind the cell."""
+    is, with how many references (ps) or values stand behind the cell. A value that does not count
+    is no end of the range: it is counted beside it, or shown with the reason when it is all there
+    is."""
+    counted = _counting(items)
     parts, count = [], 0
     for qualifier, words in _CELL_KIND.items():
-        group = [i for i in items if i["qualifier"] == qualifier]
+        group = [i for i in counted or items if i["qualifier"] == qualifier]
         if group:
             text, n = _spread(group)
             count += n
             parts.append(words[n > 1].format(text, basis=_BASIS.get(attribute)))
-    text = "; ".join(parts)
-    if publications and publications > 1:
-        text += f" ({_plural(publications, 'publication')})"
+    notes = []
+    if references and references > 1:
+        notes.append(_plural(references, "reference"))
     elif count > 1:
-        text += f" ({_plural(count, 'value')})"
-    return text
+        notes.append(_plural(count, "value"))
+    aside = [i for i in items if i.get("set_aside")]
+    if aside and counted:
+        notes.append(f"{_plural(_spread(aside)[1], 'value')} set aside")
+    elif aside:
+        notes.append(_SET_ASIDE.get(aside[0]["set_aside"], "set aside"))
+    return "; ".join(parts) + (f" ({', '.join(notes)})" if notes else "")
 
 
 def archive_table(facts: dict[str, Any]) -> dict[str, Any] | None:
@@ -453,7 +471,7 @@ def archive_table(facts: dict[str, Any]) -> dict[str, Any] | None:
     if not claims:
         return None
     sources = [s for s in _COLUMN if any(c["source"] == s for c in claims)]
-    pubs = facts.get("ps_publications") or {}
+    refs = facts.get("ps_references") or {}
     rows = []
     for attr, label in _ROW.items():
         per_source = {s: [c for c in claims if c["attribute"] == attr and c["source"] == s]
@@ -468,7 +486,7 @@ def archive_table(facts: dict[str, Any]) -> dict[str, Any] | None:
             elif attr == "disposition":
                 cells.append(_disposition_cell(items))
             else:
-                cells.append(_numeric_cell(attr, items, pubs.get(attr) if s == "ps" else None))
+                cells.append(_numeric_cell(attr, items, refs.get(attr) if s == "ps" else None))
         rows.append({"label": label, "cells": cells})
     return {"caption": "What each archive says", "columns": [_COLUMN[s] for s in sources],
             "rows": rows}
@@ -523,6 +541,9 @@ def conflict_line(facts: dict[str, Any]) -> str:
     words = [_CONFLICT_WORD[a] for a in _CONFLICT_WORD if a in facts["conflict_attributes"]]
     if words:
         return f"The sources disagree on {_join(words)}."
+    sources = sorted({c["source"] for c in facts["claims"]})
+    if len(sources) == 1:  # which has nobody to disagree with
+        return f"One source only: {_CITE.get(sources[0], sources[0])}."
     return "No disagreement between these sources is recorded for this planet."
 
 

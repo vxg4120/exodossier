@@ -39,3 +39,23 @@ export function unitLabel(unit: string | null | undefined): string | null {
   if (!unit) return null;
   return UNITS[unit] ?? unit;
 }
+
+const UNIT_WORDS: Record<string, string> = {
+  R_earth: "Earth radii",
+  M_earth: "Earth masses",
+  R_sun: "solar radii",
+  M_sun: "solar masses",
+  hr: "hours",
+  pc: "parsecs",
+  "log10(cm/s^2)": "",
+  mag: "",
+  BJD: "",
+};
+
+/** A unit as a sentence says it, with the space before it: " Earth radii", and nothing for a
+    quantity whose name already says it (a magnitude, log g). For names read aloud, where the
+    symbol of unitLabel would be spelled out. */
+export function unitWords(unit: string | null | undefined): string {
+  const words = unit ? (UNIT_WORDS[unit] ?? unit) : "";
+  return words ? ` ${words}` : "";
+}

@@ -28,6 +28,27 @@ export function dispositionMeta(disposition: string | null | undefined): Disposi
   );
 }
 
+/** Where a verdict stands in a list of them: from planet to not a planet, unknown words last. */
+export function dispositionRank(disposition: string | null | undefined): number {
+  const i = Object.keys(DISPOSITIONS).indexOf((disposition ?? "").toUpperCase());
+  return i < 0 ? Infinity : i;
+}
+
+/* A source as a reader knows it, where its code alone would not say (api/entity_head.py has the
+   same names for the server-rendered page). */
+const SOURCE_NAMES: Record<string, string> = {
+  pscomppars: "NASA Archive, composite table",
+  ps: "NASA Archive, per publication",
+  nea_toi: "NASA TOI table",
+  exofop_toi: "ExoFOP TOI list",
+  exofop_ctoi: "ExoFOP CTOI list",
+  koi: "Kepler KOI table",
+};
+
+export function sourceName(source: string): string {
+  return SOURCE_NAMES[source.toLowerCase()] ?? source;
+}
+
 /** Provenance source -> left-tick class. exofop_toi/exofop_ctoi share the ExoFOP tick, etc. */
 export function sourceClass(source: string): string {
   const s = source.toLowerCase();

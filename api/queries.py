@@ -37,6 +37,7 @@ import re
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any
+from urllib.parse import urlsplit
 
 import psycopg
 
@@ -825,6 +826,7 @@ def _group_assertions(rows: list[dict], canon_row: dict) -> list[dict[str, Any]]
                     "set_aside": it.get("set_aside"),
                     "canonical_disposition": it["canonical_disposition"],
                     "source_ref": _clean_ref(it["source_ref"]),
+                    "source_url": _ref_url(it["source_ref"]),
                     "observed_at": it["observed_at"].isoformat() if it["observed_at"] else None,
                 }
                 for it in items
@@ -1195,8 +1197,8 @@ def head_facts_for(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[st
 
     Per planet it gathers the representative row and host, every claim on the planet and its
     host (the conflict flags come from the same ``_attribute_conflict`` the dossier uses, so the
-    head and the page agree), how many distinct publications the Archive's per-publication table
-    (ps) cites for each attribute, the crosswalk, how it was found, and the owner of its
+    head and the page agree), how many references the Archive's per-publication table (ps) cites
+    for each attribute's claims that count, the crosswalk, how it was found, and the owner of its
     canonical name and of each of its TOI, KOI and CTOI designations (for
     ``preferred_target_id``). Every lookup inside it goes through an index (candidate_id,
     star_id) except the owner lookups, which match case-insensitively exactly as the resolver
@@ -1243,13 +1245,15 @@ def head_facts_for(db: psycopg.Connection, cids: list[int]) -> dict[int, dict[st
                         FROM (
                             SELECT sa.attribute, sa.source_ref FROM source_assertion sa
                             WHERE sa.candidate_id = ANY(m.cids) AND sa.source = 'ps'
+                              AND {number_set_aside()} IS NULL
                             UNION ALL
                             SELECT sa.attribute, sa.source_ref FROM source_assertion sa
                             WHERE sa.star_id = ANY(m.sids) AND sa.source = 'ps'
+                              AND {number_set_aside()} IS NULL
                         ) x
                         WHERE x.source_ref IS NOT NULL
                         GROUP BY x.attribute
-                    ) pubs) AS ps_publications,
+                    ) refs) AS ps_references,
                    (SELECT coalesce(json_agg(json_build_object(
                                'id_type', id_type, 'id_value', id_value, 'owner', owner)
                            ORDER BY owner, id_type, id_value), '[]'::json)
@@ -1317,7 +1321,7 @@ def _head_facts(row: dict[str, Any]) -> dict[str, Any]:
         "disc_year": row["disc_year"],
         "disc_facility": row["disc_facility"],
         "claims": claims,
-        "ps_publications": row["ps_publications"],
+        "ps_references": row["ps_references"],
         "identifiers": row["identifiers"],
         "conflict_attributes": conflicts,
         "not_in_planet_tables": _only_in_the_koi_table(claims),
@@ -1608,3 +1612,29 @@ def _clean_ref(ref: str | None) -> str | None:
 
     text = html.unescape(re.sub(r"<[^>]+>", "", ref)).strip()
     return text or None
+
+
+# The places the Archive's references really lead to, counted in its tables: ADS and its successor
+# SciX for the papers, two journals for a few of their own, the Archive's and ExoFOP's pages for a
+# table.
+_REF_HOSTS = frozenset({
+    "ui.adsabs.harvard.edu", "scixplorer.org", "www.nature.com", "www.proceedings.bas.bg",
+    "exoplanetarchive.ipac.caltech.edu", "exofop.ipac.caltech.edu",
+})
+_REF_LINK = re.compile(r"""<a\b[^>]*?\shref\s*=\s*["']?([^"'\s>]+)""", re.IGNORECASE)
+
+
+def _ref_url(ref: str | None) -> str | None:
+    """Where the stored citation links to, beside ``_clean_ref``'s text: an https address on one of
+    ``_REF_HOSTS``, else None. The tag is somebody else's HTML, so an address is all that leaves it,
+    and only one a reader of the Archive would be sent to as well."""
+    link = _REF_LINK.search(ref or "")
+    if link is None:
+        return None
+    # the Archive writes the "&" of "2017A&A" raw today; HTML may just as well spell it out
+    url = link[1].replace("&amp;", "&")
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    return url if parts.scheme == "https" and parts.netloc in _REF_HOSTS else None
