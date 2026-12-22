@@ -1585,63 +1585,26 @@ def sitemap_targets(db: psycopg.Connection) -> list[dict[str, Any]]:
             conflicted.update(r["eid"] for r in cur.fetchall())
         cur.execute(
             f"""
-            WITH {_identity_cte()},
-            reps AS (SELECT DISTINCT eid FROM candidate_identity),
-            listed AS (
-                SELECT c.candidate_id AS eid, c.canonical_name AS name, c.disposition
-                FROM reps JOIN candidate c ON c.candidate_id = reps.eid
-                WHERE c.candidate_id = ANY(%(conflicted)s)
-                   OR c.disposition IN {PLANET_VERDICTS}
-            ),
-            designations AS (
-                SELECT ci.eid, ei.id_type, ei.id_value
-                FROM candidate_identity ci
-                JOIN entity_identifier ei ON ei.candidate_id = ci.candidate_id
-                WHERE ci.eid IN (SELECT eid FROM listed)
-                  AND ei.id_type IN ('toi', 'koi', 'ctoi')
-            ),
-            hits AS (
-                SELECT lower(canonical_name) AS k, candidate_id FROM candidate
-                UNION ALL
-                SELECT lower(id_value), candidate_id FROM entity_identifier
-                WHERE candidate_id IS NOT NULL
-            ),
-            owner AS (
-                SELECT k, min(candidate_id) AS candidate_id FROM hits
-                WHERE k IN (SELECT lower(name) FROM listed
-                            UNION SELECT lower(id_value) FROM designations)
-                GROUP BY k
-            )
-            SELECT l.eid, l.name, l.disposition, oi.eid AS name_owner_eid,
-                   (SELECT coalesce(json_agg(json_build_object(
-                               'id_type', d.id_type, 'id_value', d.id_value,
-                               'owner_eid', di.eid)), '[]'::json)
-                    FROM designations d
-                    LEFT JOIN owner o2 ON o2.k = lower(d.id_value)
-                    LEFT JOIN candidate_identity di ON di.candidate_id = o2.candidate_id
-                    WHERE d.eid = l.eid) AS designations
-            FROM listed l
-            LEFT JOIN owner o ON o.k = lower(l.name)
-            LEFT JOIN candidate_identity oi ON oi.candidate_id = o.candidate_id
-            ORDER BY l.eid
+            WITH {_identity_cte()}
+            SELECT candidate_id AS eid, canonical_name AS name
+            FROM candidate
+            WHERE candidate_id IN (SELECT eid FROM candidate_identity)
+              AND (candidate_id = ANY(%(conflicted)s) OR disposition IN {PLANET_VERDICTS})
+            ORDER BY candidate_id
             """,
             {"conflicted": sorted(conflicted)},
         )
-        rows = cur.fetchall()
+        # confirmed, but known only by a designation: a thin page
+        listed = [r["eid"] for r in cur.fetchall()
+                  if r["eid"] in conflicted or not _DESIGNATION.match(r["name"] or "")]
+    planets = planets_of(db, listed)
     out = []
-    for r in rows:
-        if r["eid"] in conflicted:
-            reason = "conflict"
-        elif not _DESIGNATION.match(r["name"] or ""):
-            reason = "confirmed"
-        else:
-            continue  # confirmed, but known only by a designation: a thin page
-        preferred = preferred_target_id(r["eid"], r["name"], r["name_owner_eid"],
-                                        r["designations"])
-        if preferred is None:
+    for eid in listed:
+        planet = planets[eid]
+        if planet["preferred_id"] is None:
             continue  # no address that survives the rebuild: nothing stable to list
-        out.append({"eid": r["eid"], "preferred_id": preferred, "name": r["name"],
-                    "reason": reason})
+        out.append({"eid": eid, "preferred_id": planet["preferred_id"], "name": planet["name"],
+                    "reason": "conflict" if eid in conflicted else "confirmed"})
     return out
 
 
