@@ -1,4 +1,4 @@
-"""HEAD for what the app routes for GET alone: the API, robots.txt and the sitemaps.
+"""HEAD for what the app routes for GET alone: the API, robots.txt, the sitemaps and the feed.
 
 FastAPI answers only the methods a route names, so a HEAD fell through to the SPA mount and got
 its 404. Link checkers, uptime monitors and some crawlers ask with HEAD first, and were told that
@@ -11,7 +11,7 @@ import re
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-_PATHS = re.compile(r"/robots\.txt|/sitemap[^/]*\.xml|/api(/.*)?")
+_PATHS = re.compile(r"/robots\.txt|/sitemap[^/]*\.xml|/papers\.xml|/api(/.*)?")
 
 
 class HeadMethod:

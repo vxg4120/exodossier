@@ -159,6 +159,12 @@ describe("the page of the new papers", () => {
     expect([before.href, now.href]).toEqual([first.before.paper_url, first.paper_url]);
   });
 
+  it("has a feed for those who do not want to come by for it", async () => {
+    await open("/papers");
+    const link = host.querySelector(".panel__head a")!;
+    expect([link.textContent, link.getAttribute("href")]).toEqual(["Atom feed", "/papers.xml"]);
+  });
+
   it("gives the month of two papers that go by one name", async () => {
     await open("/papers");
     const row = cells().find(([name]) => name!.startsWith("HD 48948 b"))!;

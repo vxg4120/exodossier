@@ -312,6 +312,9 @@ export function getPapers(): Promise<LatestPapers> {
   return realGet<LatestPapers>("/papers");
 }
 
+/** The same for a feed reader. The API writes it, so offline there is none. */
+export const PAPERS_FEED = MOCK ? null : "/papers.xml";
+
 /* The famous-planets list lives in api/famous.py; the SPA only renders what the API resolved.
    The fixture is a few of the mock targets, its figures taken from their claims in targets.json. */
 export function getFamousPlanets(): Promise<FamousPlanetsResponse> {

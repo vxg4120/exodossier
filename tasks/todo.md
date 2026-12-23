@@ -537,3 +537,14 @@ made in groups and reviewed again. The findings are named by their numbers in th
   3σ is a gap of 4.2. New words: a forecast more than a week ahead says that it cannot name the
   satellites; twilight is told apart from day; the ± is explained wherever one stands; and About says
   how often 3σ comes up by chance when many papers are compared (2 in 100 with five, 8 in 100 with ten).
+
+# A feed of the new papers, 2026-12-23
+
+- [x] `/papers.xml`, for whoever wants to hear of new papers without coming by: an Atom feed with one
+  entry per day of release, so about one a week, that says which numbers changed, which are the first of
+  their kind and which planets are new, with the numbers, margins and papers of the page
+  (`api/papers_feed.py`, written from the answer of `/api/papers`). Every page names it in its head, and
+  the page of the new papers links to it. An entry's id is a tag URI of its day, so a move of the site
+  does not tell everything again. Two feed parsers (feedparser, atoma) read it without a complaint, and
+  the 412 numbers of the example data look as they do on the page.
+- Until the first pull that asks for the days of release it is a feed without an entry.

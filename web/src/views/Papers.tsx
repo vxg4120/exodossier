@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { Link } from "react-router-dom";
-import { getPapers } from "../api/client";
+import { getPapers, PAPERS_FEED } from "../api/client";
 import type { AddedPlanet, LatestPapers, PaperAttribute } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
@@ -70,7 +70,17 @@ export function Papers() {
         </div>
       </header>
 
-      <Panel title="From the newest papers" flush>
+      <Panel
+        title="From the newest papers"
+        meta={
+          PAPERS_FEED ? (
+            <a href={PAPERS_FEED} title="The news of each day of release, for a feed reader">
+              Atom feed
+            </a>
+          ) : undefined
+        }
+        flush
+      >
         <div className="tabs" ref={strip}>
           {LIST.filters.tab.map((key) => (
             <button

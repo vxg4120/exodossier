@@ -96,8 +96,9 @@ app.include_router(twoskies.router, prefix="/api")
 app.include_router(lightcurves.router, prefix="/api")
 app.include_router(planets.router, prefix="/api")
 app.include_router(roman.router, prefix="/api")
-# /robots.txt, /sitemap.xml and the share cards at the root, ahead of the SPA mount below
+# /robots.txt, /sitemap.xml, the feed and the share cards at the root, ahead of the SPA mount below
 app.include_router(sitemap.router)
+app.include_router(papers.feed)
 app.include_router(share.router)
 
 
