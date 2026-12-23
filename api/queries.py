@@ -140,7 +140,8 @@ CONFLICT_TYPES: dict[str, dict[str, Any]] = {
         "description": (
             "Host stars whose effective temperature disagrees by more than 5% across catalogs. "
             "Kane 2014: a ~5% Teff error shifts the HZ boundary ~10%, so HZ membership can flip. "
-            "The 5,780 K that the TESS lists give a star nobody measured does not count."
+            "The 5,780 K that the TESS lists fill in for a star they have no temperature for does "
+            "not count."
         ),
     },
 }

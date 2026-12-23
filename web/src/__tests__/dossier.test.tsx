@@ -289,6 +289,19 @@ describe("the figures at the top", () => {
       assertions: g.assertions.map((a) => ({ ...a, err_plus: null, err_minus: null })),
     }));
     expect(figures({ ...rest, attributes: bare })["Radius (R⊕)"]).toBe("1.875");
+    expect(page({ ...rest, attributes: bare }).textContent).not.toContain("The margin after ±");
+  });
+
+  // it was explained only where two sources disagree and both have margins
+  it("are explained wherever one stands, and the σ where there is one", () => {
+    const { attributes, ...rest } = planet("55 Cnc e");
+    const agreed = attributes.map((g) => ({ ...g, conflict: false, tension: null }));
+    const text = page({ ...rest, attributes: agreed }).textContent;
+    expect(text).toContain("The margin after ± is how far off a value probably is");
+    expect(text).not.toContain("σ weighs");
+    expect(page({ ...rest, attributes }).textContent).toContain(
+      "σ weighs the gap between two values against both their margins, and from 3σ on the margins do not explain it.",
+    );
   });
 });
 

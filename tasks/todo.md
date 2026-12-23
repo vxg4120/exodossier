@@ -527,3 +527,13 @@ made in groups and reviewed again. The findings are named by their numbers in th
 - [x] A phone's keyboard lay over the results of a search, and its "Search" key did nothing: it puts the
   keyboard away now, on both search fields. The conflict lists begin 140 to 155 px higher on a phone: the
   introduction is two plain sentences, and the text over each list folds behind its first one.
+- [x] A second review by another session, of what the pages say. All sixteen points were checked against the code
+  and NASA's tables. A bug: the month of a preprint becomes that of the journal, and when that was later
+  than the month of the paper set beside it, a step that had been listed was gone without a word
+  (papers now go by the first month known for them). Wrong words: "another list has since said more" of
+  planets known before TESS; the 5,780 K "of a star nobody measured", though papers have a temperature
+  for TRAPPIST-1; "a number that no paper gave before", though a paper can repeat one that the archive
+  left out (the mass of HIP 67522 b); and σ as "how many margins apart", though with two equal margins
+  3σ is a gap of 4.2. New words: a forecast more than a week ahead says that it cannot name the
+  satellites; twilight is told apart from day; the ± is explained wherever one stands; and About says
+  how often 3σ comes up by chance when many papers are compared (2 in 100 with five, 8 in 100 with ten).

@@ -36,7 +36,8 @@ export function About() {
             <strong>It surfaces disagreement; it does not adjudicate or confirm.</strong> When a row
             is marked &ldquo;Resolved,&rdquo; that is the value this site shows first: a measured one
             before an estimate or a limit, then the sources in a fixed order. A limit comes before a
-            measured value only where NASA&rsquo;s composite table gives one that rules the value out.
+            measured value only where its source stands earlier in that order and the value lies
+            beyond it.
             Coming first does not mean that the other sources are wrong. Confirming a planet is a
             telescope problem, not a software one, and we never pretend otherwise. Today ExoDossier is
             a read-only catalog and API, an independent light-curve check on a fixed slice of TOIs, and
@@ -75,7 +76,7 @@ export function About() {
             labels every set of values it holds, many of them as a candidate&rsquo;s. Such a label
             describes the values and not the planet, so it does not count when the same table has a
             confirmed row for the planet. ExoFOP&rsquo;s community list holds signals as its members
-            reported them, so a candidate there does not count either once any list says more.
+            reported them, so a candidate there does not count either where any list says more.
           </p>
           <h3>Numeric conflicts (radius, period, host Teff)</h3>
           <p>
@@ -110,18 +111,19 @@ export function About() {
           </p>
           <p>
             Three kinds of value are shown and do not count either: one that the Archive copied from
-            a Kepler table it has since replaced, the 5,780&nbsp;K that the TESS lists give a star
-            nobody has measured (the temperature of the Sun), and a planet radius larger than the
-            Sun&rsquo;s, which no planet has.
+            a Kepler table it has since replaced, the 5,780&nbsp;K that the TESS lists fill in for a
+            star they have no temperature for (it is the Sun&rsquo;s), and a planet radius larger
+            than the Sun&rsquo;s, which no planet has.
           </p>
           <h3>Margins, and how sure a gap is</h3>
           <p>
             Most papers and tables also say how far off a value probably is: the true one lies within
             that margin about two times in three. It stands beside the value, and in the charts as a
             line through its dot, with an arrow where it goes on beyond the picture. Where values
-            disagree, σ counts how many margins two of them are apart: the gap, divided by the root of
-            the sum of the squares of the two margins that face each other. Two values can be 1σ or 2σ
-            apart by chance; from 3σ on, the margins do not explain the gap. A page names the
+            disagree, σ weighs the gap between two of them against their margins: it is the gap,
+            divided by the root of the sum of the squares of the two margins that face each other, so
+            with two equal margins 3σ is a gap of 4.2 of them. Two values can be 1σ or 2σ apart by
+            chance; from 3σ on, the margins do not explain the gap. A page names the
             pair with the most σ, out of the values by different papers that have margins and are
             further apart than the threshold above, and each list can be narrowed to the gaps of 3σ
             or more.
@@ -131,6 +133,11 @@ export function About() {
             sources give them, and as independent of each other. Papers that use the same data, or
             the same model of the star, share some of their error; and a margin holds what a fit
             could not tell, not what its authors got wrong.
+          </p>
+          <p>
+            Many papers also give chance more to pick from. If all of them measured the same thing,
+            each with an equal and honest margin, the widest gap would still reach 3σ for about 3
+            planets in 1,000 with two values, 2 in 100 with five and 8 in 100 with ten.
           </p>
           <h3>The counts</h3>
           <p>

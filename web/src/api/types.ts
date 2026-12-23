@@ -98,8 +98,8 @@ interface TensionEnd {
 }
 
 /** Why a claim is shown and does not count (identity/disagree.py holds the rule): NASA's label for
-    one set of values, a KOI table NASA has replaced, the Sun's temperature that the TESS lists give
-    a star nobody measured, a planet radius larger than the Sun's. */
+    one set of values, a KOI table NASA has replaced, the Sun's temperature that the TESS lists fill
+    in for a star they have none for, a planet radius larger than the Sun's. */
 export type SetAside =
   | "solution_label"
   | "community_report"

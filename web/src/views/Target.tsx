@@ -221,12 +221,18 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
           Highlighted rows are attributes where the catalogs disagree. &ldquo;Resolved&rdquo; is the
           value this site shows first: its pick among the claims, not a verdict. A dash there means
           that it picks none.
+          {detail.attributes.some((g) => g.assertions.some((a) => a.err_plus || a.err_minus)) ? (
+            <>
+              {" "}
+              The margin after ± is how far off a value probably is, by its own source: the true one lies
+              within it about two times in three.
+            </>
+          ) : null}
           {detail.attributes.some((g) => g.tension) ? (
             <>
               {" "}
-              A margin is how far off a value probably is, by its own source: the true one lies within
-              it about two times in three. σ counts how many margins two values are apart, and from{" "}
-              {SURE}σ on the margins do not explain the gap.
+              σ weighs the gap between two values against both their margins, and from {SURE}σ on the
+              margins do not explain it.
             </>
           ) : null}
           {detail.attributes.some((g) => g.assertions.some((a) => a.set_aside)) ? (

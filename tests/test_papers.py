@@ -26,8 +26,9 @@ def said(ref, released, published=None, *, confirms=True, is_default=False, plan
          **numbers):
     """A paper on a planet, cited the way NASA's table does it."""
     names = {"radius": "planet_radius_re", "mass": "planet_mass_me", "period": "period_days"}
-    return papers.Paper(planet, paper(ref), released, False, published or released[:7], confirms,
-                        is_default, 1, {names[k]: v for k, v in numbers.items()})
+    month = published or released[:7]
+    return papers.Paper(planet, paper(ref), released, False, month, month, confirms, is_default, 1,
+                        {names[k]: v for k, v in numbers.items()})
 
 
 OLD = said("Old et al. 2025", "2025-08-14", radius=number(3.4, 0.1), mass=number(15.4, 4.4))
@@ -338,6 +339,20 @@ def test_a_preprint_that_is_printed_is_the_same_paper(lists):
         ("New et al. 2026", "Moved et al. 2026")]
     # its planet joined on the day that the copy has, before the three months
     assert got["first"] == got["new"] == []
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("link", ["2026AJ", "2026arXiv2608"])
+def test_a_step_stays_when_the_paper_before_it_is_printed(lists, link):
+    """The month of a preprint becomes that of the journal, which can be later than the month of
+    the paper that is set beside it. The step had been on the page, and was gone without a word."""
+    before = cited("Before et al. 2026", "2026-09-03", "2026arXiv2608", published="2026-08",
+                   pl_rade="3")
+    step = cited("New et al. 2026", "2026-11-05", "new", published="2026-10", pl_rade="2")
+    printed = cited("Before et al. 2026", "2026-09-03", link, published="2026-12", pl_rade="3")
+    got = lists(printed, step, copies={"2026-10-01": [before], "2026-12-01": [before, step]})
+    assert [(r["paper"], r["before"]["paper"], r["before"]["published"])
+            for r in got["changed"]] == [("New et al. 2026", "Before et al. 2026", "2026-12")]
 
 
 KNOWN = cited("Known et al. 2022", "2022-10-06", "old", pl_rade="3")

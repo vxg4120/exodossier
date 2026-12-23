@@ -115,11 +115,12 @@ def resolve_target(id: str | int) -> dict[str, Any]:
     graph has one. A claim that says nothing another source could contradict is ``set_aside`` and
     never counts as a disagreement: ``solution_label`` (the Archive's label for one set of values
     of a planet it lists as confirmed), ``community_report`` (the "candidate" of ExoFOP's community
-    list, once any list says more), ``superseded_table`` (copied from a KOI table NASA has
-    replaced), ``tess_default`` (the 5,780 K the TOI lists give a star nobody measured) or
-    ``larger_than_sun`` (a radius no planet has). ``not_in_planet_tables`` is true when only
-    the Kepler KOI table calls it a planet. ``same_signal`` lists the candidates of other stars
-    within 2 arcseconds with the same period, which are probably the same dip listed twice.
+    list, where any list says more), ``superseded_table`` (copied from a KOI table NASA has
+    replaced), ``tess_default`` (the 5,780 K the TOI lists fill in for a star they have no
+    temperature for) or ``larger_than_sun`` (a radius no planet has). ``not_in_planet_tables`` is
+    true when only the Kepler KOI table calls it a planet. ``same_signal`` lists the candidates of
+    other stars within 2 arcseconds with the same period, which are probably the same dip listed
+    twice.
     A claim's ``err_plus`` and ``err_minus`` are its published margin, how much larger and how much
     smaller the value can be, null where the source gives none. An attribute's ``tension`` is the
     two values, by different references, that fit together least and how many ``sigma`` they are
@@ -198,8 +199,9 @@ def list_conflicts(
 def new_papers(kind: str = "changed", limit: int = 25, offset: int = 0) -> dict[str, Any]:
     """What the papers that NASA's Exoplanet Archive took in over three months say of the planets,
     the newest first. ``kind`` is changed (a number that is 1 % or more away from the one in the
-    latest of the planet's earlier papers, which is ``before``) | first (a number that no earlier
-    paper gave; ``minimum`` is what was known of a mass when that was only the least it can be) |
+    latest of the planet's earlier papers, which is ``before``) | first (a number that the archive
+    has from no earlier paper, though this one may have taken it from another; ``minimum`` is what
+    was known of a mass when that was only the least it can be) |
     new (a planet that no paper confirmed before, with the ``numbers`` of the one that did, and
     ``also`` the others of that day). The numbers are ``planet_radius_re`` and ``planet_mass_me`` in
     Earth's and ``period_days``; limits are left out, and a ``qualifier`` of ``msini`` makes a mass

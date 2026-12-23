@@ -10,16 +10,16 @@ reason, which the API gives a claim as ``set_aside``:
                     set, not the planet: when ps also has a confirmed row for the planet, that
                     row is NASA's verdict and the label is no second opinion.
   community_report  ExoFOP's community list (CTOI) holds signals as its members reported them, and
-                    a report says "candidate". Once any list says more about the signal, that is
-                    the answer to the report and not a dispute with it: 201 planets that every
-                    other list confirms were in dispute over nothing else.
+                    a report says "candidate". Where any list says more about the signal, before
+                    or after, the report is no dispute with it: 201 planets that every other list
+                    confirms were in dispute over nothing else.
   superseded_table  a ps row copied from a KOI table that NASA has since replaced (Q1-Q8, Q1-Q12,
                     Q1-Q16 and Q1-Q17 DR24). DR24 gave Kepler-1999 b 4,283 Earth radii; the table
                     that replaced it says 3.29. The composite's values count wherever NASA took
                     them from: they are its pick of today.
-  tess_default      exactly 5,780 K, the Sun's temperature, which the TOI lists give to a star
-                    nobody has measured (TRAPPIST-1 has 2,566 K). ps repeats it in the rows it
-                    takes from ExoFOP.
+  tess_default      exactly 5,780 K, the Sun's temperature, which the TOI lists fill in for a star
+                    they have no temperature for (TRAPPIST-1, which papers give 2,566 K). ps
+                    repeats it in the rows it takes from ExoFOP.
   larger_than_sun   a planet radius larger than the Sun's (109.1 Earth radii), which no planet has:
                     a failed fit, or the dip of another star. Young planets seen directly reach 87
                     Earth radii, so the line is not drawn lower.

@@ -407,8 +407,8 @@ function PapersPanel({ p }: { p: PapersInShort }) {
       how={
         <>
           &ldquo;Before&rdquo; is the number of the most recent earlier paper that gives one. The
-          margin after ± is how far off a number probably is, and σ counts how many margins the two
-          are apart: under {SURE}σ, their margins can explain the step. The day is the one on which
+          margin after ± is how far off a number probably is, and σ weighs the step against both
+          margins: under {SURE}σ, they can explain it. The day is the one on which
           NASA&rsquo;s archive released the paper&rsquo;s numbers.
         </>
       }

@@ -36,7 +36,7 @@ const SET_ASIDE: Record<SetAside, Reason> = {
   },
   community_report: {
     words: "as reported, not a verdict",
-    why: "The community list holds signals as its members reported them, and another list has since said more",
+    why: "The community list holds signals as its members reported them, and another list says more of this one",
   },
 };
 

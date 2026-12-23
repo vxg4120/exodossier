@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   afterSettingsChange,
   defaultSite,
+  farAhead,
   skyLine,
   type PassState,
 } from "../views/FollowUp";
@@ -167,6 +168,23 @@ describe("skyLine before a forecast", () => {
   });
 });
 
+/** The next dark window of a target can be months away, and one press asks for its forecast. */
+describe("farAhead", () => {
+  const now = Date.parse("2026-12-22T18:00:00Z");
+  it("says what a forecast of a far night is good for", () => {
+    expect(farAhead(Date.parse("2027-03-19T09:05:00Z"), now)).toBe(
+      "This window is 87 days off, so the forecast shows roughly how many satellites cross, not " +
+        "which ones or when. Run it again shortly before.",
+    );
+  });
+  it("says nothing of a night within a week, of one that is over, or without a start", () => {
+    for (const start of ["2026-12-22T21:00:00Z", "2026-12-29T22:00:00Z", "2026-06-01T22:00:00Z", ""]) {
+      expect(farAhead(Date.parse(start), now)).toBeNull();
+    }
+    expect(farAhead(Date.parse("2026-12-30T22:00:00Z"), now)).toContain("8 days off");
+  });
+});
+
 /** ... and after one: what can leave a streak, and what becomes of the rest. */
 describe("skyLine after a forecast", () => {
   const run = (datetime: string, over: Partial<PassesResponse> = {}) => {
@@ -188,7 +206,7 @@ describe("skyLine after a forecast", () => {
   it("says when the sky is only bright, or dark for a part of the window", () => {
     // sunset is in this window, its first dark minute is not
     expect(run("2026-12-23T00:10:00Z").text).toMatch(
-      /^The sky at Kitt Peak does not get dark in this window: the Sun is 2° up at the start and 9° below the horizon at the end\./,
+      /^The sky at Kitt Peak does not get dark in this window: the Sun is 2° up at the start and 9° below the horizon at the end\. The forecast counts a streak only when the Sun is more than 12° down\. HD/,
     );
     const dusk = run("2026-12-23T00:40:00Z", { n_found: 6, n_streaks: 2 });
     expect(dusk.text).toBe(

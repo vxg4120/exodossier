@@ -130,15 +130,15 @@ function Headline({ tab, data }: { tab: Tab; data: LatestPapers }) {
             unexplained: margins(data).length,
           }}
         />{" "}
-        The margin after ± is how far off a number probably is; σ counts how many margins the two are
-        apart.
+        The margin after ± is how far off a number probably is; σ weighs the step against both margins.
       </>
     );
   if (tab === "first")
     return (
       <>
-        {plural(first.length, "number", "numbers")} that no paper in the archive gave before, other
-        than as a limit, or as the least that a mass can be.
+        {plural(first.length, "number", "numbers")} that the archive has from no earlier paper, other
+        than as a limit, or as the least that a mass can be. Some may be new only to the archive: a
+        paper can repeat what another one measured.
       </>
     );
   return (
@@ -156,17 +156,18 @@ function HowToRead() {
         <p>
           <strong>Before</strong> is the number of the most recent earlier paper that gives one. A
           mass is set beside a mass, and a minimum mass, which is what the wobble of a star gives,
-          beside a minimum mass. Limits are left out. M⊕ and R⊕ are the mass and the radius of Earth,
-          and d is days.
+          beside a minimum mass. A new minimum mass is left out where an earlier paper gave the mass
+          itself, and so are limits. M⊕ and R⊕ are the mass and the radius of Earth, and d is days.
         </p>
         <p>
-          <strong>Apart</strong> counts how many margins lie between the two: from {SURE}σ on, the
-          margins do not explain the step. A new number is not a better one.
+          <strong>Apart</strong> weighs the step against the margins of both numbers: from {SURE}σ on,
+          they do not explain it. A new number is not a better one.
         </p>
         <p>
           <strong>Released</strong> is the day on which the archive added the numbers, which can be
           long after the paper came out. An entry that it has corrected since carries a new day; then
-          &ldquo;by&rdquo; gives the first day on which this site saw it there.
+          &ldquo;by&rdquo; gives the day of the oldest copy of the archive&rsquo;s table that this site
+          keeps with it.
         </p>
         <p>
           A planet&rsquo;s own page sets all sources side by side, not two papers, and may show

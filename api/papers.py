@@ -2,8 +2,8 @@
 
 NASA's per-publication table (``ps``) has the day on which the archive released each set of
 values. Most weeks bring a few papers on planets that were on the list already, and the site
-showed only what came of it: in November 2026 the mass of K2-105 b went from 15.4 to 5.0 Earth
-masses, and its page had no word on when, or that it was news.
+showed only what came of it: in November 2026 a paper gave pi Men d a year of 123.1 days, where the
+one before had 120.3, and its page had both with no word on when, or that it was news.
 
 * A paper is **released** on the first day on which the archive had it for that planet. Another
   set of values out of the same paper is no news. A set that the archive corrects gets a new day,
@@ -14,8 +14,12 @@ masses, and its page had no word on when, or that it was news.
 * A planet is **new** when no paper confirmed it before that day.
 * A number of a planet that the archive had has **changed** when it is 1 % or more away from the
   one in the latest paper before. The archive also catches up on old papers: one that came out
-  before the paper it would be compared to is no news.
-* It is the **first** one when no earlier paper has that number.
+  before the paper it would be compared to is no news. A paper came out in the first month that is
+  known for it: NASA replaces the month of a preprint with that of the journal, and a step that was
+  listed would be gone.
+* It is the **first** one when the archive has that number from no earlier paper. That is the
+  archive's first, not the world's: the mass of HIP 67522 b is listed under a paper of 2026 that
+  took it from one of 2024.
 * A minimum mass is compared to a minimum mass, and a mass to a mass. The first mass of a planet of
   which only the ``minimum`` was known is a first number; a minimum mass of a planet whose mass is
   known is no news.
@@ -56,7 +60,8 @@ class Paper(NamedTuple):
     ref: str
     released: str
     corrected: bool  # ``released`` is the day of the first copy kept here that has it
-    published: str
+    published: str  # the month NASA gives today
+    came_out: str  # the first month it gave
     confirms: bool
     is_default: bool  # NASA shows its numbers first
     candidate_id: int
@@ -87,6 +92,7 @@ lately AS (SELECT DISTINCT pl_name FROM paper WHERE released >= (SELECT since FR
 copies AS (
     SELECT p.pl_name, p.pl_refname, p.soltype, r.finished_at,
            nullif(left(p.extra->>'releasedate', 10), '') AS dated,
+           nullif(p.pl_pubdate, '') AS month,
            (r.finished_at AT TIME ZONE 'UTC')::date::text AS seen
     FROM raw_ps p JOIN lately USING (pl_name) JOIN ingest_run r USING (ingest_run_id)
     WHERE r.status = 'ok' AND p.ingest_run_id <= (SELECT ingest_run_id FROM pull)
@@ -95,6 +101,7 @@ copies AS (
 kept AS (
     SELECT pl_name, pl_refname, min(dated) AS dated, min(least(dated, seen)) AS released,
            min(least(dated, seen)) FILTER (WHERE soltype = 'Published Confirmed') AS listed,
+           coalesce(min(month), '') AS came_out,
            min(finished_at) AS first_copy, max(finished_at) AS last_copy
     FROM copies GROUP BY pl_name, pl_refname
 )
@@ -159,7 +166,7 @@ def _sigma(now: tuple[str, dict[str, Any]], before: tuple[str, dict[str, Any]]) 
 
 
 def _latest(papers: list[Paper]) -> Paper:
-    return max(papers, key=lambda p: (p.published, p.released))
+    return max(papers, key=lambda p: (p.came_out, p.released))
 
 
 def _same_paper(old: str, new: str) -> bool:
@@ -171,16 +178,16 @@ def _same_paper(old: str, new: str) -> bool:
 
 
 def _with_their_past(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The papers of one planet that NASA's table has, each with the days of the entry whose place
-    it took: one of the same authors that was gone when it came. Two that both fit stay as they
-    are."""
+    """The papers of one planet that NASA's table has, each with the days and the month of the entry
+    whose place it took: one of the same authors that was gone when it came. Two that both fit stay
+    as they are."""
     there = [dict(row) for row in rows if not row["gone"]]
     for old in (row for row in rows if row["gone"]):
         fit = [new for new in there if new["first_copy"] > old["last_copy"]
                and _same_paper(old["pl_refname"], new["pl_refname"])]
         if len(fit) == 1:
-            for day in ("dated", "released"):
-                fit[0][day] = min(filter(None, (fit[0][day], old[day])))
+            for day in ("dated", "released", "came_out"):
+                fit[0][day] = min(filter(None, (fit[0][day], old[day])), default="")
     return there
 
 
@@ -189,7 +196,7 @@ def news(papers: Iterable[Paper], since: str, listed: Mapping[str, str] | None =
     """What the papers released from ``since`` on brought, each list from the newest on. ``listed``
     has the day by which a planet was confirmed, whatever became of the paper that did it."""
     of_planet: dict[str, list[Paper]] = defaultdict(list)
-    for paper in sorted(papers, key=lambda p: (p.released, p.published, p.ref)):
+    for paper in sorted(papers, key=lambda p: (p.released, p.came_out, p.ref)):
         of_planet[paper.planet].append(paper)
     changed, first, new = [], [], []
     for planet, known in of_planet.items():
@@ -223,7 +230,7 @@ def news(papers: Iterable[Paper], since: str, listed: Mapping[str, str] | None =
                 last = _latest(like)
                 before = last.numbers[attribute]
                 change = float(now["value"] / before["value"]) - 1
-                if last.published > paper.published or abs(change) < CHANGED:
+                if last.came_out > paper.came_out or abs(change) < CHANGED:
                     continue
                 changed.append({
                     **row, "before": {**_said(before), **_cited(last)},
@@ -269,7 +276,7 @@ def latest_papers(db: psycopg.Connection, days: int = DAYS) -> dict[str, Any]:
             listed[row["pl_name"]] = min(row["listed"], listed.get(row["pl_name"], row["listed"]))
     found = news(
         (Paper(planet, p["pl_refname"], p["released"], p["released"] < p["dated"], p["published"],
-               p["confirms"], p["is_default"], candidate[planet],
+               p["came_out"], p["confirms"], p["is_default"], candidate[planet],
                {attribute: _one_of(claims)
                 for attribute, claims in sets[planet, p["pl_refname"]].items()})
          for planet, known in entries.items() if planet in candidate

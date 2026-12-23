@@ -107,6 +107,17 @@ describe("the start field", () => {
     ]);
   });
 
+  it("can be months ahead, and then the forecast says that it cannot name the satellites", async () => {
+    await open(HD_189733);
+    await set("when", "2027-06-19T08:00");
+    expect(line()).not.toContain("days off");
+    await press(/Run forecast/);
+    expect(line()).toContain("This window is 179 days off, so the forecast shows roughly how many satellites cross");
+    await set("when", "2026-12-24T01:30");
+    await press(/Run forecast/);
+    expect(line()).not.toContain("days off");
+  });
+
   it("starts at 22:00 on the observatory's own clock and follows it until edited", async () => {
     await open("?ra=133.147&dec=28.33&name=55%20Cnc");
     expect(field("when").value).toBe("2026-12-23T05:26");

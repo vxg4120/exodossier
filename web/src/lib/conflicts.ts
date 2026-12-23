@@ -79,7 +79,8 @@ export const CONFLICT_TABS: ConflictTab[] = [
     more:
       "The temperature sets where the star's habitable zone lies: 5% on it moves the edge of the " +
       "zone by about 10% (Kane 2014), so a planet can be inside it by one catalog and outside it " +
-      "by another. The 5,780 K that the TESS lists give a star nobody measured does not count. " +
+      "by another. The 5,780 K that the TESS lists fill in for a star they have no temperature for " +
+      "does not count. " +
       "Each row opens a planet of that star.",
     row: ["host star", "host stars"],
     unit: "K",

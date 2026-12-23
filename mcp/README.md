@@ -42,9 +42,10 @@ and `star.qualifiers` say the same of the resolved values.
 
 Nor does a claim with `set_aside`, because it says nothing another source could contradict:
 `solution_label` (the Archive's label for one set of values of a planet it lists as confirmed),
-`community_report` (the "candidate" of ExoFOP's community list, once any list says more),
+`community_report` (the "candidate" of ExoFOP's community list, where any list says more),
 `superseded_table` (copied from a KOI table NASA has replaced), `tess_default` (the 5,780 K the TOI
-lists give a star nobody measured) or `larger_than_sun` (a radius no planet has).
+lists fill in for a star they have no temperature for) or `larger_than_sun` (a radius no planet
+has).
 
 ## Install & run
 

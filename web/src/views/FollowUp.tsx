@@ -100,6 +100,21 @@ function streakSentence(n: number, streaks: number, within: string, allDark: boo
   return `${fmtInt(streaks)} of the ${fmtInt(n)} satellites that come ${within} can leave a streak. ${rest} ${hidden}.`;
 }
 
+/** For how many days ahead the forecast can tell the satellites apart. Their orbits are measured
+    anew every day, and Starlinks correct theirs all the time. */
+const FORESEEN_DAYS = 7;
+
+/** What a forecast of a night that is further off is good for; null for one that is near. The next
+    dark window of a target can be months away, and one press asks for its forecast. */
+export function farAhead(start: number, now: number): string | null {
+  const days = Math.round((start - now) / 86_400_000);
+  if (!(days > FORESEEN_DAYS)) return null;
+  return (
+    `This window is ${days} days off, so the forecast shows roughly how many satellites cross, not ` +
+    "which ones or when. Run it again shortly before."
+  );
+}
+
 export interface SkyLine {
   text: string;
   /** Epoch ms at which the next dark window with the target up begins, when this one is not that. */
@@ -160,9 +175,13 @@ export function skyLine(
       const why = day
         ? `It is daytime at ${site.place} for this whole window`
         : `The sky at ${site.place} does not get dark in this window`;
+      // in twilight a bright satellite can still leave one
+      const none = day
+        ? "Nothing can leave a streak then."
+        : `The forecast counts a streak only when the Sun is more than ${-DARK_SUN_ALT_DEG}° down.`;
       const at = next();
       return {
-        text: `${over}${why}: the Sun is ${height(sun.start)} at the start and ${height(sun.end)} at the end. Nothing can leave a streak then.${later(at)}`,
+        text: `${over}${why}: the Sun is ${height(sun.start)} at the start and ${height(sun.end)} at the end. ${none}${later(at)}`,
         next: at?.from,
       };
     }
@@ -439,6 +458,8 @@ function Forecaster({
     [current, site, start, windowMin, passes.data, from],
   );
 
+  const far = farAhead(start, now);
+
   const optName = (t: TwoSkyTarget) => `${t.host}${t.has_conflict ? "  ⚠ disputed" : ""}`;
   const optLabel = (t: TwoSkyTarget) =>
     `${optName(t)}  ·  ${dispositionMeta(t.disposition).label.toLowerCase()}`;
@@ -614,6 +635,7 @@ function Forecaster({
             <div className={line?.next || line?.better ? "ts-sky ts-sky--note" : "ts-sky"}>
               <p className="ts-sky__line" role="status">
                 {line?.text}
+                {passes.data?.target_visible && far ? ` ${far}` : null}
               </p>
               {line?.next ? (
                 <button
