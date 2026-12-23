@@ -230,7 +230,7 @@ def test_a_server_that_accepts_and_says_nothing_does_not_hold_it_for_ever(monkey
 
 
 MIGRATE = "python scripts/migrate.py --wait 60"
-SERVE = "uvicorn api.main:app --host 0.0.0.0 --port 8700"
+SERVE = "uvicorn api.main:app --host 0.0.0.0 --port 8700 --timeout-graceful-shutdown 3"
 
 
 @pytest.fixture
