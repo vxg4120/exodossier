@@ -46,7 +46,7 @@ def test_a_number_is_set_beside_the_one_the_planet_had():
     # the radius moved by less than 1 %
     assert found["changed"] == [{
         "candidate_id": 1, "name": "Test-1 b", "released": "2026-11-05", "corrected": False,
-        "paper": "New et al. 2026", "paper_url": "https://ui.adsabs.harvard.edu/abs/x",
+        "redated": None, "paper": "New et al. 2026", "paper_url": "https://ui.adsabs.harvard.edu/abs/x",
         "published": "2026-11", "attribute": "planet_mass_me", "value": 5.0,
         "err_plus": 3.5, "err_minus": 3.5, "solutions": None, "qualifier": None,
         "change_pct": -67.5, "sigma": 1.8,
@@ -305,8 +305,9 @@ def test_a_corrected_entry_keeps_its_day_by_the_copies_that_are_kept(lists):
         ("Test-1 b", "Known et al. 2022", 12.0, "2026-11-12", False)]
     assert got["first"] == []
     # it was there by the first copy that has it: the day itself is gone with the old date
-    assert [(r["name"], r["released"], r["corrected"]) for r in got["new"]] == [
-        ("Test-1 c", "2026-11-01", True)]
+    assert [(r["name"], r["released"], r["corrected"], r["redated"]) for r in got["new"]] == [
+        ("Test-1 c", "2026-11-01", True, "2026-12-03")]
+    assert [r["redated"] for r in got["changed"]] == [None]
 
 
 @pytest.mark.db
@@ -314,7 +315,21 @@ def test_a_copy_that_has_the_first_date_still_knows_the_day(lists):
     row = {**PLANET, "pl_rade": "2"}
     got = lists(with_date(row, "Joined et al. 2026", "2026-12-03"),
                 copies={"2026-11-01": [with_date(row, "Joined et al. 2026", "2026-10-08")]})
-    assert [(r["released"], r["corrected"]) for r in got["new"]] == [("2026-10-08", False)]
+    assert [(r["released"], r["corrected"], r["redated"]) for r in got["new"]] == [
+        ("2026-10-08", False, "2026-12-03")]
+
+
+@pytest.mark.db
+def test_a_paper_is_of_a_month_or_of_a_year(lists):
+    """NASA gives some papers of 2014 to 2018 a day as well, and a few no month but 00."""
+    b, c = ({**PLANET, "pl_name": name} for name in ("Test-1 b", "Test-1 c"))
+    got = lists(
+        with_date(b, "Old et al. 2018", "2018-08-16", "2018-08-16 00:00", pl_rade="2"),
+        with_date(b, "New et al. 2018", "2026-12-03", "2018-08", pl_rade="3"),
+        with_date(c, "Old et al. 2008", "2014-05-14", "2008-00", pl_rade="2"),
+        with_date(c, "New et al. 2026", "2026-12-03", "2026-11", pl_rade="3"))
+    assert [(r["name"], r["before"]["published"], r["published"]) for r in got["changed"]] == [
+        ("Test-1 b", "2018-08", "2018-08"), ("Test-1 c", "2008", "2026-11")]
 
 
 def cited(ref, released, link, **more):

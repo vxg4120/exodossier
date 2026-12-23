@@ -548,3 +548,12 @@ made in groups and reviewed again. The findings are named by their numbers in th
   does not tell everything again. Two feed parsers (feedparser, atoma) read it without a complaint, and
   the 412 numbers of the example data look as they do on the page.
 - Until the first pull that asks for the days of release it is a feed without an entry.
+- [x] Two readers who tried to break it found that one odd row was enough: a planet without a lasting
+  address (a slash in its name), a paper whose month NASA gives as 00, or a character that XML does not
+  have made the feed fail for up to 90 days. The planet now stands there without a link, the paper with
+  its year alone (the page would have said "undefined 2008"), and the character is left out. An entry's
+  `updated` moves on when NASA gives a paper in it a new date. 15 faults put into this, one at a time, are all
+  noticed by the tests, and the answer for the real catalog is the one of before.
+- A paper that NASA corrects in the month it came out in gets the day of the correction some days later,
+  on the page and in the feed, because the copies with its first day are pruned. Keeping the days in a
+  table of their own would end that. Left open: it is one line in the feed a second time.

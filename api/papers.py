@@ -66,6 +66,7 @@ class Paper(NamedTuple):
     is_default: bool  # NASA shows its numbers first
     candidate_id: int
     numbers: dict[str, dict[str, Any]]
+    redated: str = ""  # the day NASA gives today: a new one, when it has corrected a number
 
 
 # Every paper on each planet that has one of the last ``days`` days, counted back from the newest
@@ -76,7 +77,7 @@ _PAPERS_SQL = """
 WITH pull AS (SELECT ingest_run_id FROM source_assertion WHERE source = 'ps' LIMIT 1),
 paper AS MATERIALIZED (
     SELECT pl_name, pl_refname, min(left(extra->>'releasedate', 10)) AS released,
-           coalesce(min(pl_pubdate), '') AS published,
+           coalesce(min(left(pl_pubdate, 7)), '') AS published,
            bool_or(soltype = 'Published Confirmed') AS confirms,
            coalesce(bool_or(default_flag = 1), false) AS is_default
     FROM raw_ps
@@ -92,14 +93,15 @@ lately AS (SELECT DISTINCT pl_name FROM paper WHERE released >= (SELECT since FR
 copies AS (
     SELECT p.pl_name, p.pl_refname, p.soltype, r.finished_at,
            nullif(left(p.extra->>'releasedate', 10), '') AS dated,
-           nullif(p.pl_pubdate, '') AS month,
+           nullif(left(p.pl_pubdate, 7), '') AS month,  -- some of 2014 to 2018 have a day too
            (r.finished_at AT TIME ZONE 'UTC')::date::text AS seen
     FROM raw_ps p JOIN lately USING (pl_name) JOIN ingest_run r USING (ingest_run_id)
     WHERE r.status = 'ok' AND p.ingest_run_id <= (SELECT ingest_run_id FROM pull)
       AND p.soltype IN ('Published Confirmed', 'Published Candidate') AND p.pl_refname IS NOT NULL
 ),
 kept AS (
-    SELECT pl_name, pl_refname, min(dated) AS dated, min(least(dated, seen)) AS released,
+    SELECT pl_name, pl_refname, min(dated) AS dated, max(dated) AS redated,
+           min(least(dated, seen)) AS released,
            min(least(dated, seen)) FILTER (WHERE soltype = 'Published Confirmed') AS listed,
            coalesce(min(month), '') AS came_out,
            min(finished_at) AS first_copy, max(finished_at) AS last_copy
@@ -149,14 +151,15 @@ def _said(number: dict[str, Any]) -> dict[str, Any]:
 
 def _cited(paper: Paper) -> dict[str, Any]:
     """``published`` is the month, and tells two papers of one name apart: "Dalal et al. 2024" is
-    one of July and one of November."""
+    one of July and one of November. It is the year alone where NASA gives 2008-00."""
     return {"paper": _clean_ref(paper.ref), "paper_url": _ref_url(paper.ref),
-            "published": paper.published}
+            "published": paper.published.removesuffix("-00")}
 
 
 def _about(paper: Paper) -> dict[str, Any]:
     return {"candidate_id": paper.candidate_id, "name": paper.planet, "released": paper.released,
-            "corrected": paper.corrected, **_cited(paper)}
+            "corrected": paper.corrected,
+            "redated": paper.redated if paper.redated > paper.released else None, **_cited(paper)}
 
 
 def _sigma(now: tuple[str, dict[str, Any]], before: tuple[str, dict[str, Any]]) -> float | None:
@@ -278,7 +281,7 @@ def latest_papers(db: psycopg.Connection, days: int = DAYS) -> dict[str, Any]:
         (Paper(planet, p["pl_refname"], p["released"], p["released"] < p["dated"], p["published"],
                p["came_out"], p["confirms"], p["is_default"], candidate[planet],
                {attribute: _one_of(claims)
-                for attribute, claims in sets[planet, p["pl_refname"]].items()})
+                for attribute, claims in sets[planet, p["pl_refname"]].items()}, p["redated"])
          for planet, known in entries.items() if planet in candidate
          for p in _with_their_past(known)),
         since, listed)

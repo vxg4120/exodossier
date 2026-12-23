@@ -30,7 +30,7 @@ _CLIENT_NAMES = {"client", "TestClient"}
 # static file, and the lifespan test monkeypatches every cache warmer before the app starts.
 # The target-head, crawler, famous-planets and Roman tests replace the one database lookup each
 # route makes. The database-down tests are about what is answered when no connection can be made,
-# and the HEAD test asks for addresses that need none.
+# and the HEAD test asks for addresses that need none. The feed tests hand the route its papers.
 # Listing them here is the declaration; a new entry needs the same kind of justification.
 _DB_FREE_API_TESTS = {
     "test_seo_head.py::test_served_shell_heads",
@@ -49,6 +49,9 @@ _DB_FREE_API_TESTS = {
     "test_database_down.py::test_a_bad_request_is_still_told_so",
     "test_database_down.py::test_overriding_the_connection_reaches_the_routes_that_open_it_late",
     "test_head_method.py::test_head_says_what_get_would",
+    "test_papers_feed.py::test_served_with_a_version_that_saves_the_next_reader_the_file",
+    "test_papers_feed.py::test_a_head_request_gets_the_headers",
+    "test_papers_feed.py::test_when_the_database_is_away_a_reader_is_told_to_come_again",
 }
 
 

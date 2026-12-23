@@ -2,9 +2,13 @@
 
 One entry per day on which NASA's archive released papers with news in them (api/papers.py), the
 newest first, for as long as the page has them. That is about one a week, with everything in it. An
-entry goes by its day: its id stays the same when the site is rebuilt, when a number in it is
-corrected, and when the site moves to another address (scripts/set_origin.py), so that no reader
-gets it twice.
+entry goes by its day: its id stays the same when the site is rebuilt and when it moves to another
+address (scripts/set_origin.py), so that no reader gets it twice. ``updated`` moves on when NASA
+gives a paper in it a new date, as it does when it corrects a number.
+
+The day is that of the page. A paper that is corrected in the month it came out in has its first day
+only for as long as a copy of the archive's table has it (scripts/prune_snapshots.py), some days.
+Then it goes by the day of the correction, there and here, and a reader has it a second time.
 
 The numbers have the digits and the margins that the page gives them (web/src/lib/format.ts and
 web/src/lib/margins.ts), and the feed has the page's own title and description.
@@ -15,6 +19,8 @@ Pure: the answer of ``api.papers.latest_papers`` in, XML out.
 from __future__ import annotations
 
 import datetime as dt
+import re
+from calendar import month_name
 from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 from html import escape
@@ -26,9 +32,9 @@ from api.papers import KINDS
 from api.seo import match
 
 PATH = "/papers.xml"
-# A tag URI (RFC 4151) names a thing by a domain and a year in which it was its author's. It is no
+# A tag URI (RFC 4151) names a thing by a domain and a day on which it was its author's. It is no
 # address, and stays what it is when the site moves away from that domain.
-_ID = "tag:vibcreates.com,2026:exodossier/papers"
+_ID = "tag:vibcreates.com,2026-12-23:exodossier/papers"
 
 _ONE_OF = {"changed": "changed number", "first": "first number", "new": "new planet"}
 
@@ -84,6 +90,9 @@ def _numbered(attribute: str, of: dict[str, Any]) -> str:
     return f"{_KIND_OF.get(of["qualifier"], "")}{name} {_said(of, f" {unit}")}"
 
 
+_MONTHS = {f"{n:02}": name for n, name in enumerate(month_name) if n}
+
+
 def _link(text: str, url: str | None) -> str:
     return f'<a href="{escape(url)}">{escape(text)}</a>' if url else escape(text)
 
@@ -91,8 +100,9 @@ def _link(text: str, url: str | None) -> str:
 def _cited(by: dict[str, Any], *beside: dict[str, Any]) -> str:
     """A paper, with its month where one beside it goes by the same name."""
     name = by["paper"] or "a paper"
-    if by["published"] and any(other["paper"] == by["paper"] for other in beside):
-        name += f", {dt.date.fromisoformat(f"{by["published"]}-01"):%B}"
+    month = _MONTHS.get(by["published"][5:])  # of a few only the year is known
+    if month and any(other["paper"] == by["paper"] for other in beside):
+        name += f", {month}"
     return _link(name, by["paper_url"])
 
 
@@ -124,10 +134,16 @@ def _new(row: dict[str, Any]) -> str:
 _LINE = {"changed": _changed, "first": _first, "new": _new}
 
 
+def _planet(row: dict[str, Any], origin: str) -> str:
+    """A planet, with a link when it has an address that lasts. For one without, the page links the
+    number of its row, which is another planet's after the next build, and an entry is kept."""
+    lasting = row["preferred_id"]
+    return _link(row["name"], origin + target_path(lasting) if lasting else None)
+
+
 def _list(kind: str, rows: list[dict[str, Any]], origin: str) -> str:
     lines = "".join(
-        f"<li>{_link(row["name"], origin + target_path(row["preferred_id"]))}: "
-        f"{_LINE[kind](row)}</li>\n" for row in rows)
+        f"<li>{_planet(row, origin)}: {_LINE[kind](row)}</li>\n" for row in rows)
     return f"<h3>{_ONE_OF[kind].capitalize()}s</h3>\n<ul>\n{lines}</ul>\n"
 
 
@@ -143,10 +159,20 @@ def _title(day: dt.date, lists: dict[str, list[dict[str, Any]]]) -> str:
     return f"New in NASA's archive {known} {day:%B} {day.day}, {day.year}: {counted}"
 
 
+# What XML 1.0 has no way to write, and ElementTree writes all the same. One such character in a
+# name, and no reader could read the feed for as long as it is in there.
+_NOT_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+
+
 def _add(parent: ET.Element, tag: str, text: str | None = None, **attributes: str) -> ET.Element:
     element = ET.SubElement(parent, tag, attributes)
-    element.text = text
+    element.text = text and _NOT_XML.sub("", text)
     return element
+
+
+def _last_word(day: str, lists: dict[str, list[dict[str, Any]]]) -> str:
+    """The day of a release, or the last one on which something in it was corrected."""
+    return max(day, *(row["redated"] or day for rows in lists.values() for row in rows))
 
 
 def render(papers: dict[str, Any], origin: str) -> bytes:
@@ -154,6 +180,7 @@ def render(papers: dict[str, Any], origin: str) -> bytes:
     for kind in KINDS:
         for row in papers[kind]:
             days[row["released"]].setdefault(kind, []).append(row)
+    updated = {day: _last_word(day, lists) for day, lists in days.items()}
     page = match("/papers")
     address = origin + page["canonical_path"]
 
@@ -162,7 +189,8 @@ def render(papers: dict[str, Any], origin: str) -> bytes:
     _add(feed, "title", page["title"])
     _add(feed, "subtitle", page["description"])
     # every feed has a date, also one that is still empty (api.papers.no_papers)
-    _add(feed, "updated", f"{max(days, default=dt.datetime.now(dt.UTC).date())}T00:00:00Z")
+    _add(feed, "updated",
+         f"{max(updated.values(), default=dt.datetime.now(dt.UTC).date())}T00:00:00Z")
     _add(feed, "link", rel="self", type="application/atom+xml", href=origin + PATH)
     _add(feed, "link", rel="alternate", type="text/html", href=address)
     _add(feed, "icon", f"{origin}/icon-192.png")
@@ -171,7 +199,7 @@ def render(papers: dict[str, Any], origin: str) -> bytes:
         entry = _add(feed, "entry")
         _add(entry, "id", f"{_ID}/{day}")
         _add(entry, "title", _title(dt.date.fromisoformat(day), lists))
-        _add(entry, "updated", f"{day}T00:00:00Z")
+        _add(entry, "updated", f"{updated[day]}T00:00:00Z")
         _add(entry, "link", rel="alternate", type="text/html",
              href=f"{address}?tab={next(iter(lists))}")
         _add(entry, "content", "".join(_list(kind, rows, origin) for kind, rows in lists.items()),

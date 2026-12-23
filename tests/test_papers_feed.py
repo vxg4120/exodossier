@@ -113,6 +113,9 @@ def test_nobody_gets_an_entry_twice_when_the_site_moves():
     ids = [[e.text for e in read(PAPERS, origin).iter(f"{ATOM}id")]
            for origin in (ORIGIN, "https://another.example")]
     assert ids[0] == ids[1] and len(set(ids[0])) == len(ids[0])
+    # a reader knows them by heart: with any other date in here everybody gets everything again
+    assert ids[0][:2] == [f"tag:vibcreates.com,2026-12-23:exodossier/papers{day}"
+                          for day in ("", "/2026-12-17")]
 
 
 def test_before_the_first_papers_it_is_a_feed_without_an_entry():
@@ -132,7 +135,7 @@ def cited(paper, published="2026-11", value=5.0, err=None, solutions=None):
 def row(paper="New et al. 2026", attribute="planet_mass_me", qualifier=None, **more):
     said = {k: more.pop(k) for k in ("published", "value", "err", "solutions") if k in more}
     return {"candidate_id": 1, "name": "Test-1 b", "preferred_id": "Test-1 b",
-            "released": "2026-11-05", "corrected": False, "attribute": attribute,
+            "released": "2026-11-05", "corrected": False, "redated": None, "attribute": attribute,
             "qualifier": qualifier, **cited(paper, **said), **more}
 
 
@@ -152,6 +155,15 @@ def test_two_papers_of_one_name_have_their_months():
     assert lines(changed=[new]) == [
         "Test-1 b: minimum mass 5.43 Earth masses (Dalal et al. 2024, November), "
         "before 4.88 ± 0.21 (Dalal et al. 2024, July): +11.3%, 1.5σ apart"]
+
+
+def test_a_paper_of_which_only_the_year_is_known_has_no_month():
+    """NASA has 2008-00 for a few, and the answer the year alone."""
+    new = row("Dalal et al. 2024", published="2024-11", value=5.43,
+              before=cited("Dalal et al. 2024", "2024", 4.88), change_pct=11.3, sigma=None)
+    assert lines(changed=[new]) == [
+        "Test-1 b: mass 5.43 Earth masses (Dalal et al. 2024, November), "
+        "before 4.88 (Dalal et al. 2024): +11.3%"]
 
 
 def test_a_paper_with_several_solutions_says_so():
@@ -201,11 +213,35 @@ def test_names_and_addresses_cannot_break_the_page_they_end_up_in():
         "(<a href=\"https://ads.example/?a=1&amp;b=2\">&lt;b&gt;A&amp;B&lt;/b&gt; 2026</a>)</li>")
 
 
+def test_a_planet_without_an_address_that_lasts_has_no_link():
+    """A slash in its name is enough. One such row made the feed fail for as long as it was news."""
+    bare = {**row(minimum=None), "name": "Odd/1 b", "preferred_id": None}
+    assert one_day(first=[bare]).findtext(f"{ATOM}content").split("\n")[2].startswith(
+        "<li>Odd/1 b: mass 5 Earth masses (<a ")
+
+
+def test_a_character_that_xml_does_not_have_costs_itself_and_not_the_feed():
+    odd = {**row("New\x1f et al. 2026", minimum=None), "name": "Test\x00-1 b\uffff"}
+    assert lines(first=[odd]) == ["Test-1 b: mass 5 Earth masses (New et al. 2026)"]
+
+
+def test_an_entry_is_as_new_as_the_last_correction_in_it():
+    """A reader shows an entry again when its date moves on, and not when its text does."""
+    then, now = "2026-11-05", "2026-12-10"
+    feed = read({**no_papers(), "first": [
+        row(minimum=None), row(minimum=None, redated="2026-11-12"),
+        row(minimum=None, released="2026-11-19")], "new": [row(numbers={}, also=[], redated=now)]})
+    assert feed.findtext(f"{ATOM}updated") == f"{now}T00:00:00Z"
+    assert {e.findtext(f"{ATOM}id")[-10:]: e.findtext(f"{ATOM}updated")[:10]
+            for e in feed.iter(f"{ATOM}entry")} == {then: now, "2026-11-19": "2026-11-19"}
+
+
 # ---- served --------------------------------------------------------------------------------------
 
 
 @pytest.fixture
-def client(monkeypatch):
+def reader(monkeypatch):
+    """Asks the route for the feed of the example data. No database is needed."""
     route.papers_cache.reset()
     monkeypatch.setattr(route, "latest_papers", lambda _db: PAPERS)
     monkeypatch.setitem(app.dependency_overrides, route.optional_db, lambda: lambda: None)
@@ -213,31 +249,31 @@ def client(monkeypatch):
     route.papers_cache.reset()
 
 
-def test_served_with_a_version_that_saves_the_next_reader_the_file(client):
-    got = client.get("/papers.xml")
+def test_served_with_a_version_that_saves_the_next_reader_the_file(reader):
+    got = reader.get("/papers.xml")
     assert got.status_code == 200
     assert got.headers["content-type"] == "application/atom+xml"  # the file says that it is UTF-8
     assert got.content == papers_feed.render(PAPERS, site_origin())
     assert got.content.startswith(b"<?xml version='1.0' encoding='utf-8'?>")
     version = got.headers["etag"]
     for sent in (version, f"W/{version}", version[:-1] + '-gzip"'):
-        again = client.get("/papers.xml", headers={"if-none-match": sent})
+        again = reader.get("/papers.xml", headers={"if-none-match": sent})
         assert (again.status_code, again.content, again.headers["etag"]) == (304, b"", version)
-    assert client.get("/papers.xml", headers={"if-none-match": '"another"'}).status_code == 200
+    assert reader.get("/papers.xml", headers={"if-none-match": '"another"'}).status_code == 200
 
 
-def test_a_head_request_gets_the_headers(client):
-    got, head = client.get("/papers.xml"), client.head("/papers.xml")
+def test_a_head_request_gets_the_headers(reader):
+    got, head = reader.get("/papers.xml"), reader.head("/papers.xml")
     assert (head.status_code, head.content) == (200, b"")
     assert dict(head.headers) == dict(got.headers)
 
 
-def test_when_the_database_is_away_a_reader_is_told_to_come_again(client, monkeypatch):
+def test_when_the_database_is_away_a_reader_is_told_to_come_again(reader, monkeypatch):
     def away(_db):
         raise psycopg.OperationalError("away")
 
     monkeypatch.setattr(route, "latest_papers", away)
-    got = client.get("/papers.xml")
+    got = reader.get("/papers.xml")
     assert (got.status_code, got.headers["retry-after"]) == (503, "10")
 
 

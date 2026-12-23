@@ -37,10 +37,11 @@ export function PlanetCell({ row }: { row: PaperRow }) {
   );
 }
 
-/** A paper; with its month where one beside it goes by the same name. */
+/** A paper; with its month, if it is known, where one beside it goes by the same name. */
 export function Cited({ by, beside }: { by: CitedPaper; beside?: CitedPaper }) {
   if (!by.paper) return null;
-  const month = beside?.paper === by.paper && by.published ? ` (${fmtMonth(by.published, true)})` : "";
+  const known = beside?.paper === by.paper && by.published.includes("-");
+  const month = known ? ` (${fmtMonth(by.published, true)})` : "";
   return <Citation text={by.paper + month} url={by.paper_url} />;
 }
 

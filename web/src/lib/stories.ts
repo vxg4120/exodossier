@@ -75,10 +75,12 @@ export function fmtDayShort(iso: string | null | undefined): string {
   return `${MONTHS[m - 1].slice(0, 3)}\u00a0${d}`;
 }
 
-/** "2026-06" -> "June 2026" / "Jun". */
+/** "2026-06" -> "June 2026" / "Jun", and "2026" as it is. */
 export function fmtMonth(ym: string, short = false): string {
   const [y, m] = ym.split("-").map(Number);
-  return short ? MONTHS[m - 1].slice(0, 3) : `${MONTHS[m - 1]} ${y}`;
+  const month = MONTHS[m - 1];
+  if (!month) return String(y);
+  return short ? month.slice(0, 3) : `${month} ${y}`;
 }
 
 /* ---- counting ---------------------------------------------------------------------------- */

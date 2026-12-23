@@ -16,6 +16,7 @@ import {
   solutionsWords,
   unexplainedWords,
 } from "../lib/newpapers";
+import { fmtMonth } from "../lib/stories";
 import { Overview } from "../views/Overview";
 import { Papers } from "../views/Papers";
 
@@ -65,6 +66,15 @@ describe("the words of a change", () => {
     expect(month("2025-11", "2026-11-19")).toBe("2025-11");
     expect(month("2025-12", "2026-11-19")).toBeNull();
     expect(month("", "2026-11-19")).toBeNull();
+  });
+
+  it("have the year alone of a paper whose month is not known", () => {
+    expect([fmtMonth("2008-05"), fmtMonth("2008-05", true), fmtMonth("2008")]).toEqual(["May 2008", "May", "2008"]);
+    // it may be of December
+    expect(["2009-11-05", "2009-12-05"].map((released) => cameOut({ published: "2008", released }))).toEqual([
+      null,
+      "2008",
+    ]);
   });
 });
 
@@ -169,6 +179,13 @@ describe("the page of the new papers", () => {
     await open("/papers");
     const row = cells().find(([name]) => name!.startsWith("HD 48948 b"))!;
     expect(row.slice(1, 3)).toEqual(["4.88 ± 0.21Dalal et al. 2024 (Jul)", "5.43 ± 0.3Dalal et al. 2024 (Nov)"]);
+  });
+
+  it("gives no month of a paper of which only the year is known", async () => {
+    const row = papers.changed.find((r) => r.name === "HD 48948 b")!;
+    answer = { ...papers, changed: [{ ...row, before: { ...row.before, published: "2024" } }] };
+    await open("/papers");
+    expect(cells()[0].slice(1, 3)).toEqual(["4.88 ± 0.21Dalal et al. 2024", "5.43 ± 0.3Dalal et al. 2024 (Nov)"]);
   });
 
   it("puts the largest steps first on request, and keeps that in the address", async () => {
