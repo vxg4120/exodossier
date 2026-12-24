@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import targets from "../api/fixtures/targets.json";
 import type { Assertion, AttributeGroup, TargetDetail } from "../api/types";
 import { PaperYears } from "../components/PaperYears";
@@ -181,6 +183,19 @@ describe("paper by paper", () => {
     expect(key).toContain("minimum or estimate");
     expect(key).toContain("less than this");
     expect(key).not.toContain("more than this");
+  });
+
+  it("is as wide as half a sheet on paper, where two pictures stand side by side", () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(600);
+    const box = document.createElement("div");
+    const root = createRoot(box);
+    flushSync(() => root.render(<PaperYears attributes={planet("55 Cnc e").attributes} />));
+    const wide = () => box.querySelector("figure svg")!.getAttribute("viewBox")!.split(" ")[2];
+    expect(wide()).toBe("600");
+    window.dispatchEvent(new Event("beforeprint"));
+    expect(wide()).toBe("320");
+    root.unmount();
+    width.mockRestore();
   });
 
   it("sets papers of one year side by side whose lines would run into each other", () => {

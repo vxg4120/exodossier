@@ -263,16 +263,17 @@ WEB = pathlib.Path(__file__).resolve().parent.parent / "web"
 _BROWSER = r"""
 const { JSDOM, VirtualConsole } = require("jsdom");
 const fs = require("fs");
-const [url, modules] = process.argv.slice(1);
-let page = fs.readFileSync(0, "utf8");
-// it knows no modules, and would run what is for the browsers without them
-if (modules === "yes") page = page.replace(/<script nomodule>[^]*?<\/script>/g, "");
+const [url, how] = process.argv.slice(1);
+const page = fs.readFileSync(0, "utf8");
 const errors = [], asked = [];
 const said = new VirtualConsole();
 said.on("jsdomError", (e) => /Not implemented/.test(e.message) || errors.push(e.message));
 process.on("unhandledRejection", (e) => errors.push("nobody waits for: " + e.message));
 const { window } = new JSDOM(page, { url, runScripts: "dangerously", virtualConsole: said,
   beforeParse(window) {
+    if (how === "too old") window.Function = function () { throw new window.SyntaxError("?."); };
+    // it has loaded the page anew a moment ago, and that was of no use
+    if (how === "without the app") window.sessionStorage.setItem("exo.new-version", Date.now());
     window.fetch = (address, { cache, headers }) => {
       const ahead = !window.document.querySelector("link[rel=stylesheet], script[type=module]");
       asked.push([address, cache, headers.accept, ahead]);
@@ -293,13 +294,19 @@ window.document.head.append(Object.assign(window.document.createElement("style")
 const shows = (el) => !el.children.length && el.textContent.trim() !== ""
   && window.getComputedStyle(el).visibility !== "hidden";
 const root = window.document.getElementById("root");
+const button = root.querySelector("button");
+button?.click();
 root.querySelector("main h1")?.click();
+if (how === "without the app") {
+  window.document.querySelector("script[type=module]").dispatchEvent(new window.Event("error"));
+}
 setTimeout(() => console.log(JSON.stringify({
   errors, asked, kept: Object.keys(window.firstData ?? {}),
   text: root.querySelector(".prerender") !== null, heading: root.querySelector("h1").textContent,
   shown: [...root.querySelectorAll(".view *")].filter(shows).map((el) => el.textContent),
   strip: root.querySelector(".rail")?.scrollLeft ?? null, name: window.firstName ?? null,
-  pressed: window.firstPress?.textContent ?? null,
+  pressed: button !== null && window.firstPress === button,
+  says: root.querySelector("[role=alert]")?.textContent ?? null,
   scripts: [...window.document.querySelectorAll("link[rel=modulepreload]")]
     .filter((link) => typeof link.crossOrigin === "string")
     .map((link) => link.getAttribute("href")),
@@ -307,9 +314,9 @@ setTimeout(() => console.log(JSON.stringify({
 """
 
 
-def _in_a_browser(page: str, path: str, modules: str = "yes") -> dict:
+def _in_a_browser(page: str, path: str, how: str = "as usual") -> dict:
     """What is there after the scripts in the page have run, and nothing of the app has."""
-    done = subprocess.run(["node", "-e", _BROWSER, f"http://localhost{path}", modules], input=page,
+    done = subprocess.run(["node", "-e", _BROWSER, f"http://localhost{path}", how], input=page,
                           cwd=WEB, capture_output=True, text=True, timeout=60, check=True)
     return json.loads(done.stdout)
 
@@ -327,7 +334,7 @@ def test_they_draw_the_page_and_ask_for_what_it_needs(site, path, pattern, headi
     # the open view is on the screen, as in the app (a planet's page is none of those in the strip)
     assert ran["strip"] == (0 if pattern == "/target/:id" else 600 + 40 - 390)
     assert ran["scripts"] == built["scripts"]
-    assert ran["pressed"] == heading  # what a visitor presses before the app is there
+    assert ran["pressed"]  # what a visitor presses before the app is there
     urls = [url.replace(":id", "trappist-1e") for url in built["asks"] if "?" not in url]
     # each is kept, also when it is lost, and none waits for the style sheet
     assert ran["asked"] == [[url, "no-store", "application/json", True] for url in urls]
@@ -335,8 +342,14 @@ def test_they_draw_the_page_and_ask_for_what_it_needs(site, path, pattern, headi
 
 
 def test_a_browser_that_cannot_run_the_app_keeps_the_text(site):
-    ran = _in_a_browser(site.get("/about").text, "/about", modules="no")
+    ran = _in_a_browser(site.get("/about").text, "/about", "too old")
     assert (ran["errors"], ran["text"], ran["asked"]) == ([], True, [])
+
+
+def test_a_page_whose_app_does_not_come_goes_back_to_the_text(site):
+    ran = _in_a_browser(site.get("/about").text, "/about", "without the app")
+    assert (ran["errors"], ran["text"]) == ([], True)
+    assert ran["says"] == "This page did not load completely. Load it again"
 
 
 def test_of_a_drawing_only_what_the_server_is_sure_of_is_to_be_seen(site):
@@ -377,6 +390,7 @@ def test_every_page_asks_for_its_scripts_and_all_that_these_import(site):
     ("//conflicts", "/conflicts"),
     ("/target//trappist-1e?a=1&b=%20", "/target/trappist-1e?a=1&b=%20"),
     ("/target/trappist-1e%2F", "/target/trappist-1e"),
+    ("/target%2Ftrappist-1e", "/target/trappist-1e"),
     ("/index.html", "/"),
     ("//", "/"),
     ("//elsewhere.example/x", "/elsewhere.example/x"),

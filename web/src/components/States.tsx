@@ -2,14 +2,31 @@ import { useEffect, useRef, type ReactNode } from "react";
 import type { AsyncState } from "../hooks/useApi";
 
 /** Spinner + label. With `rows`, also a shimmering skeleton of that many lines, so the page holds
-    roughly the height of what it is waiting for instead of jumping when the data lands. */
-export function Loading({ label = "Fetching", rows }: { label?: string; rows?: number }) {
+    roughly the height of what it is waiting for instead of jumping when the data lands. A label of
+    null leaves those lines alone, where another part of the page already says that it is loading.
+    A `tall` one stands for the main part of a page, and what follows is left out until that is
+    there (theme.css). */
+export function Loading({
+  label = "Fetching",
+  rows,
+  tall,
+}: {
+  label?: string | null;
+  rows?: number;
+  tall?: boolean;
+}) {
   return (
-    <div className="state state--loading" role="status" aria-live="polite">
-      <div className="inline">
-        <span className="spinner" aria-hidden="true" />
-        <span className="state__title">{label}…</span>
-      </div>
+    <div
+      className={`state state--loading${tall ? " ahead" : ""}`}
+      role={label === null ? undefined : "status"}
+      aria-live="polite"
+    >
+      {label === null ? null : (
+        <div className="inline">
+          <span className="spinner" aria-hidden="true" />
+          <span className="state__title">{label}…</span>
+        </div>
+      )}
       {rows ? (
         <div className="skeleton" aria-hidden="true">
           {Array.from({ length: rows }, (_, i) => (
@@ -96,18 +113,20 @@ export function Async<T>({
   state,
   loadingLabel,
   loadingRows,
+  loadingTall,
   children,
 }: {
   state: AsyncState<T>;
-  loadingLabel?: string;
+  loadingLabel?: string | null;
   /** Skeleton lines to hold the space while loading (see Loading). */
   loadingRows?: number;
+  loadingTall?: boolean;
   children: (data: T) => ReactNode;
 }) {
   if (state.error)
     return <ErrorState message={state.error} onRetry={state.reload} focusRetry={Boolean(state.keep)} />;
   if (state.loading && state.data === null)
-    return <Loading label={loadingLabel} rows={loadingRows} />;
+    return <Loading label={loadingLabel} rows={loadingRows} tall={loadingTall} />;
   if (state.data === null) return <EmptyState title="No data" />;
   // a list refetching with `keep` (useApi) stays on screen, dimmed, so its controls keep focus.
   // The wrapper is there whether or not it is loading: swapping a fragment for a div would

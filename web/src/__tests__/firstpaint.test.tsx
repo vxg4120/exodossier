@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, Suspense } from "react";
+import { act, Suspense, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +14,7 @@ import targets from "../api/fixtures/targets.json";
 import type { FirstPaint } from "../firstPaint";
 import { fmtInt } from "../lib/format";
 import { lazyView } from "../lib/lazyView";
-import { takeOver } from "../lib/takeOver";
+import { takeOver, watch } from "../lib/takeOver";
 import { PAGES } from "../pages";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -86,6 +86,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", never);
   Element.prototype.scrollIntoView = () => {}; // jsdom has none
   host = document.body.appendChild(document.createElement("div"));
+  host.id = "root";
   root = createRoot(host);
 });
 afterEach(async () => {
@@ -94,6 +95,7 @@ afterEach(async () => {
   await act(async () => open.splice(0).forEach((end) => end(new Error("the test is over"))));
   host.remove();
   delete window.firstData;
+  delete window.firstDrawn;
   delete window.firstPress;
   delete globalThis.firstName;
   vi.useRealTimers();
@@ -156,12 +158,35 @@ describe("what the build draws", () => {
     for (const p of drawn) expect(p.html).not.toMatch(/\/no\/such|target\/1"/);
   });
 
+  it("gives no time, for it would be that of the build", () => {
+    for (const p of drawn) expect(p.html).toContain(">····-··-·· ··:··:··<");
+  });
+
+  it("has the browser put nothing into its fields that was there before", () => {
+    // on the way back to a page it would, and the app would take that for the visitor's own doing
+    const fields = drawn.flatMap(({ html }) => html.match(/<(input|select|textarea)[^>]*>/g) ?? []);
+    expect(fields.length).toBeGreaterThan(2);
+    for (const field of fields) expect(field).toContain('autoComplete="off"');
+  });
+
+  it("knows the main part of a page, for what follows is left out until that is there", () => {
+    const [main, more] = [".view > .ahead", ".view > .ahead ~ *"]; // theme.css
+    const pages = drawn.filter((p) => {
+      host.innerHTML = p.html;
+      return host.querySelectorAll(main).length === 1 && host.querySelector(more) !== null;
+    });
+    expect(pages.map((p) => p.path)).toEqual(["/"]);
+  });
+
   it("brings a phone's strip of views to the open one, by itself", () => {
-    const box = (left: number, right: number) => ({ getBoundingClientRect: () => ({ left, right }) });
-    const strip = { ...box(0, 390), scrollLeft: 0, querySelector: () => box(600, 700) };
+    host.innerHTML = page("/papers").html;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const [left, right] = this.matches(".rail") ? [0, 390] : this.matches(".rail .is-active") ? [600, 700] : [0, 0];
+      return { left, right } as DOMRect;
+    });
     // the text of it, run where nothing of the app is at hand
-    new Function("document", page("/").settle)({ querySelector: () => strip });
-    expect(strip.scrollLeft).toBe(700 + 40 - 390); // clear of the fade over the strip's end
+    new Function(page("/papers").settle)();
+    expect(host.querySelector(".rail")!.scrollLeft).toBe(700 + 40 - 390); // clear of the fade over the strip's end
   });
 });
 
@@ -193,6 +218,22 @@ describe("the name of what a page is about", () => {
     const { html } = page("/target/:id");
     expect(looks(host.firstElementChild!)).toBe(looks(html.replace(NAME, escaped)));
     await react.act(async () => own.unmount());
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("is that of the address that was opened, and of no other", async () => {
+    window.history.replaceState(null, "", "/target/55%20Cnc%20e");
+    globalThis.firstName = "55 Cnc e";
+    vi.resetModules();
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { MemoryRouter: Router } = await import("react-router-dom");
+    const { NameAhead } = await import("../components/NameAhead");
+    const said = (address: string) => {
+      host.innerHTML = renderToStaticMarkup(<Router initialEntries={[address]}><NameAhead loading /></Router>);
+      return host.textContent;
+    };
+    expect(said("/target/55%20Cnc%20e")).toBe("55 Cnc e");
+    expect(said("/target/55%20Cnc%20b")).toBe("");
     window.history.replaceState(null, "", "/");
   });
 });
@@ -285,10 +326,13 @@ describe("the head of a page, once the answers are there", () => {
     expect([headings(), ways()]).toEqual([[name], ["/search", "/planets"]]);
   });
 
-  it("says on the overview that it reads the snapshots, until it has or cannot", async () => {
-    const waits = () => host.querySelector(".vhead .state--loading")?.textContent;
+  it("keeps the summary's place on the overview until it has one or cannot, and says once that it loads", async () => {
+    const waits = () => host.querySelector(".vhead .state--loading .skeleton")?.children.length;
     await act(async () => root.render(app("/")));
-    expect(waits()).toContain("Reading the latest snapshots");
+    expect(waits()).toBe(3);
+    // three notes under each other were the first thing that a visitor saw
+    expect([...host.querySelectorAll("main [role=status]")].map((e) => e.textContent)).toEqual(["Loading the stories…"]);
+    expect(host.querySelectorAll("main .spinner")).toHaveLength(1);
     act(() => root.unmount());
 
     root = createRoot(host);
@@ -341,13 +385,17 @@ describe("an answer that the page has asked for ahead", () => {
     expect(fetched).toBe(0);
   });
 
-  it("is of no use any more once one of them was an error", async () => {
-    // Roman's list is asked for after its numbers, so a Retry of those came upon the error of before
-    window.firstData = {
-      "/api/roman": Promise.resolve(new Response("down", { status: 502 })),
-      [URL]: Promise.resolve(new Response("down", { status: 502 })),
-    };
-    await expect(getRoman()).rejects.toThrow("502");
+  it.each([
+    ["an error", () => Promise.resolve(new Response("down", { status: 502 })), "502"],
+    ["not data", () => Promise.resolve(new Response("<html>")), "Not JSON"],
+    ["lost, and lost again", () => Promise.reject(new TypeError("Failed to fetch")), "Failed to fetch"],
+  ])("is of no use any more once one of them was %s", async (_what, answer, says) => {
+    // Roman's list is asked for after its numbers, so a Retry of those came upon the fault of before
+    window.firstData = { "/api/roman": answer(), [URL]: answer() };
+    for (const sent of Object.values(window.firstData)) sent.catch(() => {});
+    vi.stubGlobal("fetch", answer);
+    await expect(getRoman()).rejects.toThrow(says);
+    vi.stubGlobal("fetch", async () => Response.json("asked again"));
     expect(await ask()).toBe("asked again");
   });
 
@@ -360,6 +408,7 @@ describe("an answer that the page has asked for ahead", () => {
   it.each([
     ["does not come", () => never()],
     ["does not end", async () => ({ ok: true, json: () => never() }) as unknown as Response],
+    ["is a refusal that does not end", async () => ({ ok: false, status: 503, json: () => never() }) as unknown as Response],
   ])("is not waited for longer than one of the page's own when it %s", async (_how, sent) => {
     vi.useFakeTimers();
     window.firstData = { [URL]: sent() };
@@ -367,16 +416,49 @@ describe("an answer that the page has asked for ahead", () => {
     await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
     expect(await asked).toBe("No answer from the API within 30s for /attribution");
   });
+
+  it("is no fault when the reader has set out for another page, and is asked for when they are back", async () => {
+    vi.stubGlobal("fetch", async () => { throw new TypeError("Load failed"); });
+    window.dispatchEvent(new Event("beforeunload"));
+    const said = vi.fn();
+    const asked = ask().then(said, said);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(said).not.toHaveBeenCalled();
+    vi.stubGlobal("fetch", async () => Response.json("asked again"));
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    await asked;
+    expect(said).toHaveBeenCalledWith("asked again");
+  });
 });
 
 describe("when the app takes the place of the drawing", () => {
   const field = () => host.querySelector<HTMLInputElement>('input[type="search"]')!;
+  const tick = () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  const tabs = () => [...host.querySelectorAll<HTMLButtonElement>(".tab")];
+  /** The page as the server sends it, with the scripts that it has of its own. */
   const start = (address: string) => {
     host.innerHTML = page(address).html;
     host.dataset.drawn = "page";
+    new Function(page(address).settle)();
   };
   const over = (address: string) =>
     act(async () => takeOver(host, () => root.render(app(address))));
+  /** Another drawing, and what the app shows in its place. */
+  const change = (html: string, visitor: () => void, view: ReactNode) => {
+    host.innerHTML = html;
+    watch(host);
+    visitor();
+    return act(async () => takeOver(host, () => root.render(view)));
+  };
+  /** What the app asks for from now on, without an answer. */
+  const asks = () => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", (url: string) => {
+      asked.push(url);
+      return never();
+    });
+    return asked;
+  };
 
   it("shows the same, and the view does not fade in once more", async () => {
     start("/search");
@@ -391,11 +473,7 @@ describe("when the app takes the place of the drawing", () => {
 
   it("keeps what has been typed, and the search follows it", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const asked: string[] = [];
-    vi.stubGlobal("fetch", (url: string) => {
-      asked.push(url);
-      return never();
-    });
+    const asked = asks();
     start("/search");
     field().focus();
     field().value = "trapp";
@@ -408,6 +486,12 @@ describe("when the app takes the place of the drawing", () => {
     expect(asked.filter((url) => url.includes("q=trapp"))).toHaveLength(1);
   });
 
+  it("types nothing where nothing was typed: the address may have filled the field", async () => {
+    start("/conflicts");
+    await over("/conflicts?q=kep");
+    expect(field().value).toBe("kep");
+  });
+
   it("keeps the keyboard's place", async () => {
     start("/conflicts");
     host.querySelector<HTMLAnchorElement>('.rail a[href="/papers"]')!.focus();
@@ -415,33 +499,57 @@ describe("when the app takes the place of the drawing", () => {
     expect(document.activeElement).toBe(host.querySelector('.rail a[href="/papers"]'));
   });
 
-  it("keeps a strip where it was moved to", async () => {
-    // jsdom lays nothing out, but remembers the number
+  it("keeps the keyboard's place in a field that has no selection", async () => {
     start("/conflicts");
-    host.querySelector(".rail")!.scrollLeft = 480;
+    tick().focus();
     await over("/conflicts");
-    expect(host.querySelector(".rail")!.scrollLeft).toBe(480);
+    expect(document.activeElement).toBe(tick());
+  });
+
+  it("keeps a strip where a finger has moved it, also to its beginning", async () => {
+    // jsdom lays nothing out, but remembers the number
+    const strips = () => [...host.querySelectorAll("nav")];
+    host.innerHTML = "<nav></nav>".repeat(3);
+    strips()[0].scrollLeft = strips()[1].scrollLeft = 480; // the open view is in sight
+    watch(host);
+    strips()[0].scrollLeft = 0;
+    strips()[1].scrollLeft = 20;
+    // where the app has them itself, the third for what the address says
+    const view = [480, 480, 300].map((own, i) => <nav key={i} ref={(el) => void (el && (el.scrollLeft = own))} />);
+    await act(async () => takeOver(host, () => root.render(view)));
+    expect(strips().map((el) => el.scrollLeft)).toEqual([0, 20, 300]);
   });
 
   it("does what the last button would have done that was pressed", async () => {
     start("/conflicts");
-    const tabs = () => [...host.querySelectorAll<HTMLButtonElement>(".tab")];
     const [, radius, period] = tabs();
-    window.firstPress = period;
-    window.firstPress = radius;
+    period.click();
+    radius.click();
+    host.querySelector("h1")!.click(); // which is no button
     await over("/conflicts");
     expect(tabs().map((tab) => tab.className)).toEqual(["tab", "tab is-active", "tab", "tab"]);
     expect(host.onclick).toBeNull();
   });
 
-  it("keeps a tick and what was folded out", async () => {
-    const asked: string[] = [];
-    vi.stubGlobal("fetch", (url: string) => {
-      asked.push(url);
-      return never();
-    });
+  it("goes by the drawing as it was sent, whatever a translation or an extension has put into it", async () => {
+    const asked = asks();
     start("/conflicts");
-    const tick = () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    host.querySelector("h1")!.before(document.createElement("div"), document.createElement("div"));
+    const words = document.createElement("font");
+    const lead = host.querySelector(".vhead__desc")!;
+    words.append(...lead.childNodes);
+    lead.append(words);
+    field().value = "ab";
+    tabs()[1].click();
+    await over("/conflicts");
+    expect(tabs().map((tab) => tab.className)).toEqual(["tab", "tab is-active", "tab", "tab"]);
+    expect(field().value).toBe("ab");
+    expect(asked[asked.length - 1]).toContain("radius");
+  });
+
+  it("keeps a tick and what was folded out", async () => {
+    const asked = asks();
+    start("/conflicts");
     const more = () => host.querySelector("details")!;
     tick().checked = true;
     more().open = true;
@@ -450,29 +558,74 @@ describe("when the app takes the place of the drawing", () => {
     expect(asked.some((url) => url.includes("dramatic=true"))).toBe(true);
   });
 
+  // the address has the box ticked, which the drawing does not know
+  it.each([
+    ["nobody has touched", false],
+    ["the browser itself has put back", true],
+  ])("leaves a tick of the address that %s", async (_, checked) => {
+    const asked = asks();
+    start("/conflicts");
+    tick().checked = checked;
+    await over("/conflicts?dramatic=true");
+    expect(tick().checked).toBe(true);
+    expect(asked.filter((url) => url.startsWith("/api/conflicts")).every((url) => url.includes("dramatic=true"))).toBe(true);
+  });
+
   it("ticks nothing by itself", async () => {
     start("/conflicts");
     await over("/conflicts");
-    expect(host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
+    expect(tick().checked).toBe(false);
     expect(host.querySelector("details")!.open).toBe(false);
+  });
+
+  it("ticks first and presses then, with what was typed in its field", async () => {
+    const done: string[] = [];
+    await change(
+      '<button>Go</button><input type="checkbox"><input type="search">',
+      () => {
+        host.querySelector("button")!.click();
+        tick().checked = true;
+        field().value = "typed";
+      },
+      <>
+        <button onClick={() => done.push("pressed", field().value)}>Go</button>
+        <input type="checkbox" onChange={() => done.push("ticked", field().value)} />
+        <input type="search" />
+      </>,
+    );
+    expect(done).toEqual(["ticked", "typed", "pressed", "typed"]);
+  });
+
+  it("sends no form whose fields have no name: that would load the page again, and empty it", () => {
+    host.innerHTML = '<form><input></form><form><input name="q"></form>';
+    watch(host);
+    // true unless somebody has prevented it
+    const sent = [...host.children].map((form) =>
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    expect(sent).toEqual([false, true]);
   });
 
   it("does not follow a link again that the browser follows itself", async () => {
     start("/conflicts");
-    window.firstPress = host.querySelector('.rail a[href="/papers"]');
+    const link = host.querySelector<HTMLAnchorElement>('.rail a[href="/papers"]')!;
+    link.addEventListener("click", (e) => e.preventDefault()); // jsdom cannot go anywhere
+    link.click();
     await over("/conflicts");
     expect(host.querySelector("h1")!.textContent).toBe("Conflicts");
   });
 
   it("does nothing where the app shows something else", async () => {
-    host.innerHTML = '<div><input type="search"><button>More</button></div>';
-    const field = host.querySelector("input")!;
-    field.value = "typed";
-    field.focus();
-    window.firstPress = host.querySelector("button");
     const followed = vi.fn();
-    const view = <div><p>no field</p><a onClick={followed}>another page</a></div>;
-    await act(async () => takeOver(host, () => root.render(view)));
+    await change(
+      '<div><input type="search"><button>More</button></div>',
+      () => {
+        field().value = "typed";
+        field().focus();
+        host.querySelector("button")!.click();
+      },
+      <div><p>no field</p><a onClick={followed}>another page</a></div>,
+    );
     expect(host.innerHTML).toBe("<div><p>no field</p><a>another page</a></div>");
     expect(document.activeElement).toBe(document.body);
     expect(followed).not.toHaveBeenCalled();
@@ -488,5 +641,40 @@ describe("when the app takes the place of the drawing", () => {
   it("works without a drawing as well", async () => {
     await over("/search");
     expect(host.querySelector("h1")!.textContent).toBe("Search");
+  });
+
+  describe("on a page that is loaded again", () => {
+    let y: number;
+    let tall: number;
+    const own = (what: object, name: string, about: PropertyDescriptor) =>
+      Object.defineProperty(what, name, { configurable: true, ...about });
+    beforeEach(() => {
+      y = 0;
+      tall = 3_000;
+      own(performance, "getEntriesByType", { value: () => [{ type: "reload" }] });
+      own(window, "scrollY", { get: () => y });
+      // it grows for as long as its data is coming
+      own(document.documentElement, "scrollHeight", { get: () => (tall += 10) });
+      vi.stubGlobal("scrollTo", (_x: number, to: number) => void (y = to));
+      sessionStorage.setItem("exo_scroll", JSON.stringify({ "default:/conflicts": 1_100 }));
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(performance, "getEntriesByType");
+      own(window, "scrollY", { value: 0 });
+      Reflect.deleteProperty(document.documentElement, "scrollHeight");
+      sessionStorage.clear();
+    });
+
+    it.each([
+      ["goes to where that was left", () => {}, 1_100],
+      ["but not when somebody has scrolled in the meantime", () => void (y = 240), 240],
+      ["nor away from the field in which somebody types", () => field().focus(), 0],
+    ])("%s", async (_what, visitor, ends) => {
+      start("/conflicts");
+      visitor();
+      await over("/conflicts");
+      await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+      expect(y).toBe(ends);
+    });
   });
 });

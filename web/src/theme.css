@@ -1739,6 +1739,16 @@ button {
 .reloading .pager {
   pointer-events: none;
 }
+/* What holds the place of the main part of a page until its data is there: two screens, so that
+   somebody can scroll meanwhile. What follows is left out until then. It would be pushed out of sight
+   again, and the browser would hold on to it and take the reader down with it. */
+.ahead {
+  min-height: 200vh;
+  justify-content: flex-start;
+}
+.view > .ahead ~ * {
+  display: none;
+}
 /* loading skeleton: hairline-toned bars with a slow shimmer; the global
    prefers-reduced-motion rule stops the animation */
 .skeleton {
@@ -3428,14 +3438,28 @@ main:has(.state--loading) > .colophon {
 }
 
 /* =============================================================================
-   Print — ink on paper. Browsers drop dark backgrounds and keep the pale text that stood on them,
-   so every value came out light gray between black rules. Here the tokens change and the layout
-   stays; what only works on a screen goes.
+   Contrast themes: the browser puts the visitor's own colors in the place of text, lines and
+   backgrounds, and leaves the drawings as they are.
    ============================================================================= */
-@media print {
-  @page {
-    margin: 13mm 12mm;
+@media (forced-colors: active) {
+  /* a mark that is made of a background keeps its color: the bars, the dots, the keys of the
+     legends. All of them are elements with nothing in them, or stand before one's text. */
+  :is(div, span, i):empty,
+  .roman-dates li::before,
+  .roman-dates li::after {
+    forced-color-adjust: none;
   }
+  /* a transparent line only holds the place of the one that marks what is open: here both show */
+  .navlink:not(.is-active),
+  .tab:not(.is-active) {
+    border-color: Canvas;
+  }
+  .result-row:not(.is-active) {
+    border-left-color: Canvas;
+  }
+}
+/* the drawings and the marks on a light background: on paper, and in a light contrast theme */
+@media print, (forced-colors: active) and (prefers-color-scheme: light) {
   :root {
     --void: #fff;
     --surface: #fff;
@@ -3458,6 +3482,24 @@ main:has(.state--loading) > .colophon {
     --conflict: #8f5300;
     --ok: #11763f;
     --err: #a83222;
+    --src-exofop: #7d5c10;
+    --src-nea: #0b5cad;
+    --src-ps: #5b4bb0;
+    --src-pscomppars: #146f7f;
+    --src-koi: #11763f;
+  }
+}
+
+/* =============================================================================
+   Print — ink on paper. Browsers drop dark backgrounds and keep the pale text that stood on them,
+   so every value came out light gray between black rules. Here the tokens change and the layout
+   stays; what only works on a screen goes.
+   ============================================================================= */
+@media print {
+  @page {
+    margin: 13mm 12mm;
+  }
+  :root {
     /* sizes for paper: about 8 pt for a value and 7 pt for a label */
     --fs-micro: 9px;
     --fs-xs: 10px;
@@ -3483,6 +3525,7 @@ main:has(.state--loading) > .colophon {
     text-shadow: none !important;
   }
   body::before,
+  .skip,
   .topbar,
   .rail,
   .btn,

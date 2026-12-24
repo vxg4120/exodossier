@@ -26,10 +26,10 @@ afterEach(() => {
 
 describe("a link to another page", () => {
   const load = (path: string) => vi.spyOn(PAGES[path].View, "load").mockResolvedValue(undefined);
-  const point = (html: string, kind: string) => {
+  const point = (html: string, kind: string, at = "b") => {
     host.innerHTML = html;
     window.addEventListener(kind, fetchAhead);
-    host.querySelector("b, a")!.dispatchEvent(new Event(kind, { bubbles: true }));
+    host.querySelector(at)!.dispatchEvent(new Event(kind, { bubbles: true }));
     window.removeEventListener(kind, fetchAhead);
   };
 
@@ -40,9 +40,21 @@ describe("a link to another page", () => {
     expect(search).not.toHaveBeenCalled();
   });
 
+  it("may stand anywhere in the row of a table that opens its page", () => {
+    const planet = load("/target/:id");
+    const row = (attributes: string) =>
+      `<table><tr ${attributes}><td><a href="/target/WASP-12%20b">WASP-12 b</a></td><td><b>1.9</b></td></tr></table>`;
+    point(row(""), "pointerover");
+    expect(planet).not.toHaveBeenCalled();
+    point(row('tabindex="0"'), "pointerover");
+    expect(planet).toHaveBeenCalledTimes(1);
+    point(row('tabindex="0"'), "focusin", "tr");
+    expect(planet).toHaveBeenCalledTimes(2);
+  });
+
   it("does nothing when it leads elsewhere, and nothing else does anything either", () => {
     const loads = Object.keys(PAGES).map(load);
-    point('<a href="https://example.org/papers">elsewhere</a>', "pointerover");
+    point('<a href="https://example.org/papers">elsewhere</a>', "pointerover", "a");
     point("<b>no link</b>", "pointerover");
     for (const l of loads) expect(l).not.toHaveBeenCalled();
   });
@@ -56,7 +68,7 @@ describe("a link to another page", () => {
       asked += 1;
       throw new Error("offline");
     };
-    point('<a href="/papers">New papers</a>', "pointerover");
+    point('<a href="/papers">New papers</a>', "pointerover", "a");
     view.load = own;
     await new Promise((resolve) => setTimeout(resolve));
     expect(asked).toBe(1);
@@ -78,6 +90,15 @@ describe("a view whose script does not come", () => {
     const View = lazyView(fetchView);
     await expect(View.load()).rejects.toThrow("offline");
     await show(View);
+    expect(host.textContent).toBe("there");
+    expect(loadNewVersion).not.toHaveBeenCalled();
+  });
+
+  it("is not missed by a reader who is on the way to another page", async () => {
+    window.dispatchEvent(new Event("beforeunload"));
+    await show(lazyView(vi.fn().mockRejectedValueOnce(new Error("stopped")).mockResolvedValue(() => "there")));
+    expect(host.textContent).toBe("on its way");
+    await act(async () => void window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
     expect(host.textContent).toBe("there");
     expect(loadNewVersion).not.toHaveBeenCalled();
   });

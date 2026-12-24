@@ -43,6 +43,8 @@ import papersFixture from "./fixtures/papers.json";
 import romanFixture from "./fixtures/roman.json";
 import romanSkyFixture from "./fixtures/roman_sky.json";
 
+import { whileHere } from "../lib/leaving";
+
 export const MOCK = import.meta.env.VITE_API_MOCK === "1";
 
 export class ApiError extends Error {
@@ -85,7 +87,10 @@ function ask(url: string, init: RequestInit): Promise<Response> {
 /** fetch with the timeout, the JSON accept header and a readable failure for every outcome:
     a non-2xx status, a timeout, and a body that is not JSON (a proxy's HTML error page served
     with a 200) each name the path they failed on. */
-export async function fetchJson<T>(url: string, path: string): Promise<T> {
+export const fetchJson = <T,>(url: string, path: string): Promise<T> =>
+  whileHere(() => fetchOnce<T>(url, path));
+
+async function fetchOnce<T>(url: string, path: string): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   // the signal ends a request of this one's own, but not one that the page has sent ahead
@@ -101,9 +106,6 @@ export async function fetchJson<T>(url: string, path: string): Promise<T> {
       ask(url, { headers: { accept: "application/json" }, signal: controller.signal }),
     );
     if (!res.ok) {
-      // whatever ailed the API then, the other answers from that moment say nothing of what holds
-      // when somebody presses Retry
-      delete window.firstData;
       let detail = `${res.status} ${res.statusText} for ${path}`;
       try {
         const j = (await inTime(res.json())) as { detail?: string };
@@ -119,6 +121,9 @@ export async function fetchJson<T>(url: string, path: string): Promise<T> {
       throw new ApiError(`Not JSON from the API for ${path}`, res.status);
     }
   } catch (err) {
+    // whatever ailed the API then, the other answers from that moment say nothing of what holds when
+    // somebody presses Retry
+    delete window.firstData;
     if (controller.signal.aborted) {
       throw new ApiError(
         `No answer from the API within ${REQUEST_TIMEOUT_MS / 1000}s for ${path}`,
@@ -131,12 +136,10 @@ export async function fetchJson<T>(url: string, path: string): Promise<T> {
   }
 }
 
-async function realGet<T>(path: string, params?: Record<string, string | number>): Promise<T> {
-  const qs = params
-    ? "?" +
-      new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString()
-    : "";
-  return fetchJson<T>(`/api${path}${qs}`, path);
+async function realGet<T>(path: string, params: Record<string, string | number> = {}): Promise<T> {
+  const wants = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
+  // no lone "?": what the page has asked for ahead is found by its address
+  return fetchJson<T>(`/api${path}${wants && `?${wants}`}`, path);
 }
 
 /* ---- mock transport ------------------------------------------------------- */

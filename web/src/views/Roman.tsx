@@ -11,6 +11,7 @@ import type {
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
+import { useTabStrip } from "../hooks/useTabStrip";
 import { DASH, fmtDate, fmtInt } from "../lib/format";
 import { planetPath } from "../lib/planetLink";
 import { dateSpan, exposureTime, milestoneWhen, overlapSentence, share } from "../lib/roman";
@@ -284,9 +285,10 @@ function ImagedStars() {
     [kind.key, list.offset],
     { keep: true, keepKey: kind.key },
   );
+  const strip = useTabStrip(kind.key);
   return (
     <Panel title="Stars Roman has imaged" meta="most exposures first" flush>
-      <div className="tabs">
+      <div className="tabs" ref={strip}>
         {KINDS.map((k) => (
           <button
             key={k.key}

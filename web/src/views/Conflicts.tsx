@@ -1,4 +1,3 @@
-import { useLayoutEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { conflictsCsvUrl, getConflicts, getStats } from "../api/client";
 import type {
@@ -10,6 +9,7 @@ import type {
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
+import { useTabStrip } from "../hooks/useTabStrip";
 import { useSearchBox } from "../hooks/useSearchBox";
 import { fmtInt, fmtNum } from "../lib/format";
 import { plural } from "../lib/stories";
@@ -17,7 +17,6 @@ import { CONFLICT_TABS, dramaticCounterpart, type ConflictTab } from "../lib/con
 import { dispositionMeta } from "../lib/dispositions";
 import { SURE, tensionNote } from "../lib/margins";
 import { planetPath } from "../lib/planetLink";
-import { revealActive } from "../lib/revealFocus";
 import { Panel } from "../components/Panel";
 import { DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
 import { DispositionBadge } from "../components/DispositionBadge";
@@ -53,8 +52,7 @@ export function Conflicts() {
   const counts = stats.data?.conflicts;
   const open = (r: ConflictRow) => navigate(planetPath(r, r.target));
 
-  const strip = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => revealActive(strip.current!, 32), [tab, counts]);
+  const strip = useTabStrip(tab.key, counts);
 
   return (
     <div className="view fadein">
@@ -121,6 +119,7 @@ export function Conflicts() {
           <label className="check">
             <input
               type="checkbox"
+              autoComplete="off"
               checked={dramatic || minSigma > 0}
               onChange={({ target: { checked } }) =>
                 list.openTab(verdicts ? { dramatic: checked ? "true" : "false" } : { sigma: checked ? `${SURE}` : "" })

@@ -52,6 +52,9 @@ let target: number | null = null;
 let stopReturn = () => {};
 let stopFocus = () => {};
 
+/** The reader has begun before the app was there (lib/takeOver.ts), and stays where they are. */
+export const letGo = (): void => stopReturn();
+
 /** The first entry of every document has the key "default", so its path tells it apart. */
 function entryId(l: Location): string {
   return l.key === "default" ? `default:${l.pathname}` : l.key;

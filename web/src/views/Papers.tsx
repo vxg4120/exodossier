@@ -1,13 +1,12 @@
-import { useLayoutEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { getPapers, PAPERS_FEED } from "../api/client";
 import type { AddedPlanet, LatestPapers, PaperAttribute } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
+import { useTabStrip } from "../hooks/useTabStrip";
 import { fmtInt } from "../lib/format";
 import { SURE } from "../lib/margins";
 import { largestFirst } from "../lib/newpapers";
-import { revealActive } from "../lib/revealFocus";
 import { fmtDay, fmtDayBefore, plural } from "../lib/stories";
 import { DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
 import { Panel } from "../components/Panel";
@@ -55,8 +54,7 @@ export function Papers() {
   const papers = useApi<LatestPapers>(() => getPapers(), []);
   const { tab } = list.filters;
 
-  const strip = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => revealActive(strip.current!, 32), [tab, papers.data]);
+  const strip = useTabStrip(tab, papers.data);
 
   return (
     <div className="view fadein">

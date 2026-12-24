@@ -67,7 +67,7 @@ export function Overview() {
           {s ? (
             <p className="story-dispatch">{dispatch(s).join(" ")}</p>
           ) : stories.error ? null : (
-            <Loading label="Reading the latest snapshots" rows={2} />
+            <Loading label={null} rows={3} />
           )}
           <p className="vhead__desc">
             ExoDossier stitches the NASA Exoplanet Archive and ExoFOP into one record per star and
@@ -83,11 +83,11 @@ export function Overview() {
         </div>
       </header>
 
-      <Async state={stories} loadingLabel="Loading the stories" loadingRows={8}>
+      <Async state={stories} loadingLabel="Loading the stories" loadingRows={40} loadingTall>
         {(st) => <StoryPanels s={st} />}
       </Async>
 
-      <Async state={stats} loadingLabel="Loading catalog telemetry" loadingRows={6}>
+      <Async state={stats} loadingLabel={null} loadingRows={7}>
         {(cat) => (
           <>
             <div className="grid grid--2">
