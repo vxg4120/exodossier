@@ -4,7 +4,7 @@ import { StaticRouter } from "react-router-dom/server";
 import type { FamousPlanet, FamousPlanetsResponse } from "../api/types";
 import fixture from "../api/fixtures/famous.json";
 import { NamedPlanets, PlanetList, rangeText } from "../views/Planets";
-import { TargetCard } from "../views/Target";
+import { TargetHead } from "../views/Target";
 import { famousEntry } from "../lib/famous";
 import targets from "../api/fixtures/targets.json";
 import type { TargetDetail } from "../api/types";
@@ -122,23 +122,23 @@ describe("famousEntry", () => {
 
 describe("the target page's link back to /planets", () => {
   const detail = Object.values((targets as unknown as { targets: Record<string, TargetDetail> }).targets)[0];
-  const renderCard = (famous?: FamousPlanet) =>
+  const renderHead = (famous?: FamousPlanet) =>
     renderToStaticMarkup(
       <StaticRouter location={`/target/${detail.candidate.candidate_id}`}>
-        <TargetCard detail={detail} famous={famous} />
+        <TargetHead famous={famous} />
       </StaticRouter>,
     );
 
   it("shows the link when the target is on the famous list", () => {
     const entry = famousEntry([{ ...base, name: detail.candidate.name }], "0", detail.candidate.name);
     expect(entry).toBeDefined();
-    const html = renderCard(entry);
+    const html = renderHead(entry);
     expect(html).toContain('href="/planets"');
     expect(html).toContain("Famous planets");
   });
 
   it("leaves the link out when the list failed or does not name the target", () => {
-    expect(renderCard(undefined)).not.toContain('href="/planets"');
+    expect(renderHead(undefined)).not.toContain('href="/planets"');
     expect(famousEntry([base], "0", detail.candidate.name)).toBeUndefined();
   });
 });

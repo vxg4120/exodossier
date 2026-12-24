@@ -164,7 +164,7 @@ function focusHeading(): void {
     // Still where it was: that can go too, a moment after the address, so it is watched for a
     // while. Anywhere else is the choice of the view, or of the reader, and better.
     if (holdsFocus(now)) return now !== holder || performance.now() >= settled;
-    const heading = document.querySelector<HTMLElement>("main h1");
+    const heading = document.querySelector<HTMLElement>("main h1:not([data-arriving])");
     if (heading) {
       heading.tabIndex = -1;
       heading.focus({ preventScroll: true });

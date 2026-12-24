@@ -98,14 +98,10 @@ describe("the text over a list", () => {
 
   it("stands written out, and on a phone folds out from its first sentence, for every list anew", async () => {
     await open("/conflicts?tab=radius");
-    expect(over().querySelector("details")).toBeNull();
-    const all = over().textContent;
+    // both are there, and the style sheet shows one of them
+    const all = over().querySelector(".fold-out")!.textContent;
     expect(all).toMatch(/the widest gap first\. At the top are fits that went wrong/);
-
-    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
-    act(() => root.unmount());
-    await open("/conflicts?tab=radius");
-    const fold = () => over().querySelector("details")!;
+    const fold = () => over().querySelector<HTMLDetailsElement>("details.fold-in")!;
     expect(fold().open).toBe(false);
     expect(fold().querySelector("summary")!.textContent).toMatch(/^The same planet, .* the widest gap first\.$/);
     expect(fold().textContent!.replace("first.At", "first. At")).toBe(all);

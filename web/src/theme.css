@@ -331,6 +331,23 @@ button {
 }
 
 /* ---- main ---- */
+/* out of sight until the keyboard is on it */
+.skip {
+  position: fixed;
+  top: -60px;
+  left: 12px;
+  z-index: 60;
+  padding: 10px 16px;
+  background: var(--surface-3);
+  color: var(--ink);
+  border: 1px solid var(--signal);
+}
+.skip:focus {
+  top: 8px;
+}
+.main:focus {
+  outline: none;
+}
 .main {
   grid-area: main;
   min-width: 0;
@@ -353,6 +370,13 @@ button {
   flex-wrap: wrap;
   border-bottom: 1px solid var(--rule-2);
   padding-bottom: 12px;
+}
+/* where two links would not fit beside the text, one does not stand there either: the second comes
+   with the data (Target.tsx), and the planet's name under it would jump down by a line */
+@media (max-width: 640px) {
+  .vhead > .inline {
+    flex-basis: 100%;
+  }
 }
 .vhead__title {
   /* the view's byline: Fraunces, wonk on; a chapter head, not a label */
@@ -1732,6 +1756,13 @@ button {
   background-size: 200% 100%;
   animation: shimmer 1.2s linear infinite;
 }
+/* a name that is on its way, in a heading */
+.skeleton__row--name {
+  display: inline-block;
+  width: 9ch;
+  max-width: 100%;
+  height: 0.7em;
+}
 .skeleton__row:nth-child(3n + 2) {
   width: 82%;
 }
@@ -1774,6 +1805,18 @@ button {
    pointer. The end state is the element's own style, so nothing is lost. */
 .fadein {
   animation: fadein 0.35s ease;
+}
+
+/* The page as the server sent it, until the app takes its place (api/first_paint.py). It stands there
+   at once. What depends on more than the server knew is left out: what follows on the head of a page
+   whose address asks for something ("head", which a planet's page, the stack, does not go by), and
+   the whole view where nothing is known of what it is about ("frame"). */
+#root[data-drawn] .fadein {
+  animation: none;
+}
+#root[data-drawn="head"] .view > :not(.vhead, .stack),
+#root[data-drawn="frame"] .view {
+  visibility: hidden;
 }
 
 /* screen-level error boundary */
@@ -2419,9 +2462,20 @@ button {
   line-height: 1.5;
 }
 /* on a phone each caveat folds out from its point, as does the text over a list (components/Fold) */
-.ts-caveat li:has(> details) {
-  margin-left: -16px;
-  list-style: none;
+.fold-in {
+  display: none;
+}
+@media (max-width: 560px) {
+  .fold-out {
+    display: none;
+  }
+  .fold-in {
+    display: block;
+  }
+  .ts-caveat li:has(> details) {
+    margin-left: -16px;
+    list-style: none;
+  }
 }
 .ts-caveat summary,
 .conflict-headline summary {
@@ -2784,7 +2838,7 @@ button {
   font-family: var(--font-display);
   font-size: var(--fs-lg);
   font-weight: 420;
-  font-variation-settings: "SOFT" 30, "WONK" 0;
+  font-variation-settings: "SOFT" 0, "WONK" 0;
   line-height: 1.45;
   color: var(--ink);
 }
@@ -2801,7 +2855,7 @@ button {
   font-family: var(--font-display);
   font-size: var(--fs-lg);
   font-weight: 420;
-  font-variation-settings: "SOFT" 30, "WONK" 0;
+  font-variation-settings: "SOFT" 0, "WONK" 0;
   font-variant-numeric: lining-nums tabular-nums;
   line-height: 1.4;
   color: var(--ink);

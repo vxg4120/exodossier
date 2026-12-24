@@ -61,21 +61,52 @@ export class ApiError extends Error {
     no way out; past this the caller's Async state shows the error with a Retry control. */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
+declare global {
+  interface Window {
+    /** What the page has asked for before any script of the app was there, by address. */
+    firstData?: Record<string, Promise<Response>>;
+  }
+}
+
+/** How long after the start of the visit an answer to that is still taken, in milliseconds. */
+const FIRST_DATA_MS = 60_000;
+
+/** fetch, or the answer to the same request if the page has sent it ahead (api/first_paint.py). An
+    answer is good for one time: whoever asks again wants to know what holds now. */
+function ask(url: string, init: RequestInit): Promise<Response> {
+  const sent = typeof window === "undefined" ? undefined : window.firstData?.[url];
+  if (!sent) return fetch(url, init);
+  delete window.firstData![url];
+  if (performance.now() > FIRST_DATA_MS) return fetch(url, init);
+  // lost on the way, as on a phone between two cells: as if it had never been sent
+  return sent.catch(() => fetch(url, init));
+}
+
 /** fetch with the timeout, the JSON accept header and a readable failure for every outcome:
     a non-2xx status, a timeout, and a body that is not JSON (a proxy's HTML error page served
     with a 200) each name the path they failed on. */
 export async function fetchJson<T>(url: string, path: string): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  // the signal ends a request of this one's own, but not one that the page has sent ahead
+  const inTime = <R,>(answer: Promise<R>): Promise<R> =>
+    Promise.race([
+      answer,
+      new Promise<never>((_, reject) =>
+        controller.signal.addEventListener("abort", () => reject(controller.signal.reason)),
+      ),
+    ]);
   try {
-    const res = await fetch(url, {
-      headers: { accept: "application/json" },
-      signal: controller.signal,
-    });
+    const res = await inTime(
+      ask(url, { headers: { accept: "application/json" }, signal: controller.signal }),
+    );
     if (!res.ok) {
+      // whatever ailed the API then, the other answers from that moment say nothing of what holds
+      // when somebody presses Retry
+      delete window.firstData;
       let detail = `${res.status} ${res.statusText} for ${path}`;
       try {
-        const j = (await res.json()) as { detail?: string };
+        const j = (await inTime(res.json())) as { detail?: string };
         if (typeof j?.detail === "string") detail = `${res.status} ${j.detail} for ${path}`;
       } catch {
         /* non-JSON error body: keep the status line */
@@ -83,7 +114,7 @@ export async function fetchJson<T>(url: string, path: string): Promise<T> {
       throw new ApiError(detail, res.status);
     }
     try {
-      return (await res.json()) as T;
+      return (await inTime(res.json())) as T;
     } catch {
       throw new ApiError(`Not JSON from the API for ${path}`, res.status);
     }

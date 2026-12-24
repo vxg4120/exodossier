@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { getStats, MOCK } from "./api/client";
 import { useApi } from "./hooks/useApi";
@@ -10,20 +10,7 @@ import { SourceBadge } from "./components/SourceBadge";
 import { Loading } from "./components/States";
 import { endTour, maybeAutoStartTour, startTour } from "./lib/tour";
 import { revealFocus, revealView } from "./lib/revealFocus";
-
-const Overview = lazy(() => import("./views/Overview").then((m) => ({ default: m.Overview })));
-const Search = lazy(() => import("./views/Search").then((m) => ({ default: m.Search })));
-const Target = lazy(() => import("./views/Target").then((m) => ({ default: m.Target })));
-const Conflicts = lazy(() => import("./views/Conflicts").then((m) => ({ default: m.Conflicts })));
-const Papers = lazy(() => import("./views/Papers").then((m) => ({ default: m.Papers })));
-const Lightcurves = lazy(() =>
-  import("./views/Lightcurves").then((m) => ({ default: m.Lightcurves })),
-);
-const FollowUp = lazy(() => import("./views/FollowUp").then((m) => ({ default: m.FollowUp })));
-const Planets = lazy(() => import("./views/Planets").then((m) => ({ default: m.Planets })));
-const Roman = lazy(() => import("./views/Roman").then((m) => ({ default: m.Roman })));
-const About = lazy(() => import("./views/About").then((m) => ({ default: m.About })));
-const NotFound = lazy(() => import("./views/NotFound").then((m) => ({ default: m.NotFound })));
+import { PAGES } from "./pages";
 
 const NAV = [
   { to: "/", idx: "00", name: "Overview", end: true },
@@ -38,15 +25,18 @@ const NAV = [
 ];
 
 function Clock() {
-  const [now, setNow] = useState(() => new Date());
+  // the build draws every page once (firstPaint.tsx), and has no time to give: the clock starts here
+  const [now, setNow] = useState(() => (typeof window === "undefined" ? null : new Date()));
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
   const p = (x: number) => String(x).padStart(2, "0");
-  const stamp = `${now.getUTCFullYear()}-${p(now.getUTCMonth() + 1)}-${p(now.getUTCDate())} ${p(
-    now.getUTCHours(),
-  )}:${p(now.getUTCMinutes())}:${p(now.getUTCSeconds())}`;
+  const stamp = now
+    ? `${now.getUTCFullYear()}-${p(now.getUTCMonth() + 1)}-${p(now.getUTCDate())} ${p(
+        now.getUTCHours(),
+      )}:${p(now.getUTCMinutes())}:${p(now.getUTCSeconds())}`
+    : "····-··-·· ··:··:··";
   return (
     <div className="topbar__clock">
       <span className="tele__k">{MOCK ? "mock · utc" : "live · utc"}</span>
@@ -89,6 +79,18 @@ export default function App() {
   return (
     <div className="app">
       <RouteMeta />
+      {/* the first stop of the keyboard: past the tour and every view, on every page */}
+      <a
+        className="skip"
+        href="#main"
+        onClick={(e) => {
+          // the address stays as it is: "#main" in it would be one more step for Back
+          e.preventDefault();
+          document.getElementById("main")?.focus();
+        }}
+      >
+        Skip to the content
+      </a>
       <header className="topbar">
         <div className="topbar__brand">
           <span className="topbar__mark">
@@ -142,20 +144,12 @@ export default function App() {
         </div>
       </nav>
 
-      <main className="main">
+      <main className="main" id="main" tabIndex={-1}>
         <Suspense fallback={<Loading label="Loading view" rows={6} />}>
           <Routes>
-            <Route path="/" element={<Overview />} />
-            <Route path="/search" element={<Search />} />
-            <Route path="/target/:id" element={<Target />} />
-            <Route path="/conflicts" element={<Conflicts />} />
-            <Route path="/papers" element={<Papers />} />
-            <Route path="/lightcurves" element={<Lightcurves />} />
-            <Route path="/followup" element={<FollowUp />} />
-            <Route path="/planets" element={<Planets />} />
-            <Route path="/roman" element={<Roman />} />
-            <Route path="/about" element={<About />} />
-            <Route path="*" element={<NotFound />} />
+            {Object.entries(PAGES).map(([path, { View }]) => (
+              <Route key={path} path={path} element={<View />} />
+            ))}
           </Routes>
         </Suspense>
         <Colophon />

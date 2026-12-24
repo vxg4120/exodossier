@@ -38,12 +38,9 @@ describe("a link to a planet", () => {
     import: "default",
     eager: true,
   });
-  /** The two places that may write the path: the route, and the requests to the API, whose own
-      paths look the same. */
-  const elsewhere: Record<string, RegExp> = {
-    "../App.tsx": /<Route path="\/target\/:id"/g,
-    "../api/client.ts": /realGet<\w+>\(`\/target\//g,
-  };
+  /** The route's pattern is no link, nor is the address at which the build draws that page, and the
+      paths of the requests to the API look the same. */
+  const elsewhere = /"\/target\/:id"|address: "\/target\/1"|realGet<\w+>\(`\/target\//g;
   const withoutComments = (code: string) =>
     code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
   // "/target/..." and "/target", but not ExoFOP's own page, ".../tess/target.php"
@@ -53,7 +50,7 @@ describe("a link to a planet", () => {
     const files = Object.keys(sources).filter((f) => f !== "../lib/planetLink.ts");
     expect(files).toContain("../views/Search.tsx");
     expect(files.length).toBeGreaterThan(40);
-    const offenders = files.filter((f) => byHand(sources[f].replace(elsewhere[f] ?? /$^/, "")));
+    const offenders = files.filter((f) => byHand(sources[f].replace(elsewhere, "")));
     expect(offenders).toEqual([]);
   });
 

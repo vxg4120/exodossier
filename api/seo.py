@@ -44,7 +44,8 @@ def _compile(pattern: str) -> re.Pattern[str]:
         else:
             parts.append(re.escape(seg))
     body = "/".join(parts)
-    return re.compile(rf"^/{body}/?$" if body else r"^/?$", re.IGNORECASE)
+    # \Z and not $, which overlooks a line break at the end
+    return re.compile(rf"^/{body}/?\Z" if body else r"^/?\Z", re.IGNORECASE)
 
 
 def match(path: str) -> dict[str, Any] | None:
