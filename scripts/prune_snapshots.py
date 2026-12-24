@@ -5,12 +5,13 @@ nightly reader of these tables wants only the newest OK run (identity/build.py a
 identity/assertions.py both select max(ingest_run_id) among OK runs). By 2026-10-09 the older
 copies were 6.2 GB of the 6.4 GB exo database.
 
-One reader compares runs: GET /api/stories (api/stories.py) diffs raw_pscomppars and
+Two readers compare runs. GET /api/stories (api/stories.py) diffs raw_pscomppars and
 raw_exofop_toi across every retained OK run. It depends on the monthly keepers (its series
 points and its "this month" baseline) and on the newest two runs, so the monthly keepers must
-stay and KEEP_LATEST must stay at 2 or more. Ported from the satellite platform's
-scripts/prune_snapshots.py, which has bounded the oei raw tables since 2026-10-01; see
-docs/specs/raw-retention.md.
+stay and KEEP_LATEST must stay at 2 or more. GET /api/papers (api/papers.py) finds in the kept
+copies of raw_ps when a paper was first there, because the archive dates an entry anew when it
+corrects it. Ported from the satellite platform's scripts/prune_snapshots.py, which has bounded
+the oei raw tables since 2026-10-01; see docs/specs/raw-retention.md.
 
 The policy, per table:
   * keep the newest KEEP_LATEST OK runs;

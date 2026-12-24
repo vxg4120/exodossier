@@ -55,6 +55,15 @@ describe("Search results", () => {
     expect(html).not.toContain("No matches");
   });
 
+  it("says which name was found when the row shows another", () => {
+    const html = show([{ ...planet(1), found_as: "Poltergeist" }, { ...planet(2), found_as: null }, planet(3)]);
+    const meta = [...html.matchAll(/result-row__meta">(.*?)<\/span>/g)].map((m) => m[1].replace(/<[^>]+>/g, ""));
+    expect(meta).toEqual(["found as Poltergeist · HD 1", "HD 2", "HD 3"]);
+    // Pollux is the star, and its planet is called Thestias
+    const star = show([{ ...planet(1), found_as: "Pollux", found_as_host: true }]);
+    expect(star.replace(/<[^>]+>/g, "")).toContain("HD 1, found as Pollux · TIC 1");
+  });
+
   it("links each planet by the address that outlives the nightly renumbering", () => {
     const twin = { ...planet(3), target: "Kepler-9 b", preferred_id: "K00377.01" };
     const older = { ...planet(4), preferred_id: undefined };
@@ -86,11 +95,12 @@ it("offers examples that open the planet they tell about", () => {
 
 describe("the count", () => {
   it.each([
-    [1, "1 planet"],
-    [7, "7 planets"],
-    [50, "first 50 planets · narrow the search"],
-  ])("of %i hits says how many planets there are", async (n, words) => {
-    hits = Array.from({ length: n }, (_, i) => planet(i + 1));
+    [0, "0 found"],
+    [1, "1 found"],
+    [7, "7 found"],
+    [50, "first 50 · narrow the search"],
+  ])("of %i hits calls none of them a planet: a row can be a false positive", async (n, words) => {
+    hits = Array.from({ length: n }, (_, i) => ({ ...planet(i + 1), disposition: "FALSE_POSITIVE" }));
     const host = document.createElement("div");
     const root = createRoot(host);
     await act(async () => root.render(<MemoryRouter initialEntries={["/search?q=HD"]}><Search /></MemoryRouter>));

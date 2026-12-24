@@ -41,6 +41,25 @@ def cell(value: Any) -> str:
     return f"'{text}" if _FORMULA.match(text) and not _PLAIN_NUMBER.fullmatch(text) else text
 
 
+# The two claims that fit together least and how far apart they are (identity/disagree.py), each
+# with the margin that faces the other: the upper one of the lower value, the lower one of the
+# higher, or the only one that its source gives. Empty where the claims have no margins.
+TENSION = {column: column for column in (
+    "sigma", "sigma_low", "sigma_low_margin", "sigma_low_by",
+    "sigma_high", "sigma_high_margin", "sigma_high_by")}
+
+
+def _flat(tension: dict[str, Any] | None) -> dict[str, Any]:
+    if not tension:
+        return dict.fromkeys(TENSION)
+    flat = {"sigma": tension["sigma"]}
+    for end, facing, other in (("low", "err_plus", "err_minus"), ("high", "err_minus", "err_plus")):
+        claim = tension[end]
+        flat |= {f"sigma_{end}": claim["value"], f"sigma_{end}_by": claim["by"],
+                 f"sigma_{end}_margin": claim[facing] or claim[other]}
+    return flat
+
+
 def _said(source: dict[str, Any]) -> str:
     """What one source says: its value, or its lowest and highest when it holds several."""
     lo, hi = cell(source["min"]), cell(source["max"])
@@ -62,8 +81,10 @@ def render(page: dict[str, Any], attribute: str, origin: str) -> str:
     if verdicts:
         columns = {"false_positive_vs_planet": "dramatic"}
     else:
-        columns = {f"resolved_{attribute}": "resolved_value", f"lowest_{attribute}": "min",
-                   f"highest_{attribute}": "max", "spread_percent": "spread_pct"}
+        columns = {f"resolved_{attribute}": "resolved_value",
+                   "resolved_qualifier": "resolved_qualifier",  # empty for a plain value
+                   f"lowest_{attribute}": "min", f"highest_{attribute}": "max",
+                   "spread_percent": "spread_pct", **TENSION}
         if attribute == "period_days":
             columns["whole_multiple"] = "times"
 
@@ -71,6 +92,7 @@ def render(page: dict[str, Any], attribute: str, origin: str) -> str:
     write = csv.writer(out).writerow
     write(["planet", "host", "tic_id", "address", "resolved_disposition", *columns, *sources])
     for row, by_source in zip(page["rows"], said, strict=True):
+        row = {**row, **_flat(row.get("tension"))}
         # the row's one lasting address, where the API gives it; its numeric id is reassigned
         # every night and has no place in a file that somebody keeps
         ident = row.get("preferred_id")
@@ -84,10 +106,13 @@ def render(page: dict[str, Any], attribute: str, origin: str) -> str:
     return out.getvalue()
 
 
-def filename(ctype: str, day: str, q: str = "", dramatic: bool = False) -> str:
+def filename(
+    ctype: str, day: str, q: str = "", dramatic: bool = False, min_sigma: float = 0
+) -> str:
     """What the file is called: the list, the filters on it, the day the graph was built, and whose
     data it is. Letters, digits and hyphens alone, whatever was typed."""
     typed = re.sub(r"[^a-z0-9]+", "-", q.lower()).strip("-")[:40].strip("-")
     parts = ["exodossier", ctype, "conflicts", "false-positive-vs-planet" if dramatic else "",
+             f"from-{min_sigma:g}-sigma".replace(".", "-") if min_sigma else "",
              typed, day, CREDIT]
     return "-".join(filter(None, parts)) + ".csv"

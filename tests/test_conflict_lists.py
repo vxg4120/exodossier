@@ -30,7 +30,7 @@ client = TestClient(app)
 class Plant:
     """Puts hosts and planets into the graph the way the nightly build does: a row, what it goes by
     in the catalogs, and what each source says of it as ``attribute=[(source, value, ...), ...]``,
-    each value from a paper of its own unless ``paper`` names one.
+    each value from a paper of its own unless ``paper`` names one. "1.2+-0.1" has a margin.
     """
 
     paper: str | None = None
@@ -52,8 +52,10 @@ class Plant:
         for attribute, said in claims.items():
             for source, *values in said:
                 for n, value in enumerate(values):
+                    value, _, margin = value.partition("+-")
                     self._new("source_assertion", **{column: owner}, source_key="k", source=source,
-                              attribute=attribute, value=value,
+                              attribute=attribute, value=value, err_plus=margin or None,
+                              err_minus=margin or None,
                               source_ref=self.paper or f"{source}'s paper {n}",
                               observed_at=dt.datetime.now(dt.UTC), ingest_run_id=self.run)
         return owner
@@ -193,6 +195,23 @@ def test_a_planet_with_a_twin_is_found_by_what_either_goes_by(graph):
         assert _found(graph, "disposition", q=q) == {"Kepler-444 e": found_as}, q
 
 
+def test_a_name_of_its_own_is_a_name_and_not_a_number(graph):
+    """Its kind of identifier was taken for a catalog's word, as in "TOI 442": whoever typed "pro"
+    on the way to Proxima got every planet with a name of its own, and no part of one found it."""
+    plant = Plant(graph)
+    star = plant.host("47 UMa", goes_by={"proper_name": "Chalawan"})
+    plant.planet(star, "47 UMa b", {"proper_name": "Taphao Thong"},
+                 planet_radius_re=[("ps", "1"), ("koi", "2")])
+    eps = plant.host("eps Eri")
+    plant.planet(eps, "eps Eri b", {"proper_name": "\u00c6gir", "spelling": "AEgir"},
+                 planet_radius_re=[("ps", "1"), ("koi", "2")])
+    for q in ("pro", "proper", "proper_name", "proper_name\u00c6"):
+        assert _found(graph, "radius", q=q) == {}, q
+    for q, found in (("Thong", {"47 UMa b": "Taphao Thong"}), ("chala", {"47 UMa b": "Chalawan"}),
+                     ("\u00c6gir", {"eps Eri b": "\u00c6gir"}), ("aegir", {"eps Eri b": "AEgir"})):
+        assert _found(graph, "radius", q=q) == found, q
+
+
 def test_a_filter_on_one_planet_does_not_bring_its_neighbor(graph):
     plant = Plant(graph)
     star = plant.host("K2-1")
@@ -201,6 +220,26 @@ def test_a_filter_on_one_planet_does_not_bring_its_neighbor(graph):
                      planet_radius_re=[("ps", "1"), ("koi", "2")])
     assert _found(graph, "radius", q="TOI-12") == {"K2-1 c": "TOI 12.01"}
     assert _found(graph, "radius", q="K2-1") == {"K2-1 b": None, "K2-1 c": None}
+
+
+@pytest.mark.parametrize(("q", "nested_loops"), [("lp 714", "off"), ("", "on")])
+def test_the_names_are_read_once_however_many_rows_conflict(lists, q, nested_loops):
+    """The planner expects one conflict where there are a thousand. While the first rebuild after a
+    deploy had the tables doubled it read every name again for each of them, and "kepler" ran into
+    the time limit. A page without a filter reads no names, and is faster without the setting."""
+    seen = []
+
+    class Watched(type(lists.cursor())):
+        def execute(self, sql, params=None, **kw):
+            if "found_as" in sql:
+                seen.append(super().execute("SHOW enable_nestloop").fetchone()["enable_nestloop"])
+            return super().execute(sql, params, **kw)
+
+    lists.cursor_factory = Watched
+    assert _found(lists, "disposition", q=q)
+    assert seen == [nested_loops]
+    # and the lookups of the rows' other names go by the index again
+    assert lists.execute("SHOW enable_nestloop").fetchone()["enable_nestloop"] == "on"
 
 
 def test_a_page_says_how_many_rows_the_filter_keeps_out_of_how_many(lists):
@@ -322,6 +361,35 @@ def test_a_row_says_when_the_periods_are_whole_multiples(graph, periods, times):
     assert row["times"] == times
 
 
+def test_min_sigma_keeps_what_the_margins_do_not_explain(graph):
+    """The three planets are equally far apart, and their papers not equally sure. One of them has
+    no margins at all, and nobody can say of that one."""
+    plant = Plant(graph)
+    star = plant.host("K2-1")
+    for letter, margin in (("b", "+-0.02"), ("c", "+-0.2"), ("d", "")):
+        plant.planet(star, f"K2-1 {letter}", {"toi": f"{letter}.01"}, planet_radius_re=[
+            ("ps", f"1.2{margin}"), ("koi", f"1.4{margin}")])
+
+    page = queries.list_conflicts(graph, "radius")
+    sigmas = {r["target"]: r["tension"] and r["tension"]["sigma"] for r in page["rows"]}
+    assert sigmas == {"K2-1 b": 7.1, "K2-1 c": 0.7, "K2-1 d": None}
+    for min_sigma, kept in ((0, "bcd"), (0.7, "bc"), (0.8, "b"), (7.1, "b"), (7.2, "")):
+        assert _found(graph, "radius", min_sigma=min_sigma) == {f"K2-1 {n}": None for n in kept}
+    sure = queries.list_conflicts(graph, "radius", min_sigma=3)
+    assert (sure["total"], sure["unfiltered_total"]) == (1, 3)
+    assert _found(graph, "radius", min_sigma=3, q="k2-1 c") == {}
+    assert _found(graph, "radius", min_sigma=3, q="k2-1 b") == {"K2-1 b": None}
+    with pytest.raises(ValueError, match="sigma"):
+        queries.list_conflicts(graph, "disposition", min_sigma=3)
+
+    assert _get("conflicts", type="radius", min_sigma=3).json()["total"] == 1
+    (row,) = csv.DictReader(io.StringIO(
+        _get("conflicts.csv", type="radius", min_sigma=3).text, newline=""))
+    assert [row[k] for k in ("planet", "sigma", "sigma_low", "sigma_low_margin", "sigma_low_by",
+                             "sigma_high", "sigma_high_margin", "sigma_high_by")] == [
+        "K2-1 b", "7.1", "1.2", "0.02", "ps's paper 0", "1.4", "0.02", "koi's paper 0"]
+
+
 def test_only_a_period_is_a_multiple(graph):
     plant = Plant(graph)
     plant.planet(plant.host("K2-1"), "K2-1 b", planet_radius_re=[("ps", "1"), ("koi", "2")])
@@ -349,6 +417,10 @@ def test_the_page_takes_the_filters(lists):
     {"type": "mass"},
     # answered without the filter, it would pass for an answer with it
     {"type": "radius", "dramatic": "true"},
+    {"min_sigma": "3"},
+    {"type": "radius", "min_sigma": "-1"},
+    {"type": "radius", "min_sigma": "nan"},
+    {"type": "radius", "min_sigma": "inf"},
     {"q": "x" * 101},
 ])
 def test_a_filter_the_list_does_not_have_is_refused(path, params):

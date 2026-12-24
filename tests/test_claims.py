@@ -12,7 +12,14 @@ from api import queries, stories
 from identity import assertions, build, resolve
 from ingest import loaders
 from quality import report
-from tests.archive_rows import CALCULATED, COLMAPS, columns, land, paper
+from tests.archive_rows import (
+    CALCULATED,
+    COLMAPS,
+    columns,
+    land,
+    paper,
+    read_by_the_claims,
+)
 
 DOE, ROE = paper("Doe et al. 2027"), paper("Roe et al. 2028")
 
@@ -22,16 +29,13 @@ def test_every_column_the_loader_reads_is_one_its_query_asks_for(table):
     assert {src for _typed, src, _kind in COLMAPS[table]} <= set(columns(table))
 
 
-@pytest.mark.parametrize("table", ["ps", "pscomppars"])
-def test_every_flag_and_citation_a_claim_reads_is_one_its_query_asks_for(table):
+@pytest.mark.parametrize("table", loaders.NEA_QUERIES)
+def test_every_flag_citation_and_margin_a_claim_reads_is_one_its_query_asks_for(table):
     """They stay in the raw row (`extra`), so a misspelt one would be NULL and pass for a plain
     value without a word."""
-    import re
-
-    specs = [*assertions._CANDIDATE_ATTRS[table], *assertions._STAR_ATTRS[table]]
-    read = {name for spec in specs for part in spec if isinstance(part, str)
-            for name in re.findall(r"extra->>'(\w+)'", part)}
-    assert read and read <= set(columns(table))
+    read, asked = read_by_the_claims(table), set(columns(table))
+    assert read and read <= asked
+    assert {c for c in read if c[-4:-1] == "err"} == {c for c in asked if c[-4:-1] == "err"}
 
 
 def _build(conn) -> None:
@@ -84,6 +88,56 @@ def test_with_nothing_measured_the_estimate_is_kept_and_says_so(empty_catalog):
 
 @pytest.mark.db
 @pytest.mark.parametrize(
+    ("in_a_paper", "in_the_composite", "shown"),
+    [
+        # Kepler-323 b, 1.4 Earth radii: 684 Earth masses in 2014, less than 3.9 by now
+        ({"pl_bmasse": "684.4"}, {"pl_bmasse": "3.9", "pl_bmasselim": "1"}, (3.9, "upper_limit")),
+        ({"pl_bmasse": "1.1"}, {"pl_bmasse": "8.7", "pl_bmasselim": "1"}, (1.1, None)),
+        # a planet of at least 398 Earth masses can have more than 447
+        ({"pl_bmasse": "398.2", "pl_bmassprov": "Msini"},
+         {"pl_bmasse": "447", "pl_bmasselim": "-1"}, (398.2, "msini")),
+        ({"pl_bmasse": "10.2", "pl_bmassprov": "Msini"},
+         {"pl_bmasse": "8.2", "pl_bmasselim": "1"}, (8.2, "upper_limit")),
+    ],
+    ids=["ruled-out", "inside-the-limit", "minimum-under-a-lower-limit", "minimum-over-the-limit"],
+)
+def test_a_value_the_composites_limit_rules_out_is_not_shown_first(
+        empty_catalog, in_a_paper, in_the_composite, shown):
+    mass = {"pl_bmassprov": "Mass", "pl_bmasselim": "0", "pl_bmasse_reflink": DOE}
+    land(empty_catalog, "ps", {
+        **PLANET, "pl_bmassprov": "Mass", "pl_bmasselim": "0", "pl_refname": ROE, **in_a_paper})
+    land(empty_catalog, "pscomppars", {**PLANET, **mass, **in_the_composite})
+    _build(empty_catalog)
+    value, kind = empty_catalog.execute(
+        "SELECT planet_mass_me::float8, qualifiers->>'planet_mass_me' FROM candidate").fetchone()
+    assert (value, kind) == shown
+
+
+@pytest.mark.db
+def test_a_radius_from_the_tess_list_gives_way_to_the_composites_lower_limit(empty_catalog):
+    """TOI-3807 b: 10.1 Earth radii in the TESS list, more than 18.5 in the paper that NASA's
+    composite table quotes."""
+    land(empty_catalog, "toi", {"toi": "9001.01", "tid": "990000001", "tfopwg_disp": "CP",
+                                "pl_orbper": "2.9", "pl_rade": "10.0928"})
+    land(empty_catalog, "pscomppars", {
+        **PLANET, "pl_orbper": "2.9", "pl_orbper_reflink": DOE,
+        "pl_rade": "18.49", "pl_radelim": "-1", "pl_rade_reflink": DOE})
+    land(empty_catalog, "ps", {
+        **PLANET, "pl_orbper": "2.9", "pl_rade": "8.5", "pl_radelim": "0", "pl_refname": ROE})
+    _build(empty_catalog)
+    assert empty_catalog.execute(
+        "SELECT planet_radius_re::float8, qualifiers FROM candidate "
+        "WHERE canonical_name = 'Test-1 b'").fetchone() == (
+            18.49, {"planet_radius_re": "lower_limit"})
+    # in the list of radii the range is of the two that were measured, and the limit says it is one
+    empty_catalog.row_factory = dict_row
+    (row,) = queries.list_conflicts(empty_catalog, "radius")["rows"]
+    assert [row[k] for k in ("resolved_value", "resolved_qualifier", "min", "max")] == [
+        18.49, "lower_limit", 8.5, 10.0928]
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
     ("row", "qualifier"),
     [
         ({"pl_bmassprov": "Mass"}, None),
@@ -100,6 +154,58 @@ def test_what_the_archive_says_of_a_mass(empty_catalog, row, qualifier):
     land(empty_catalog, "pscomppars", {**PLANET, "pl_bmasse": "5", "pl_bmasselim": "0", **row})
     _build(empty_catalog)
     assert _claims(empty_catalog, "planet_mass_me") == {("pscomppars", 5.0, qualifier)}
+
+
+def _margins_of(conn, source) -> dict[str, tuple]:
+    """{attribute: (how much larger, how much smaller)} of what one source says."""
+    return {a: (up, down) for a, up, down in conn.execute(
+        "SELECT attribute, err_plus::float8, err_minus::float8 FROM source_assertion "
+        "WHERE source = %s AND attribute <> 'disposition'", (source,))}
+
+
+@pytest.mark.db
+def test_a_value_brings_its_margin(empty_catalog):
+    """The Archive gives how much larger a value can be, and how much smaller as a negative number.
+    A 0 is a cell that had to be filled: no radius is known exactly."""
+    land(empty_catalog, "ps", {
+        **PLANET, "pl_refname": DOE, "st_refname": DOE,
+        "pl_rade": "1.25", "pl_radeerr1": "0.11", "pl_radeerr2": "-0.09",
+        "pl_trandep": "0.5", "pl_trandeperr1": "0.02", "pl_trandeperr2": "-0.03",  # in percent
+        "pl_orbper": "4", "pl_orbpererr1": "0", "pl_orbpererr2": "0",
+        "pl_bmasse": "3.9", "pl_bmasselim": "1",
+        "st_teff": "5000", "st_tefferr1": "1e+02"})
+    land(empty_catalog, "cumulative", {
+        "kepid": "9900001", "kepoi_name": "K09001.01", "ra": "10", "dec": "20", "koi_prad": "2",
+        "koi_prad_err1": "0.3", "koi_prad_err2": "-0.2", "koi_steff": "5100",
+        "koi_steff_err1": "150", "koi_steff_err2": "-170"})
+    land(empty_catalog, "toi", {
+        "toi": "9001.01", "tid": "990000009", "ra": "50", "dec": "20", "pl_trandurh": "3",
+        "pl_trandurherr1": "0.4", "pl_trandurherr2": "-0.4"})
+    _build(empty_catalog)
+    assert _margins_of(empty_catalog, "ps") == {
+        "planet_radius_re": (0.11, 0.09), "depth_ppm": (200, 300), "period_days": (None, None),
+        "planet_mass_me": (None, None), "teff_k": (100, None)}
+    assert _margins_of(empty_catalog, "koi") == {
+        "planet_radius_re": (0.3, 0.2), "teff_k": (150, 170)}
+    assert _margins_of(empty_catalog, "nea_toi") == {"duration_hr": (0.4, 0.4)}
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("word", ["err", "Error"])
+def test_exofop_s_one_margin_goes_both_ways(empty_catalog, word):
+    """Its two lists spell the header differently, and either may change."""
+    land(empty_catalog, "exofop_toi", {
+        "TOI": "9001.01", "TIC ID": "990000001", "Period (days)": "4.5",
+        f"Period (days) {word}": "0.001", "Stellar Eff Temp (K)": "5000",
+        f"Stellar Eff Temp (K) {word}": "120", "Depth (ppm)": "900",
+        f"Depth (ppm) {word}": "not given"})
+    land(empty_catalog, "exofop_ctoi", {
+        "CTOI": "990000002.01", "TIC ID": "990000002", "Planet Radius (R_Earth)": "2",
+        f"Planet Radius (R_Earth) {word}": "0.25"})
+    _build(empty_catalog)
+    assert _margins_of(empty_catalog, "exofop_toi") == {
+        "period_days": (0.001, 0.001), "teff_k": (120, 120), "depth_ppm": (None, None)}
+    assert _margins_of(empty_catalog, "exofop_ctoi") == {"planet_radius_re": (0.25, 0.25)}
 
 
 @pytest.mark.db
@@ -314,5 +420,5 @@ def test_the_koi_table_and_the_candidate_lists_carry_no_flags():
     """They publish measurements only, so their queries ask for none."""
     for source in ("exofop_toi", "nea_toi", "exofop_ctoi", "koi"):
         for spec in (*assertions._CANDIDATE_ATTRS[source], *assertions._STAR_ATTRS.get(source, ())):
-            assert spec[-1] == "NULL"
+            assert spec[4] == "NULL"
     assert "lim" not in loaders.NEA_QUERIES["cumulative"]

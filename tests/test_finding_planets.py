@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from psycopg.rows import dict_row
 
-from api import queries, roman
+from api import papers, queries, roman
 from api.deps import bounded_db
 from api.routers import lightcurves, twoskies
 from api.spellings import squash
@@ -75,6 +75,7 @@ def _plant(db) -> None:
     _planet(db, _star(db, "51 Peg"), "51 Peg b")
     _planet(db, _star(db, "Gaia-4"), "Gaia-4 b")
     _planet(db, _star(db, "HD 209458"), "HD 209458 b", also="HD 209458 Ab")
+    _planet(db, _star(db, "BD+20 2457"), "BD+20 2457 b")
 
 
 def _opens(db, address: str) -> str | None:
@@ -115,6 +116,9 @@ def _finds(db, text: str, limit: int = 50) -> list[str]:
     ("KOI-752", "Kepler-227 b"),
     ("Kepler-90", "KOI-351 b"),
     ("kepler-90c", "KOI-351 c"),
+    ("BD+20 2457", "BD+20 2457 b"),
+    ("BD 20 2457 b", "BD+20 2457 b"),  # as a link to ?q=BD+20 2457 b arrives
+    ("bd 20 2457", "BD+20 2457 b"),
 ])
 def test_a_planet_is_found_and_opened_however_its_name_is_written(graph, typed, planet):
     _plant(graph)
@@ -129,6 +133,87 @@ def test_what_the_text_names_comes_before_what_only_begins_with_it(graph):
     assert _finds(graph, "Kepler-90") == ["KOI-351 b", "KOI-351 c", "KOI K01613.02"]
     assert _finds(graph, "kepler-2") == ["Kepler-227 b", "Kepler-227 c"]
     assert _finds(graph, "209458") == ["HD 209458 b"]
+
+
+def test_a_stars_planets_come_before_what_else_was_seen_at_it(graph):
+    """By name alone, the first result for Kepler-16 was the eclipse of its two stars: a false
+    positive with a KOI number, listed before the planet everybody knows."""
+    star = _star(graph, "Kepler-16")
+    _planet(graph, star, "KOI K01611.01", "FALSE_POSITIVE", koi="K01611.01")
+    _planet(graph, star, "KOI K01611.03", None)
+    _planet(graph, star, "KOI K01611.02", "CANDIDATE")
+    _planet(graph, star, "Kepler-16 b")
+    assert _finds(graph, "Kepler-16") == [
+        "Kepler-16 b", "KOI K01611.01", "KOI K01611.02", "KOI K01611.03"]
+    assert _finds(graph, "KOI-1611.01")[0] == "KOI K01611.01"  # what the text names still leads
+
+
+def _lich(db) -> None:
+    """A pulsar with a name of its own, and two planets that have one each."""
+    star = _star(db, "PSR B1257+12", proper_name="Lich")
+    for letter, name in (("b", "Draugr"), ("c", "Poltergeist")):
+        _planet(db, star, f"PSR B1257+12 {letter}", also=f"Lich {letter}", proper_name=name)
+
+
+@pytest.mark.parametrize(("typed", "planets"), [
+    ("Poltergeist", ["PSR B1257+12 c"]),
+    ("poltergeist", ["PSR B1257+12 c"]),
+    ("polterg", ["PSR B1257+12 c"]),  # still being typed
+    ("Lich", ["PSR B1257+12 b", "PSR B1257+12 c"]),
+    ("Lich c", ["PSR B1257+12 c"]),
+])
+def test_a_name_of_its_own_finds_a_planet(graph, typed, planets):
+    _plant(graph)
+    _lich(graph)
+    assert _finds(graph, typed) == planets
+    assert _opens(graph, typed) == (None if typed == "polterg" else planets[0])
+
+
+def test_a_text_and_a_letter_are_a_planet_and_no_other_name(graph):
+    """What names a system is tried with the letter of every planet it can have. KOI and a t are
+    Koit, the star of XO-4 b: it led the list for KOI, and /target/KOI was its page."""
+    _plant(graph)
+    _planet(graph, _star(graph, "XO-4", proper_name="Koit"), "XO-4 b", also="Koit b",
+            proper_name="H\u00e4marik")
+    assert _finds(graph, "KOI")[0] == "KOI-351 b"
+    for unfinished in ("KOI", "koi-", "H\u00e4mari"):
+        assert _opens(graph, unfinished) is None, unfinished
+    for named in ("Koit", "koit", "Koit b", "KoitB", "H\u00e4marik"):
+        assert _finds(graph, named) == ["XO-4 b"], named
+        assert _opens(graph, named) == "XO-4 b", named
+
+
+def test_a_name_is_shown_with_the_accents_it_has(graph):
+    """NASA's tables write Gokturk, so that is stored beside the name and was the one shown."""
+    _plant(graph)
+    name = "G\u00f6kt\u00fcrk"
+    _planet(graph, _star(graph, "WASP-52"), "WASP-52 b", spelling="Gokturk", proper_name=name)
+    # the last one is how some papers and files write it: each letter, and its accent after it
+    for typed in (name, name.lower(), "Go\u0308ktu\u0308rk"):
+        assert [r["found_as"] for r in queries.search_targets(graph, typed)] == [name], typed
+    assert _finds(graph, "gokturk") == ["WASP-52 b"]
+
+
+def test_a_row_says_which_name_was_found_when_it_shows_another(graph):
+    """Whoever typed Poltergeist read "PSR B1257+12 c" and could not know that this is it."""
+    _plant(graph)
+    _lich(graph)
+
+    def found_as(text):
+        return [r["found_as"] for r in queries.search_targets(graph, text)]
+
+    assert found_as("polterg") == ["Poltergeist"]
+    assert found_as("Lich") == ["Lich", "Lich"]
+    assert found_as("KOI-752.01") == ["KOI K00752.01"]
+    assert found_as("700.02") == ["TOI 700.02"]
+    assert found_as("Kepler-90 c") == ["Kepler-90 c"]
+    # Lich is the star, and Lich c a name of its planet
+    for text, of_the_star in (("Lich", True), ("Lich c", False), ("polterg", False),
+                              ("TRAPPIST-1", False)):
+        assert {r["found_as_host"] for r in queries.search_targets(graph, text)} == {of_the_star}
+    # the planet's name, its star's and the TIC number are there to read
+    for text in ("51 Pegasi b", "Dimidium", "TRAPPIST-1", "TIC 278892590", "278892590"):
+        assert set(found_as(text)) == {None}, text
 
 
 def test_a_catalog_number_never_opens_the_row_of_that_number(graph):
@@ -211,23 +296,24 @@ def test_the_old_name_of_a_joined_record_opens_the_planet(empty_catalog, table, 
 # ---- links that outlive the rebuild -----------------------------------------------------------
 
 
-def _claim(db, run: int, column: str, owner: int, attribute: str, value: str, source: str) -> None:
+def _claim(db, run: int, column: str, owner: int, attribute: str, value: str, source: str,
+           key: str = "k", ref: str | None = None) -> None:
     db.execute(
-        f"INSERT INTO source_assertion ({column}, source_key, attribute, value, source, "
-        "observed_at, ingest_run_id) VALUES (%s, 'k', %s, %s, %s, now(), %s)",
-        (owner, attribute, value, source, run))
+        f"INSERT INTO source_assertion ({column}, source_key, source_ref, attribute, value, "
+        "source, observed_at, ingest_run_id) VALUES (%s, %s, %s, %s, %s, %s, now(), %s)",
+        (owner, key, ref, attribute, value, source, run))
 
 
 def _plant_disputes(db) -> None:
     """One planet on every list of the site: disputed in its verdict, its size, its period and its
-    star's temperature, with a sibling, with its signal listed again on the star next to it, and
-    picked for the light-curve check."""
+    star's temperature, with a sibling that is new, with its signal listed again on the star next to
+    it, with a new paper that gives it another mass, and picked for the light-curve check."""
     run = db.execute(
         "INSERT INTO ingest_run (source, endpoint, started_at, status) "
         "VALUES ('t', 't', now(), 'ok') RETURNING ingest_run_id").fetchone()["ingest_run_id"]
     star = _star(db, "Test-1", tic=990000001, ra=10, dec=20)
     b = _planet(db, star, "Test-1 b", period=5.5, toi="9001.01")
-    _planet(db, star, "Test-1 c")
+    c = _planet(db, star, "Test-1 c")
     _planet(db, _star(db, "TIC 990000002", tic=990000002, ra=10.0001, dec=20), "TOI 9002.01",
             "FALSE_POSITIVE", period=5.5, toi="9002.01")
     for attribute, archive, tess in (("disposition", "CONFIRMED", "FP"),
@@ -237,12 +323,21 @@ def _plant_disputes(db) -> None:
         _claim(db, run, "candidate_id", b, attribute, tess, "nea_toi")
     _claim(db, run, "star_id", star, "teff_k", "5000", "pscomppars")
     _claim(db, run, "star_id", star, "teff_k", "6500", "nea_toi")
+    for planet, name, ref, day, mass in ((b, "Test-1 b", "Old 2020", "2020-01-02", "5"),
+                                         (b, "Test-1 b", "New 2026", "2026-11-05", "8"),
+                                         (c, "Test-1 c", "New 2026", "2026-11-05", "3")):
+        db.execute("INSERT INTO raw_ps (pl_name, pl_refname, pl_pubdate, soltype, extra, "
+                   "ingest_run_id) VALUES (%s, %s, %s, 'Published Confirmed', "
+                   "jsonb_build_object('releasedate', %s::text), %s)",
+                   (name, ref, day[:7], day, run))
+        _claim(db, run, "candidate_id", planet, "planet_mass_me", mass, "ps", name, ref)
 
 
 def _links(db) -> list[tuple[str, str, str | None]]:
     """(list, planet, address) of every row that names a planet."""
     dossier = queries.resolve_target(db, "Test-1 b")
     planet = dossier["candidate"]
+    lately = papers.latest_papers(db)
     lists = {
         **{kind: queries.list_conflicts(db, kind)["rows"] for kind in queries.CONFLICT_TYPES},
         "search": queries.search_targets(db, "Test-1"),
@@ -250,6 +345,8 @@ def _links(db) -> list[tuple[str, str, str | None]]:
         "siblings": dossier["sibling_candidates"],
         "same signal": dossier["same_signal"],
         "conflicts of one": [queries.target_conflicts(db, "Test-1 b")],
+        "changed numbers": lately["changed"],
+        "new planets": lately["new"],
         "light curves": lightcurves._load(db),
         "follow-up": twoskies.targets(db, 24)["targets"],
     }
@@ -276,7 +373,7 @@ def test_every_list_links_to_an_address_that_outlives_the_rebuild(graph):
     assert _opens(graph, str(number)) != "Test-1 b"
     assert {where for where, _planet_name, _address in before} == {
         *queries.CONFLICT_TYPES, "search", "dossier", "siblings", "same signal",
-        "conflicts of one", "light curves", "follow-up"}
+        "conflicts of one", "changed numbers", "new planets", "light curves", "follow-up"}
     for where, planet, address in before:
         assert _opens(graph, address) == planet, where
     assert _links(graph) == before

@@ -16,6 +16,7 @@ const [b, c] = [dossiers["10589"], dossiers["10590"]]; // TRAPPIST-1 b and c
 /** What the API was asked for, and the answers it still owes. */
 let asked: string[] = [];
 let answers: ((t: TargetDetail) => void)[] = [];
+let refusals: ((e: Error) => void)[] = [];
 
 vi.mock("../api/client", async (original) => ({
   ...(await original<object>()),
@@ -24,7 +25,10 @@ vi.mock("../api/client", async (original) => ({
   getConflicts: () => new Promise(() => {}),
   getTarget: (id: string) => {
     asked.push(id);
-    return new Promise((resolve) => answers.push(resolve as (t: TargetDetail) => void));
+    return new Promise((resolve, reject) => {
+      answers.push(resolve as (t: TargetDetail) => void);
+      refusals.push(reject);
+    });
   },
 }));
 vi.mock("../lib/tour", () => ({ endTour: () => {}, maybeAutoStartTour: () => {}, startTour: () => {} }));
@@ -60,6 +64,7 @@ const heading = () => host.querySelector(".idhead__name")?.textContent;
 beforeEach(() => {
   asked = [];
   answers = [];
+  refusals = [];
   document.head.innerHTML = /<head>(.*)<\/head>/s.exec(indexHtml)?.[1] ?? "";
   window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
   Element.prototype.getClientRects = function () {
@@ -169,6 +174,33 @@ describe("the head of a dossier whose address changed", () => {
     await answer(c);
     expect(document.title).toBe("TRAPPIST-1 c · ExoDossier");
     expect(canonical()).toBe(`${SITE_ORIGIN}/target/TRAPPIST-1%20c`);
+  });
+});
+
+describe("an address that names nothing", () => {
+  const says = () => host.querySelector("main")!.textContent;
+
+  it("is a page of its own, and the search takes the name along", async () => {
+    await mount(["/target/Keplar-452%20b"]);
+    await act(async () =>
+      refusals[0](new Error("404 No target resolves for 'Keplar-452 b' for /target/Keplar-452%20b")),
+    );
+    expect(host.querySelector("main h1")?.textContent).toBe("Page not found");
+    expect(says()).toContain("No star or planet in the catalog goes by Keplar-452 b.");
+    expect(says()).not.toMatch(/Signal lost|Retry/);
+    expect(document.title).toBe("Page not found · ExoDossier");
+    const links = [...host.querySelectorAll("main .btn")].map((a) => a.getAttribute("href"));
+    expect(links).toEqual(["/", "/search?q=Keplar-452%20b"]);
+    // and the next planet has its own title again
+    await navigate("/target/4728");
+    await act(async () => answers[1](b));
+    expect([heading(), document.title]).toEqual(["TRAPPIST-1 b", "TRAPPIST-1 b · ExoDossier"]);
+  });
+
+  it("is not what an API that fails is taken for", async () => {
+    await mount(["/target/Kepler-452%20b"]);
+    await act(async () => refusals[0](new Error("500 Internal Server Error for /target/x")));
+    expect(says()).toMatch(/Signal lost.*Retry/);
   });
 });
 

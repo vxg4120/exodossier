@@ -27,6 +27,9 @@ Passes
    Two TOI numbers, or two KOI numbers, are two signals to the catalogue that numbered them, so no
    candidate gets a second one, however alike the periods (flagged `one_per_catalog`). CTOIs are
    reports by different people and often repeat a signal; a candidate can have several.
+4. PROPER NAMES: 51 Peg b is Dimidium and its star Helvetios. No table of a nightly pull says so, so
+   they come from proper_names.json (`proper_name`), and only as one more identifier: nothing is
+   joined by them.
 
 Every link and every flagged non-merge writes merge_log (identity.merge is the sole writer of the
 crosswalk + audit log).
@@ -34,12 +37,15 @@ crosswalk + audit log).
 
 from __future__ import annotations
 
+import json
 import logging
 import re
+from pathlib import Path
 from typing import NamedTuple
 
 from psycopg.types.json import Jsonb
 
+from api.spellings import fold
 from identity import merge
 from identity.normalize import canonical_candidate_name, period_rel_diff, periods_match
 
@@ -52,6 +58,7 @@ _DERIVED_TABLES = "merge_log, source_assertion, entity_identifier, star_roman, c
 # The ids the API hands out. They count from 1 again; the ids nobody sees just go on.
 _ID_SEQUENCES = ("star_star_id_seq", "candidate_candidate_id_seq")
 _PLANET_LETTER = re.compile(r"\s+[a-z]$")
+_PROPER_NAMES = Path(__file__).with_name("proper_names.json")
 
 
 def _latest_run(conn, table: str) -> int | None:
@@ -680,6 +687,47 @@ def _flush_candidate_links(conn, links: dict) -> None:
         cur.execute("DROP TABLE _cand_links")
 
 
+def _as_typed(name: str) -> str:
+    """The name without its accents and apostrophes, which is how a typed text is read
+    (api/spellings.py): this is how xolotl and luytens star find Xólotl and Luyten's star."""
+    return fold(name).replace("'", "")
+
+
+def _link_proper_names(conn, named: dict[str, dict[str, list[str]]]) -> dict:
+    """Give the planets and stars in ``named`` the names of their own (scripts/
+    collect_proper_names.py). NASA also counts a planet by its star's name, so the planets of
+    Pollux are Pollux b and so on: those are plain names, like the ones in its tables. A name with
+    accents gets a ``spelling`` without them, which the search reads and no page lists."""
+    stats = {"proper_names": 0}
+
+    def link(entity: str, entity_id: int, id_type: str, name: str) -> bool:
+        if (typed := _as_typed(name)) != name:
+            merge.link(conn, entity, entity_id, "spelling", typed, "nea", "proper_name", 1.000)
+        return merge.link(conn, entity, entity_id, id_type, name, "nea", "proper_name", 1.000)
+
+    with conn.cursor() as cur:
+        for entity, kind in (("candidate", "planets"), ("star", "stars")):
+            cur.execute(
+                f"SELECT DISTINCT {entity}_id, id_value FROM entity_identifier "
+                f"WHERE id_type = 'name' AND source = 'nea' AND {entity}_id IS NOT NULL "
+                "AND id_value = ANY(%s) ORDER BY 1, 2", (list(named[kind]),))
+            for entity_id, catalog_name in cur.fetchall():
+                for name in named[kind][catalog_name]:
+                    stats["proper_names"] += link(entity, entity_id, "proper_name", name)
+        cur.execute(
+            "SELECT DISTINCT p.candidate_id, p.id_value, s.id_value AS star "
+            "FROM entity_identifier s JOIN candidate c USING (star_id) "
+            "JOIN entity_identifier p ON p.candidate_id = c.candidate_id "
+            " AND p.id_type = 'name' AND p.source = 'nea' "
+            " AND left(p.id_value, -2) = s.id_value "
+            "WHERE s.id_type = 'name' AND s.source = 'nea' AND s.id_value = ANY(%s) "
+            "ORDER BY 1, 2", (list(named["stars"]),))
+        for candidate_id, planet, star in cur.fetchall():
+            for name in named["stars"][star]:
+                link("candidate", candidate_id, "name", name + planet[-2:])
+    return stats
+
+
 def build(conn, tol_arcsec: float = COORD_TOL_ARCSEC) -> dict:
     """Full ER build (stars -> KOI coord match -> candidates). Returns pass stats. No commit."""
     runs = _runs(conn)
@@ -691,7 +739,8 @@ def build(conn, tol_arcsec: float = COORD_TOL_ARCSEC) -> dict:
     koi_stats = _coord_match_koi(conn, runs, tol_arcsec,
                                  _filed_hosts(conn, runs, filed, planet_star))
     cand_stats = _build_candidates(conn, runs, filed, planet_star)
-    return {**koi_stats, **cand_stats}
+    name_stats = _link_proper_names(conn, json.loads(_PROPER_NAMES.read_text(encoding="utf-8")))
+    return {**koi_stats, **cand_stats, **name_stats}
 
 
 # Jsonb re-exported for callers/tests that build detail payloads.

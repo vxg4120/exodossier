@@ -2,9 +2,11 @@
 the archives answer some failures with status 200, and such an answer must not pass for a snapshot.
 """
 
+import logging
 import pathlib
 import subprocess
 import sys
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 import responses
@@ -141,6 +143,33 @@ def test_a_pull_far_shorter_than_the_last_is_refused_until_the_owner_accepts_it(
     monkeypatch.delenv("EXO_ACCEPT_SHRINK")
     a_day_later()
     assert pull(_koi_csv(41)) == 41  # once: the accepted table is what the next is compared with
+
+
+@pytest.mark.db
+@responses.activate
+def test_a_landing_without_a_column_that_is_now_asked_for_is_not_fresh(empty_catalog, caplog):
+    """A deploy between two nightlies. The first rebuild of the new version must not wait a day for
+    what it reads: how a planet was found, and which numbers NASA calculated."""
+    caplog.set_level(logging.INFO, logger="ingest.loaders")
+    conn = empty_catalog
+    asked = parse_qs(urlparse(loaders._tap_url("ps")).query)["query"][0]
+    columns = asked.removeprefix("select ").removesuffix(" from ps").split(",")
+    before = [c for c in columns if c not in ("discoverymethod", "pl_radelim")]
+
+    def pull(header):
+        row = ",".join("K2-1 b" if c == "pl_name" else "1" for c in header)
+        responses.replace(responses.GET, loaders.NEA_TAP_URL, body=f"{','.join(header)}\n{row}\n")
+        return loaders.run_ps(conn)
+
+    responses.add(responses.GET, loaders.NEA_TAP_URL)
+    assert pull(before) == 1  # what the last version landed this morning
+    assert pull(columns) == 1
+    assert "asked for again, the last landing has no discoverymethod, pl_radelim" in caplog.text
+    assert pull(columns) == 0  # and from here on once a day, as ever
+    assert len(responses.calls) == 2
+    assert [r[0] for r in conn.execute(
+        "SELECT status FROM ingest_run WHERE endpoint = 'tap_ps' ORDER BY ingest_run_id")] == [
+            "ok", "ok", "skipped_fresh"]
 
 
 _NIGHT = """

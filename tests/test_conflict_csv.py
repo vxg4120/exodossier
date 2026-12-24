@@ -27,8 +27,15 @@ VERDICTS = {
 }
 PERIODS = {
     "target": "HD 106315 c", "host": "HD 106315", "tic_id": "56815340", "resolved": "CONFIRMED",
-    "resolved_value": 21.05704, "min": 21.05603, "max": 1221.27097726164, "spread_pct": 98.3,
-    "times": 58, "unit": "days",
+    "resolved_value": 21.05704, "resolved_qualifier": None, "min": 21.05603,
+    "max": 1221.27097726164, "spread_pct": 98.3, "times": 58, "unit": "days",
+    # the margins that face each other: the upper one of the lower value, and of the higher the only
+    # one that there is
+    "tension": {"sigma": 405341.9,
+                "low": {"value": 21.056614, "err_plus": 5.4e-05, "err_minus": 0.2,
+                        "by": "Kokori et al. 2023"},
+                "high": {"value": 1221.2709773, "err_plus": 0.0029605, "err_minus": None,
+                         "by": "nea_toi"}},
     "by_source": [
         {"source": "ps", "min": 21.05603, "max": 1221.27097726164, "n": 8},
         {"source": "pscomppars", "min": 21.05704, "max": 21.05704, "n": 1},
@@ -58,13 +65,32 @@ def test_a_verdict_row_has_one_column_per_source():
 def test_a_number_row_has_the_range_the_spread_and_each_source_s_own_range():
     header, (row,) = _read("period_days", PERIODS)
     assert header == ["planet", "host", "tic_id", "address", "resolved_disposition",
-                      "resolved_period_days", "lowest_period_days", "highest_period_days",
-                      "spread_percent", "whole_multiple", *SOURCES]
+                      "resolved_period_days", "resolved_qualifier", "lowest_period_days",
+                      "highest_period_days", "spread_percent", "sigma", "sigma_low",
+                      "sigma_low_margin", "sigma_low_by", "sigma_high", "sigma_high_margin",
+                      "sigma_high_by", "whole_multiple", *SOURCES]
     assert (row["resolved_period_days"], row["lowest_period_days"], row["highest_period_days"],
             row["spread_percent"], row["whole_multiple"]) == (
         "21.05704", "21.05603", "1221.27097726164", "98.3", "58")
+    assert [v for k, v in row.items() if k.startswith("sigma")] == [
+        "405341.9", "21.056614", "5.4e-05", "Kokori et al. 2023", "1221.2709773", "0.0029605",
+        "nea_toi"]
     assert (row["ps"], row["pscomppars"]) == ("21.05603 to 1221.27097726164", "21.05704")
-    assert row["nea_toi"] == ""
+    assert (row["nea_toi"], row["resolved_qualifier"]) == ("", "")
+
+
+def test_a_row_whose_values_have_no_margins_leaves_the_sigma_empty():
+    _, (row,) = _read("period_days", {**PERIODS, "tension": None})
+    assert {v for k, v in row.items() if k.startswith("sigma")} == {""}
+
+
+def test_a_value_that_is_a_limit_says_so():
+    """TOI-3807 b: more than 18.5 Earth radii, beside a range that ends at 10.1."""
+    _, (row,) = _read("planet_radius_re", {
+        **PERIODS, "resolved_value": 18.49481816, "resolved_qualifier": "lower_limit",
+        "min": 8.52, "max": 10.0928, "times": None})
+    assert (row["resolved_planet_radius_re"], row["resolved_qualifier"]) == (
+        "18.49481816", "lower_limit")
 
 
 def test_only_periods_have_whole_multiples():
@@ -146,6 +172,12 @@ def test_a_name_with_a_comma_or_a_quote_stays_in_its_cell():
      "nasa-exoplanet-archive-and-exofop.csv"),
     (("radius", "2026-12-22", "%_ é"),
      "exodossier-radius-conflicts-2026-12-22-nasa-exoplanet-archive-and-exofop.csv"),
+    (("radius", "2026-12-22", "Kepler 11", False, 3.0),
+     "exodossier-radius-conflicts-from-3-sigma-kepler-11-2026-12-22-"
+     "nasa-exoplanet-archive-and-exofop.csv"),
+    (("radius", "2026-12-22", "", False, 2.5),
+     "exodossier-radius-conflicts-from-2-5-sigma-2026-12-22-"
+     "nasa-exoplanet-archive-and-exofop.csv"),
     (("teff", "", "a" * 100),  # an empty graph has no day
      f"exodossier-teff-conflicts-{'a' * 40}-nasa-exoplanet-archive-and-exofop.csv"),
 ])

@@ -6,6 +6,7 @@
    ============================================================================= */
 import { driver, type Driver, type DriveStep } from "driver.js";
 import "driver.js/dist/driver.css";
+import { revealView } from "./revealFocus";
 
 const TOUR_FLAG = "exo_tour_done";
 
@@ -66,21 +67,41 @@ const STEPS: DriveStep[] = [
   },
 ];
 
-/** Under 900px the rail is a horizontal strip under the top bar that scrolls sideways, so the
-    nav and Follow-up anchors may sit off-screen in it: scroll the anchor into the strip before
-    driver measures it, and point the popover down instead of right. */
-function stepsForViewport(): DriveStep[] {
-  if (!window.matchMedia("(max-width: 900px)").matches) return STEPS;
-  return STEPS.map((step) => {
-    if (step.element !== '[data-tour="nav"]' && step.element !== '[data-tour="followup"]') {
-      return step;
+/** The panels of the Overview that two steps tell about. */
+const PANELS = ['[data-tour="stats"]', '[data-tour="dramatic"]'];
+
+/** The "?" starts the tour on every page, and "Click one to see who said what" is no use on a page
+    without that list: there the tour is about the views alone.
+
+    Under 900px the rail is a horizontal strip under the top bar that scrolls sideways, so the
+    popover points down instead of right, and the Follow-up link is scrolled into the strip before
+    driver measures it. All the views together are wider than the strip, and driver centres what
+    does not fit the screen, which puts Search and Conflicts out of sight just when the text is
+    about them: that step points at the strip, from its beginning. */
+function stepsForPage(): DriveStep[] {
+  const steps =
+    window.location.pathname === "/"
+      ? STEPS
+      : STEPS.filter((step) => !PANELS.includes(step.element as string));
+  if (!window.matchMedia("(max-width: 900px)").matches) return steps;
+  return steps.map((step) => {
+    const down = { ...step.popover, side: "bottom", align: "start" } as const;
+    if (step.element === '[data-tour="nav"]') {
+      return {
+        ...step,
+        element: ".rail",
+        popover: down,
+        onHighlightStarted: (strip) => void (strip!.scrollLeft = 0),
+      };
     }
-    const inline: ScrollLogicalPosition = step.element === '[data-tour="nav"]' ? "start" : "center";
-    return {
-      ...step,
-      popover: { ...step.popover, side: "bottom", align: "start" },
-      onHighlightStarted: (el) => el?.scrollIntoView({ block: "nearest", inline }),
-    };
+    if (step.element === '[data-tour="followup"]') {
+      return {
+        ...step,
+        popover: down,
+        onHighlightStarted: (el) => el?.scrollIntoView({ block: "nearest", inline: "center" }),
+      };
+    }
+    return step;
   });
 }
 
@@ -120,8 +141,10 @@ export function startTour(): void {
     nextBtnText: "Next →",
     prevBtnText: "← Back",
     doneBtnText: "Done",
+    // the steps about the views have scrolled a phone's strip away from the view that is open
+    onDestroyed: revealView,
   });
-  running.setSteps(stepsForViewport());
+  running.setSteps(stepsForPage());
   running.drive();
 }
 
@@ -152,6 +175,6 @@ export function maybeAutoStartTour(): () => void {
     return () => {}; // storage blocked → don't nag, don't crash
   }
   if (window.location.pathname !== "/") return () => {};
-  stopWaiting = whenReady(['[data-tour="stats"]', '[data-tour="dramatic"]'], startTour);
+  stopWaiting = whenReady(PANELS, startTour);
   return stopWaiting;
 }

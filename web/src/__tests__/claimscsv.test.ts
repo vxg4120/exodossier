@@ -29,6 +29,8 @@ describe("the claims as a spreadsheet", () => {
           source_ref: "Grimm et al. 2018",
           source_url: "https://ui.adsabs.harvard.edu/abs/2018A%26A...613A..68G/abstract",
           observed_at: "2026-12-22T06:14:38+00:00",
+          err_plus: 0.032,
+          err_minus: 0.0000301,
         },
         { source: "pscomppars", value: "13.9", qualifier: "calculated", observed_at: null },
         { source: "ps", value: "4282.98", set_aside: "superseded_table", observed_at: null },
@@ -42,11 +44,11 @@ describe("the claims as a spreadsheet", () => {
     // Excel reads UTF-8 only behind this mark
     expect(csv.charCodeAt(0)).toBe(0xfeff);
     expect(lines(csv.slice(1))).toEqual([
-      "attribute,value,unit,kind,source,citation,link,retrieved,set_aside",
-      "planet_radius_re,1.12100000,R_earth,value,ps,Grimm et al. 2018,https://ui.adsabs.harvard.edu/abs/2018A%26A...613A..68G/abstract,2026-12-22,",
-      "planet_radius_re,13.9,R_earth,estimate,pscomppars,,,,",
-      "planet_radius_re,4282.98,R_earth,value,ps,,,,from a replaced Kepler table",
-      "disposition,CONFIRMED,,verdict,koi,,,,",
+      "attribute,value,err_plus,err_minus,unit,kind,source,citation,link,retrieved,set_aside",
+      "planet_radius_re,1.12100000,0.032,0.0000301,R_earth,value,ps,Grimm et al. 2018,https://ui.adsabs.harvard.edu/abs/2018A%26A...613A..68G/abstract,2026-12-22,",
+      "planet_radius_re,13.9,,,R_earth,estimate,pscomppars,,,,",
+      "planet_radius_re,4282.98,,,R_earth,value,ps,,,,from a replaced Kepler table",
+      "disposition,CONFIRMED,,,,verdict,koi,,,,",
       "",
     ]);
   });
@@ -60,7 +62,7 @@ describe("the claims as a spreadsheet", () => {
 
   it("keeps a comma, a quote and a line break inside their cell", () => {
     const [, row] = lines(claimsCsv([group([{ source: "ps", value: 'a "b", c', observed_at: null }])]));
-    expect(row).toBe('planet_radius_re,"a ""b"", c",R_earth,value,ps,,,,');
+    expect(row).toBe('planet_radius_re,"a ""b"", c",,,R_earth,value,ps,,,,');
     const broken = claimsCsv([group([{ source: "ps", value: "a\r\nb", observed_at: null }])]);
     expect(broken).toContain('"a\r\nb"');
   });

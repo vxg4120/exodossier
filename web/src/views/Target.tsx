@@ -1,7 +1,7 @@
-import { useMemo, type ReactNode } from "react";
+import { Fragment, useMemo, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getFamousPlanets } from "../api/client";
-import type { FamousPlanet, Identifier, Sibling, TargetDetail } from "../api/types";
+import type { FamousPlanet, Identifier, LatestPapers, Sibling, TargetDetail } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useTarget } from "../hooks/useTarget";
 import { DASH } from "../lib/format";
@@ -9,19 +9,27 @@ import { archiveLinks } from "../lib/archives";
 import { attributeLabel } from "../lib/attributes";
 import { onlySource, severalSolutions } from "../lib/claims";
 import { claimsCsv, csvName, downloadCsv } from "../lib/claimsCsv";
+import { resolvedMargin, SURE } from "../lib/margins";
 import { dispositionMeta, sourceName } from "../lib/dispositions";
 import { famousEntry } from "../lib/famous";
 import { planetPath } from "../lib/planetLink";
 import { discoveredLine, lightYears } from "../lib/roman";
-import { isDrawn, StripKey } from "../components/ClaimStrip";
+import { fmtDayBefore } from "../lib/stories";
+import { StripKey } from "../components/ClaimStrip";
+import { ChangedNumbers, CitedDebut, FirstNumbers } from "../components/PaperNumbers";
+import { PaperYears } from "../components/PaperYears";
 import { Panel } from "../components/Panel";
 import { DispositionBadge } from "../components/DispositionBadge";
 import { Qualified } from "../components/Qualified";
 import { RomanPanel } from "../components/RomanPanel";
 import { SourceBadge } from "../components/SourceBadge";
-import { WhoSaysWhat } from "../components/WhoSaysWhat";
+import { SourceKey, WhoSaysWhat } from "../components/WhoSaysWhat";
 import { Async } from "../components/States";
 import { useDocumentTitle } from "../seo";
+import { NotFound } from "./NotFound";
+
+/** The verdicts of a planet. */
+const PLANETS = ["CONFIRMED", "KNOWN_PLANET", "CONTROVERSIAL"];
 
 function groupBySource(ids: Identifier[]): [string, Identifier[]][] {
   const map = new Map<string, Identifier[]>();
@@ -38,7 +46,7 @@ function groupBySource(ids: Identifier[]): [string, Identifier[]][] {
 function siblingSummary(siblings: Sibling[]): string {
   const counts = new Map<string, number>();
   for (const s of siblings) {
-    const label = s.disposition ? dispositionMeta(s.disposition).label.toLowerCase() : "undispositioned";
+    const label = s.disposition ? dispositionMeta(s.disposition).label.toLowerCase() : "without a verdict";
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
   return Array.from(counts.entries())
@@ -63,6 +71,9 @@ export function Target() {
   // only for the link back to /planets: a failed or slow list leaves the dossier as it was
   const famous = useApi(() => getFamousPlanets(), []);
 
+  // a dead link or a name that nobody has, not a lost signal: asking again does not help
+  if (detail.error?.startsWith("404 ")) return <NotFound target={id} />;
+
   return (
     <div className="view fadein">
       <Async state={detail} loadingLabel="Resolving target" loadingRows={10}>
@@ -77,6 +88,13 @@ export function Target() {
   );
 }
 
+/** What a planet or its star is called besides its place in a catalog: Dimidium for 51 Peg b,
+    Helvetios for 51 Peg. One planet has two, of which one began as a misspelling. */
+function properNames(identifiers: Identifier[], owner: Identifier["owner"]): string {
+  const names = identifiers.filter((i) => i.owner === owner && i.id_type === "proper_name");
+  return [...new Set(names.map((i) => i.id_value))].sort().join(" or ");
+}
+
 /** The dossier itself, with the link back to /planets when the target is on the famous list.
     Exported for its unit test. */
 export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: FamousPlanet }) {
@@ -85,11 +103,16 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
   const nConflict = detail.conflict_attributes.length;
   const crosswalk = useMemo(() => groupBySource(detail.identifiers), [detail.identifiers]);
   const elsewhere = archiveLinks(detail);
+  const called = properNames(detail.identifiers, "candidate");
+  const hostCalled = properNames(detail.identifiers, "star");
   const discovered = discoveredLine(detail.discovery);
   const only = onlySource(detail.attributes);
   // what the verdict on the badge leaves out: that NASA has dropped the planet, or what an unusual
   // word means
   const verdict = dispositionMeta(candidate.disposition).title;
+  // The graph calls every entry a candidate, and in the list of names that read as a verdict: the
+  // word stood beside a confirmed planet's own name.
+  const kind = PLANETS.includes(candidate.disposition ?? "") ? "planet" : "candidate";
 
   return (
     <div className="stack">
@@ -99,7 +122,7 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
       <header className="vhead">
         <div>
           <p className="vhead__title">Target</p>
-          <p className="vhead__desc">Every source&rsquo;s claim about one candidate, before resolution.</p>
+          <p className="vhead__desc">What every source says about one target, side by side.</p>
         </div>
         <div className="inline">
           <Link to="/search" className="hint back-link">
@@ -121,8 +144,14 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
       <div className={`idhead${nConflict > 0 ? " is-conflict" : ""}`}>
         <div>
           <h1 className="idhead__name">{candidate.name}</h1>
+          {called ? (
+            <div className="idhead__host">
+              also called <span className="mono-hi">{called}</span>
+            </div>
+          ) : null}
           <div className="idhead__host">
             host <span className="mono-hi">{star.name}</span>
+            {hostCalled ? `, also called ${hostCalled}` : null}
             {/* most hosts of a candidate have no other name than their TIC number */}
             {star.tic_id && star.name !== `TIC ${star.tic_id}` ? (
               <span className="muted"> · TIC {star.tic_id}</span>
@@ -161,9 +190,11 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
           )}
           className="followup-link"
         >
-          Check follow-up passes — which satellites cross this sightline when you observe it ›
+          Check follow-up passes: which satellites cross this sightline&nbsp;›
         </Link>
       ) : null}
+
+      {detail.new_papers ? <NewPapers papers={detail.new_papers} /> : null}
 
       <Panel
         title="Who says what"
@@ -175,7 +206,7 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
         flush
       >
         <div className="claims-bar">
-          {detail.attributes.some(isDrawn) ? <StripKey /> : null}
+          <StripKey attributes={detail.attributes} />
           <button
             type="button"
             className="btn"
@@ -185,9 +216,25 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
           </button>
         </div>
         <WhoSaysWhat attributes={detail.attributes} method={detail.discovery?.method} />
-        <p className="conflict-headline" style={{ borderTop: "1px solid var(--rule)", borderBottom: "none" }}>
+        <SourceKey attributes={detail.attributes} />
+        <p className="conflict-headline" style={{ borderBottom: "none" }}>
           Highlighted rows are attributes where the catalogs disagree. &ldquo;Resolved&rdquo; is the
-          value this site shows first: its pick among the claims, not a verdict.
+          value this site shows first: its pick among the claims, not a verdict. A dash there means
+          that it picks none.
+          {detail.attributes.some((g) => g.assertions.some((a) => a.err_plus || a.err_minus)) ? (
+            <>
+              {" "}
+              The margin after ± is how far off a value probably is, by its own source: the true one lies
+              within it about two times in three.
+            </>
+          ) : null}
+          {detail.attributes.some((g) => g.tension) ? (
+            <>
+              {" "}
+              σ weighs the gap between two values against both their margins, and from {SURE}σ on the
+              margins do not explain it.
+            </>
+          ) : null}
           {detail.attributes.some((g) => g.assertions.some((a) => a.set_aside)) ? (
             <>
               {" "}
@@ -204,6 +251,8 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
           ) : null}
         </p>
       </Panel>
+
+      <PaperYears attributes={detail.attributes} method={detail.discovery?.method} />
 
       {detail.roman ? (
         // not by the candidate's number: it changes with every nightly rebuild, and a page left open
@@ -228,9 +277,9 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
             </div>
             {ids.map((id, i) => (
               <div className="idpair" key={`${id.id_type}-${id.id_value}-${i}`}>
-                <span className="idpair__type">{id.id_type}</span>
+                <span className="idpair__type">{id.id_type.replace("_", " ")}</span>
                 <span className="idpair__val">{id.id_value}</span>
-                <span className="idpair__owner">{id.owner}</span>
+                <span className="idpair__owner">{id.owner === "candidate" ? kind : id.owner}</span>
               </div>
             ))}
           </div>
@@ -280,16 +329,48 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
   );
 }
 
+/** What new papers changed about this planet. The list of the new papers leads here, and the claims
+    below, in the order of their values, do not say which of them came last. */
+function NewPapers({ papers }: { papers: LatestPapers }) {
+  const { as_of: asOf, since, changed, first, new: added } = papers;
+  return (
+    <Panel title="New papers" meta={`released since ${fmtDayBefore(since, asOf)}`} flush>
+      {changed.length > 0 ? <ChangedNumbers rows={changed} asOf={asOf} ownPage /> : null}
+      {first.length > 0 ? <FirstNumbers rows={first} asOf={asOf} ownPage /> : null}
+      <p className="conflict-headline" style={{ borderBottom: "none" }}>
+        {added.map((planet) => (
+          <Fragment key={planet.released}>
+            A new planet: NASA&rsquo;s archive {planet.corrected ? "had it by" : "has had it since"}{" "}
+            {fmtDayBefore(planet.released, asOf)}, from{" "}
+            <CitedDebut planet={planet} />.{" "}
+          </Fragment>
+        ))}
+        {changed.length > 0
+          ? "“Before” is the number of the most recent earlier paper that gives one. What every source says is below. "
+          : null}
+        <Link to="/papers">What new papers changed on other planets</Link>
+      </p>
+    </Panel>
+  );
+}
+
 /** The figures a visitor looks for first: the planet's, then the star's, then where it is. The
     ones a source rarely gives (mass, orbit size, host mass, distance) appear only when there is
     a value, so a candidate with a bare transit does not open with a row of dashes. */
-function KeyValues({ detail: { candidate, star, discovery } }: { detail: TargetDetail }) {
-  const planet = (attribute: string, value: number | null | undefined) => (
-    <Qualified attribute={attribute} value={value} qualifier={candidate.qualifiers?.[attribute]} />
-  );
-  const host = (attribute: string, value: number | null | undefined) => (
-    <Qualified attribute={attribute} value={value} qualifier={star.qualifiers?.[attribute]} />
-  );
+function KeyValues({ detail: { candidate, star, discovery, attributes } }: { detail: TargetDetail }) {
+  const figure = (of: typeof candidate | typeof star, attribute: string, value: number | null | undefined) => {
+    const claims = attributes.find((group) => group.attribute === attribute);
+    return (
+      <Qualified
+        attribute={attribute}
+        value={value}
+        qualifier={of.qualifiers?.[attribute]}
+        margin={claims && resolvedMargin(claims)}
+      />
+    );
+  };
+  const planet = (attribute: string, value: number | null | undefined) => figure(candidate, attribute, value);
+  const host = (attribute: string, value: number | null | undefined) => figure(star, attribute, value);
   return (
     <div className="kv">
       <KV k="Period (d)">{planet("period_days", candidate.period_days)}</KV>

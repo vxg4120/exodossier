@@ -177,7 +177,7 @@ def test_root_body_names_the_page_and_links_every_section_without_a_required_par
     body = _body(out)
     assert "<h1>ExoDossier · Exoplanet Conflict Explorer</h1>" in body
     links = re.findall(r'<a href="([^"]+)">', body)
-    assert links == ["/", "/search", "/conflicts", "/planets", "/roman", "/lightcurves",
+    assert links == ["/", "/search", "/conflicts", "/papers", "/planets", "/roman", "/lightcurves",
                      "/followup", "/about"]
 
 

@@ -2,7 +2,7 @@
 
 Generated at: 2026-07-15 19:09:29 UTC
 
-> This is the first report, kept as it was. It counted claims that the site no longer counts: NASA's label "candidate" on one published set of values of a planet it lists as confirmed, values copied from Kepler tables NASA has since replaced, the 5,780 K the TESS lists give a star nobody measured, and planets that sat in the graph twice. Its figures do not compare with the site's. `identity/disagree.py` holds today's rule.
+> This is the first report, kept as it was. It counted claims that the site no longer counts: NASA's label "candidate" on one published set of values of a planet it lists as confirmed, values copied from Kepler tables NASA has since replaced, the 5,780 K the TESS lists fill in for a star they have no temperature for, and planets that sat in the graph twice. Its figures do not compare with the site's. `identity/disagree.py` holds today's rule.
 
 Nobody agrees on a planet. Every row below is a live query against the identity graph: the same star or candidate, described differently by TOI vs CTOI vs the NASA Archive's per-publication `ps` rows vs the `pscomppars` composite vs the Kepler KOI table. Disagreements are data, not errors.
 

@@ -69,10 +69,11 @@ describe("the next dark window", () => {
     const kitt = site("kitt_peak");
     const from = at("2026-12-22T21:00Z"); // HD 189733 is high at Kitt Peak then, and so is the Sun
     const next = nextDarkWindow(HD_189733, kitt, from, 60)!;
-    expect(iso(next)).toBe("2026-12-23T01:25");
-    for (let m = 0; m <= 60; m++) expect(good(HD_189733, kitt, next + m * MINUTE)).toBe(true);
-    // the five minutes before it were still twilight, so nothing earlier would have done
-    expect(good(HD_189733, kitt, next - 5 * MINUTE)).toBe(false);
+    expect([iso(next.from), iso(next.to)]).toEqual(["2026-12-23T01:25", "2026-12-23T02:40"]);
+    for (let ms = next.from; ms <= next.to; ms += MINUTE) expect(good(HD_189733, kitt, ms)).toBe(true);
+    // the five minutes before it were still twilight, and five minutes later the target is too low
+    expect(good(HD_189733, kitt, next.from - 5 * MINUTE)).toBe(false);
+    expect(good(HD_189733, kitt, next.to + 5 * MINUTE)).toBe(false);
   });
 
   it("opens once the target itself is up, not its place of the year 2000", () => {
@@ -84,7 +85,7 @@ describe("the next dark window", () => {
       [144.007, -21.661, "sutherland"],
     ] as const) {
       const [star, s] = [{ ra_deg, dec_deg }, site(key)];
-      const next = nextDarkWindow(star, s, from, 60)!;
+      const next = nextDarkWindow(star, s, from, 60)!.from;
       expect(good(star, s, next), `${key} ${iso(next)}`).toBe(true);
       expect(good(star, s, next - 5 * MINUTE)).toBe(false);
     }
@@ -92,7 +93,18 @@ describe("the next dark window", () => {
 
   it("starts at once when the sky is good already", () => {
     const start = at("2026-12-23T02:00Z");
-    expect(nextDarkWindow(HD_189733, site("kitt_peak"), start, 5)).toBe(start);
+    expect(nextDarkWindow(HD_189733, site("kitt_peak"), start, 5)!.from).toBe(start);
+  });
+
+  it("is tomorrow's fifty-five minutes and not a whole hour months later", () => {
+    // HD 189733 follows the Sun down at La Palma, a few minutes earlier every night
+    const palma = site("la_palma");
+    const from = at("2026-12-22T23:12Z");
+    const next = nextDarkWindow(HD_189733, palma, from, 60)!;
+    expect([iso(next.from), iso(next.to)]).toEqual(["2026-12-23T19:20", "2026-12-23T20:15"]);
+    // where the night after has the whole hour, half an hour of this one is no answer
+    const late = nextDarkWindow(HD_189733, site("kitt_peak"), at("2026-12-23T02:05Z"), 60)!;
+    expect(iso(late.from)).toBe("2026-12-24T01:30");
   });
 
   it("waits out the months in which a target is up by day only", () => {
@@ -100,8 +112,9 @@ describe("the next dark window", () => {
     const paranal = site("paranal");
     const from = at("2027-01-15T00:00Z");
     const next = nextDarkWindow(HD_189733, paranal, from, 60)!;
-    expect(next - from).toBeGreaterThan(30 * DAY);
-    expect(good(HD_189733, paranal, next) && good(HD_189733, paranal, next + 60 * MINUTE)).toBe(true);
+    expect(next.from - from).toBeGreaterThan(30 * DAY);
+    expect(good(HD_189733, paranal, next.from) && good(HD_189733, paranal, next.to)).toBe(true);
+    expect(next.to - next.from).toBeGreaterThanOrEqual(30 * MINUTE);
   });
 
   it("never comes where the target stays low", () => {
@@ -113,7 +126,7 @@ describe("the next dark window", () => {
     const kitt = site("kitt_peak");
     // culminates at 20.4 degrees: above the limit for about an hour
     const low = { ra_deg: 97, dec_deg: -37.65 };
-    const next = nextDarkWindow(low, kitt, at("2026-12-22T18:00Z"), 180)!;
+    const next = nextDarkWindow(low, kitt, at("2026-12-22T18:00Z"), 180)!.from;
     expect(good(low, kitt, next)).toBe(true);
     expect(good(low, kitt, next + 180 * MINUTE)).toBe(false);
   });

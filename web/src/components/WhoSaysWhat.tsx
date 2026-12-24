@@ -9,10 +9,12 @@ import {
   references,
   setAsideReason,
 } from "../lib/claims";
-import { dispositionMeta } from "../lib/dispositions";
+import { dispositionMeta, sourceName } from "../lib/dispositions";
 import { fmtExact, fmtNum, fmtValue } from "../lib/format";
+import { fmtMargin, hasMargin, marginShown, resolvedMargin, tensionNote } from "../lib/margins";
 import { periodNotes } from "../lib/periods";
 import { fmtQualified, kindWord, qualifierTag, qualifierTitle } from "../lib/qualifiers";
+import { Citation } from "./Citation";
 import { ClaimStrip } from "./ClaimStrip";
 import { Qualified } from "./Qualified";
 import { SourceBadge } from "./SourceBadge";
@@ -31,6 +33,8 @@ export interface ClaimPart {
   min: number;
   max: number;
   count: number;
+  /** How far off the value can be; null for a range, and where its claims do not agree on it. */
+  margin: string | null;
 }
 
 export interface SourceClaim {
@@ -67,12 +71,12 @@ export function summarize(assertions: Assertion[]): SourceClaim[] {
     const claims = inOrder(all);
     const items = leading(claims);
     const parts = KINDS.flatMap((qualifier) => {
-      const nums = items
-        .filter((i) => (i.qualifier ?? null) === qualifier)
-        .map(claimNumber)
-        .filter((n) => n !== null);
+      const said = items.filter((i) => (i.qualifier ?? null) === qualifier && claimNumber(i) !== null);
+      const nums = said.map((i) => claimNumber(i)!);
       if (nums.length === 0) return [];
-      return [{ qualifier, min: Math.min(...nums), max: Math.max(...nums), count: nums.length }];
+      const [min, max] = [Math.min(...nums), Math.max(...nums)];
+      const margin = min === max ? marginShown(min, said) : null;
+      return [{ qualifier, min, max, count: nums.length, margin }];
     });
     const dispositions = Array.from(
       new Set(items.map((i) => i.canonical_disposition).filter((d): d is string => Boolean(d))),
@@ -145,6 +149,7 @@ function PartValue({
         {fmtQualified(part.min, part.qualifier)}
         {lo === hi ? null : ` – ${fmtQualified(part.max, part.qualifier)}`}
       </span>
+      {part.margin ? <span className="margin"> {part.margin}</span> : null}
       {tag ? <span className="qual">{tag}</span> : null}
       <Count claim={claim} n={part.count} />
     </span>
@@ -170,16 +175,6 @@ function ClaimValue({ claim, group }: { claim: SourceClaim; group: AttributeGrou
   );
 }
 
-/** A citation, leading to the paper on its own site when the source gives a link. */
-function Citation({ text, url }: { text: string; url?: string | null }) {
-  if (!url) return <>{text}</>;
-  return (
-    <a href={url} target="_blank" rel="noreferrer noopener">
-      {text}
-    </a>
-  );
-}
-
 function SetAsideWords({ reason }: { reason: SetAside }) {
   const { words, why } = setAsideReason(reason);
   return (
@@ -198,7 +193,10 @@ function ClaimList({ claims, kind }: { claims: Assertion[]; kind: AttributeGroup
         const ref = cited(c);
         return (
           <li key={i} className={c.set_aside ? "is-aside" : undefined}>
-            <span className="claim-list__val">{kind === "disposition" ? c.value : fmtExact(c.value)}</span>
+            <span className="claim-list__val">
+              {kind === "disposition" ? c.value : fmtExact(c.value)}
+              {hasMargin(c) ? <span className="margin"> {fmtMargin(c)}</span> : null}
+            </span>
             <span className="claim-list__who">
               {c.qualifier ? <span className="qual">{kindWord(c.qualifier)}</span> : null}
               {ref ? <Citation text={ref} url={c.source_url} /> : null}
@@ -237,7 +235,11 @@ function Claim({ claim, group }: { claim: SourceClaim; group: AttributeGroup }) 
 function AttributeRow({ group, method }: { group: AttributeGroup; method?: string | null }) {
   const claims = summarize(group.assertions);
   const unit = unitLabel(group.unit);
-  const notes = group.attribute === "period_days" ? periodNotes(group.assertions, group.resolved) : [];
+  const notes = [
+    ...(group.attribute === "period_days" ? periodNotes(group.assertions, group.resolved) : []),
+    tensionNote(group.tension),
+  ].filter((note) => note !== null);
+  const margin = resolvedMargin(group);
   return (
     // the roles say what the elements already are: on a phone the row is laid out as a grid, and
     // some browsers then stop telling a screen reader that it is one (theme.css)
@@ -258,9 +260,13 @@ function AttributeRow({ group, method }: { group: AttributeGroup; method?: strin
               value={group.resolved}
               qualifier={group.resolved_qualifier}
             />
+          ) : group.kind === "disposition" && group.resolved ? (
+            // in the words of the claims beside it: "False positive", not FALSE_POSITIVE
+            dispositionMeta(group.resolved).label
           ) : (
             fmtValue(group.resolved)
           )}
+          {margin ? <span className="margin"> {margin}</span> : null}
         </span>
       </td>
       <td role="cell" className={`claims__said${group.conflict ? " is-conflict" : ""}`}>
@@ -279,6 +285,21 @@ function AttributeRow({ group, method }: { group: AttributeGroup; method?: strin
         </div>
       </td>
     </tr>
+  );
+}
+
+/** What the codes in the table stand for, for the sources it quotes. In words on the page: a phone
+    shows no tooltip, and paper none either. */
+export function SourceKey({ attributes }: { attributes: AttributeGroup[] }) {
+  const sources = new Set(attributes.flatMap((g) => g.assertions.map((a) => a.source)));
+  return (
+    <ul className="source-key">
+      {[...sources].sort().map((s) => (
+        <li key={s}>
+          <SourceBadge source={s} /> {sourceName(s)}
+        </li>
+      ))}
+    </ul>
   );
 }
 

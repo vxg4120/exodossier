@@ -40,14 +40,16 @@ vi.mock("../views/FollowUp", async () => {
 let host: HTMLDivElement;
 let root: Root;
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
-const open = async () => {
-  await act(async () => root.render(<MemoryRouter><App /></MemoryRouter>));
+const open = async (at = "/") => {
+  window.history.replaceState(null, "", at); // the tour looks at the browser's address
+  await act(async () => root.render(<MemoryRouter initialEntries={[at]}><App /></MemoryRouter>));
   await vi.dynamicImportSettled();
   await pass(0);
 };
 const popovers = () => [...document.querySelectorAll(".driver-popover")];
 /** The step on screen, as in "3 / 6", or null when no tour is open. */
 const step = () => document.querySelector(".driver-popover-progress-text")?.textContent ?? null;
+const title = () => document.querySelector(".driver-popover-title")?.textContent;
 const click = async (selector: string) => {
   await act(async () => document.querySelector<HTMLElement>(selector)!.click());
   await pass(600); // one step moves to the next in 400 ms
@@ -108,6 +110,67 @@ describe("the tour and the page it points at", () => {
     expect(popovers()).toHaveLength(1);
     expect(step()).toBe("1 / 6");
     expect(document.querySelectorAll(".driver-overlay")).toHaveLength(1);
+  });
+});
+
+describe("the tour started from another page", () => {
+  it("leaves out the two steps about the Overview's panels", async () => {
+    await open("/target/4728");
+    await click(help);
+    expect([step(), title()]).toEqual(["1 / 4", "Welcome to ExoDossier"]);
+    await click(next);
+    expect([step(), title()]).toEqual(["2 / 4", "Where to go"]);
+    await click(next);
+    expect([step(), title()]).toEqual(["3 / 4", "Follow-up"]);
+  });
+});
+
+describe("the tour on a phone", () => {
+  /* jsdom has no layout: the strip of views is 390px wide and each of its nine links 100px, and
+     to scroll one of its parts into view is to scroll the strip. */
+  const PHONE = 390;
+  const strip = () => host.querySelector<HTMLElement>(".rail")!;
+  const place = (el: Element): [left: number, width: number] => {
+    if (el.matches(".rail__nav")) return [-strip().scrollLeft, 900];
+    if (!el.matches(".navlink")) return [0, PHONE];
+    return [[...el.parentElement!.children].indexOf(el) * 100 - strip().scrollLeft, 100];
+  };
+  /** The views whose whole name is on the screen. */
+  const inSight = () =>
+    [...strip().querySelectorAll(".navlink")]
+      .filter((link) => place(link)[0] >= 0 && place(link)[0] + 100 <= PHONE)
+      .map((link) => link.querySelector(".navlink__name")!.textContent);
+
+  beforeEach(() => {
+    window.matchMedia = (() => ({ matches: true })) as unknown as typeof window.matchMedia;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const [left, width] = place(this);
+      return { x: left, y: 0, left, right: left + width, top: 0, bottom: 48, width, height: 48 } as DOMRect;
+    });
+    Element.prototype.scrollIntoView = function () {
+      const [left, width] = place(this);
+      if (this.closest(".rail__nav")) strip().scrollLeft += left + width / 2 - PHONE / 2;
+    };
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("shows the views it tells about, and at its end the one that is open", async () => {
+    localStorage.setItem("exo_tour_done", "1");
+    await open();
+    await click(help);
+    for (const nth of [2, 3, 4]) {
+      await click(next);
+      expect(step()).toBe(`${nth} / 6`);
+    }
+    expect(title()).toBe("Where to go");
+    expect(inSight()).toEqual(["Overview", "Search", "Conflicts"]);
+    await click(next);
+    expect(title()).toBe("Follow-up");
+    expect(inSight()).toEqual(["Light curves", "Follow-up", "Famous planets"]);
+    await click(next);
+    await click(next);
+    expect(step()).toBeNull();
+    expect(inSight()).toEqual(["Overview", "Search", "Conflicts"]);
   });
 });
 

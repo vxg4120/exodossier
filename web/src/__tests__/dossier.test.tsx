@@ -5,8 +5,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { StaticRouter } from "react-router-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import papersJson from "../api/fixtures/papers.json";
 import targets from "../api/fixtures/targets.json";
-import type { Assertion, AttributeGroup, TargetDetail } from "../api/types";
+import type { Assertion, AttributeGroup, LatestPapers, TargetDetail } from "../api/types";
 import { archiveLinks } from "../lib/archives";
 import { TargetCard } from "../views/Target";
 
@@ -51,6 +52,79 @@ describe("the badge beside a planet's verdict", () => {
   });
 });
 
+describe("the names under a planet's own", () => {
+  const lines = (detail: TargetDetail) =>
+    [...page(detail).querySelectorAll(".idhead__host")].map((n) => n.textContent);
+  const named = (owner: "candidate" | "star", ...names: string[]) =>
+    names.map((id_value) => ({ id_type: "proper_name", id_value, source: "nea", confidence: 1, owner }));
+
+  it("are what it and its star are called outside the catalogs", () => {
+    const plain = planet("TRAPPIST-1 b");
+    const detail = {
+      ...plain,
+      identifiers: [...plain.identifiers, ...named("candidate", "Lippershey", "Lipperhey"), ...named("star", "Lich")],
+    };
+    expect(lines(detail).slice(0, 2)).toEqual([
+      "also called Lipperhey or Lippershey",
+      "host TRAPPIST-1, also called Lich · TIC 278892590",
+    ]);
+    expect(lines(plain)[0]).toBe("host TRAPPIST-1 · TIC 278892590");
+  });
+});
+
+describe("what new papers changed about a planet", () => {
+  const papers = papersJson as LatestPapers;
+  const of = (name: string): LatestPapers => ({
+    ...papers,
+    changed: papers.changed.filter((r) => r.name === name),
+    first: papers.first.filter((r) => r.name === name),
+    new: papers.new.filter((r) => r.name === name),
+  });
+  const plain = planet("TRAPPIST-1 b");
+  const panel = (new_papers?: LatestPapers | null) =>
+    [...page({ ...plain, new_papers }).querySelectorAll(".panel")].find(
+      (p) => p.querySelector(".panel__title")!.textContent === "New papers",
+    );
+  const text = (e: Element) => e.textContent!.replaceAll("\u00a0", " ");
+
+  it("stands above what every source says, with the numbers it is about", () => {
+    const shown = panel(of("pi Men d"))!;
+    expect(shown.nextElementSibling!.querySelector(".panel__title")!.textContent).toBe("Who says what");
+    expect([...shown.querySelectorAll("td")].map(text)).toEqual([
+      "Orbital period (d)",
+      "120.3 +0.11 −0.098Harada et al. 2025",
+      "123.1 ± 0.2Larsen et al. 2026",
+      "+2.3%",
+      "12.1",
+      "Nov 19",
+    ]);
+    expect(text(shown.querySelector(".conflict-headline")!)).toBe(
+      "“Before” is the number of the most recent earlier paper that gives one. What every source says is below. " +
+        "What new papers changed on other planets",
+    );
+  });
+
+  it("names the papers that brought a new one, and the day", () => {
+    const line = (p: LatestPapers) => text(panel(p)!.querySelector(".conflict-headline")!);
+    const debut = of("TOI-789 b");
+    expect(line(debut)).toBe(
+      "A new planet: NASA’s archive has had it since October 8, from Pagés Navarrete 2026 and Collier et al. 2026. " +
+        "What new papers changed on other planets",
+    );
+    const corrected = { ...debut.new[0], released: "2025-11-01", corrected: true, also: [] };
+    expect(line({ ...debut, new: [corrected] })).toContain(
+      "NASA’s archive had it by November 1, 2025, from Pagés Navarrete 2026.",
+    );
+    const head = (p: LatestPapers) => text(panel(p)!.querySelector(".panel__meta")!);
+    expect(head(debut)).toBe("released since September 19");
+    expect(head({ ...debut, as_of: "2027-01-14" })).toBe("released since September 19, 2026");
+  });
+
+  it("is left out when there is nothing to say, and by an API from before it", () => {
+    expect([panel(null), panel(undefined)]).toEqual([undefined, undefined]);
+  });
+});
+
 describe("what the verdict leaves out", () => {
   it("says that NASA has dropped a planet its Kepler table still confirms", () => {
     expect(notes(planet("Kepler-854 b"))).toEqual([
@@ -68,6 +142,34 @@ describe("what the verdict leaves out", () => {
     expect(notes(planet("TRAPPIST-1 b"))).toEqual([]);
     expect(notes({ ...planet("Kepler-854 b"), not_in_planet_tables: undefined })).toEqual([]);
   });
+});
+
+it("counts the others in the system by their verdicts, and the ones without", () => {
+  const pair = planet("Kepler-404 b");
+  const sibling = { ...pair.sibling_candidates[0], candidate_id: 1, name: "TOI 1.01", disposition: null };
+  const meta = page({ ...pair, sibling_candidates: [...pair.sibling_candidates, sibling] });
+  expect([...meta.querySelectorAll(".panel__meta")].pop()!.textContent).toBe(
+    "1 confirmed · 1 false positive · 1 without a verdict",
+  );
+});
+
+it("says under the table what the codes of its sources stand for", () => {
+  const key = (detail: TargetDetail) =>
+    [...page(detail).querySelectorAll(".source-key li")].map((li) => li.textContent);
+  expect(key(by(planet("Kepler-1999 b"), "koi", "ps"))).toEqual([
+    "koi Kepler KOI table",
+    "ps NASA Archive, per publication",
+  ]);
+  const badges = [...page(planet("Kepler-1999 b")).querySelectorAll(".claims .badge--src")];
+  expect(badges.length).toBeGreaterThan(0);
+  for (const b of badges) expect(b.getAttribute("title")).not.toContain(b.textContent!);
+});
+
+it("calls a confirmed planet's own names a planet's, and a candidate's a candidate's", () => {
+  const owners = (name: string) =>
+    new Set([...page(planet(name)).querySelectorAll(".idpair__owner")].map((o) => o.textContent));
+  expect(owners("TRAPPIST-1 b")).toEqual(new Set(["planet", "star"]));
+  expect(owners("TOI 2183.01")).toEqual(new Set(["candidate", "star"]));
 });
 
 describe("the same signal on another star", () => {
@@ -148,6 +250,61 @@ describe("a planet found by microlensing", () => {
   });
 });
 
+describe("the figures at the top", () => {
+  const figures = (detail: TargetDetail) =>
+    Object.fromEntries(
+      [...page(detail).querySelectorAll(".kv__item")].map((item) => [
+        item.querySelector(".kv__k")!.textContent,
+        item.querySelector(".kv__v")!.textContent!.replaceAll("\u00a0", " "),
+      ]),
+    );
+
+  it("say how far off each can be, as the table below does", () => {
+    expect(figures(planet("55 Cnc e"))).toMatchObject({
+      "Period (d)": "0.7365", // good to more digits than are printed
+      "Radius (R⊕)": "1.875 ± 0.029",
+      "Mass (M⊕)": "7.99 +0.32 −0.33",
+      "Host Teff (K)": "5,172 ± 18",
+    });
+  });
+
+  it("put what kind of number it is behind the margin", () => {
+    const { candidate, attributes, ...rest } = planet("55 Cnc e");
+    const atLeast = {
+      ...rest,
+      candidate: { ...candidate, qualifiers: { planet_mass_me: "msini" as const } },
+      attributes: attributes.map((g) =>
+        g.attribute === "planet_mass_me"
+          ? { ...g, resolved_qualifier: "msini" as const, assertions: g.assertions.map((a) => ({ ...a, qualifier: "msini" as const })) }
+          : g,
+      ),
+    };
+    expect(figures(atLeast)["Mass (M⊕)"]).toBe("7.99 +0.32 −0.33 minimum");
+  });
+
+  it("stand alone where no margin was published", () => {
+    const { attributes, ...rest } = planet("55 Cnc e");
+    const bare = attributes.map((g) => ({
+      ...g,
+      assertions: g.assertions.map((a) => ({ ...a, err_plus: null, err_minus: null })),
+    }));
+    expect(figures({ ...rest, attributes: bare })["Radius (R⊕)"]).toBe("1.875");
+    expect(page({ ...rest, attributes: bare }).textContent).not.toContain("The margin after ±");
+  });
+
+  // it was explained only where two sources disagree and both have margins
+  it("are explained wherever one stands, and the σ where there is one", () => {
+    const { attributes, ...rest } = planet("55 Cnc e");
+    const agreed = attributes.map((g) => ({ ...g, conflict: false, tension: null }));
+    const text = page({ ...rest, attributes: agreed }).textContent;
+    expect(text).toContain("The margin after ± is how far off a value probably is");
+    expect(text).not.toContain("σ weighs");
+    expect(page({ ...rest, attributes }).textContent).toContain(
+      "σ weighs the gap between two values against both their margins, and from 3σ on the margins do not explain it.",
+    );
+  });
+});
+
 describe("how far a planet is from its star", () => {
   const apart: AttributeGroup = {
     attribute: "semi_major_axis_au",
@@ -200,7 +357,7 @@ describe("a planet's page as a whole", () => {
   });
 
   it("shows the key only above a table that has a drawing", () => {
-    expect(page(planet("TRAPPIST-1 b")).querySelectorAll(".strip-key")).toHaveLength(3);
+    expect(page(planet("TRAPPIST-1 b")).querySelectorAll(".claims-bar .strip-key")).toHaveLength(3);
     expect(page(planet("TOI 2183.01")).querySelectorAll(".strip, .strip-key")).toHaveLength(0);
   });
 

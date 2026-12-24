@@ -9,12 +9,13 @@ import { RouteMeta } from "./components/RouteMeta";
 import { SourceBadge } from "./components/SourceBadge";
 import { Loading } from "./components/States";
 import { endTour, maybeAutoStartTour, startTour } from "./lib/tour";
-import { revealFocus } from "./lib/revealFocus";
+import { revealFocus, revealView } from "./lib/revealFocus";
 
 const Overview = lazy(() => import("./views/Overview").then((m) => ({ default: m.Overview })));
 const Search = lazy(() => import("./views/Search").then((m) => ({ default: m.Search })));
 const Target = lazy(() => import("./views/Target").then((m) => ({ default: m.Target })));
 const Conflicts = lazy(() => import("./views/Conflicts").then((m) => ({ default: m.Conflicts })));
+const Papers = lazy(() => import("./views/Papers").then((m) => ({ default: m.Papers })));
 const Lightcurves = lazy(() =>
   import("./views/Lightcurves").then((m) => ({ default: m.Lightcurves })),
 );
@@ -28,11 +29,12 @@ const NAV = [
   { to: "/", idx: "00", name: "Overview", end: true },
   { to: "/search", idx: "01", name: "Search", end: false },
   { to: "/conflicts", idx: "02", name: "Conflicts", end: false },
-  { to: "/lightcurves", idx: "03", name: "Light curves", end: false },
-  { to: "/followup", idx: "04", name: "Follow-up", end: false },
-  { to: "/planets", idx: "05", name: "Famous planets", end: false },
-  { to: "/roman", idx: "06", name: "Roman telescope", end: false },
-  { to: "/about", idx: "07", name: "About", end: false },
+  { to: "/papers", idx: "03", name: "New papers", end: false },
+  { to: "/lightcurves", idx: "04", name: "Light curves", end: false },
+  { to: "/followup", idx: "05", name: "Follow-up", end: false },
+  { to: "/planets", idx: "06", name: "Famous planets", end: false },
+  { to: "/roman", idx: "07", name: "Roman telescope", end: false },
+  { to: "/about", idx: "08", name: "About", end: false },
 ];
 
 function Clock() {
@@ -82,6 +84,7 @@ export default function App() {
   useRouteScroll();
   useEffect(() => maybeAutoStartTour(), []);
   useEffect(() => revealFocus(), []);
+  useLayoutEffect(() => revealView(), [location.pathname]);
 
   return (
     <div className="app">
@@ -146,6 +149,7 @@ export default function App() {
             <Route path="/search" element={<Search />} />
             <Route path="/target/:id" element={<Target />} />
             <Route path="/conflicts" element={<Conflicts />} />
+            <Route path="/papers" element={<Papers />} />
             <Route path="/lightcurves" element={<Lightcurves />} />
             <Route path="/followup" element={<FollowUp />} />
             <Route path="/planets" element={<Planets />} />

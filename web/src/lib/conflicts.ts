@@ -8,7 +8,9 @@ export interface ConflictTab {
   tabLabel: string;
   cardLabel: string;
   cardSub: string;
+  /** what the list holds, and what helps to read it */
   headline: string;
+  more: string;
   statsKey: keyof Stats["conflicts"];
   /** what one row is, and what several are */
   row: [one: string, many: string];
@@ -26,10 +28,12 @@ export const CONFLICT_TABS: ConflictTab[] = [
     statsKey: "disposition",
     headline:
       "Candidates that the catalogs judge differently: a planet (confirmed or known), " +
-      "controversial, ambiguous, a candidate or a false positive. The dramatic kind, a FALSE " +
-      "POSITIVE in one catalog and a CONFIRMED or KNOWN PLANET in another, is listed first. Most " +
-      "of the rest are planets that NASA's tables confirm and a candidate list still has as a " +
-      "candidate. Disagreements are data, not errors; this surfaces them, it does not adjudicate.",
+      "controversial, ambiguous, a candidate or a false positive.",
+    more:
+      "The dramatic kind, a FALSE POSITIVE in one catalog and a CONFIRMED or KNOWN PLANET in " +
+      "another, is listed first. Most of the rest are planets that NASA's tables confirm and a " +
+      "candidate list still has as a candidate. Disagreements are data, not errors; this surfaces " +
+      "them, it does not adjudicate.",
     row: ["candidate", "candidates"],
   },
   {
@@ -39,8 +43,9 @@ export const CONFLICT_TABS: ConflictTab[] = [
     cardSub: "can turn rocky into sub-Neptune",
     statsKey: "radius",
     headline:
-      "The same planet, its radius more than 10% apart between sources, the widest gap first. At " +
-      "the top are fits that went wrong in automatic catalogs: one gives Kepler-444 e, half the " +
+      "The same planet, its radius more than 10% apart between sources, the widest gap first.",
+    more:
+      "At the top are fits that went wrong in automatic catalogs: one gives Kepler-444 e, half the " +
       "size of Earth, 86.5 Earth radii. Often the gap is the star's: a transit measures the planet " +
       "against its star, and the sources give the star different sizes.",
     row: ["planet", "planets"],
@@ -53,11 +58,12 @@ export const CONFLICT_TABS: ConflictTab[] = [
     cardSub: "can point a telescope at the wrong night",
     statsKey: "period",
     headline:
-      "The same planet, its orbital period more than 1% apart between sources, the widest gap " +
-      "first. A wrong period points a telescope at the wrong night. Where the longest is a whole " +
-      "number of the shortest, the row says so (8 times): TESS lists such a multiple when it saw " +
-      "too few transits to tell. Most of the others take years to go round their star, and a " +
-      "later paper that had watched for longer gave another period.",
+      "The same planet, its orbital period more than 1% apart between sources, the widest gap first.",
+    more:
+      "A wrong period points a telescope at the wrong night. Where the longest is a whole number " +
+      "of the shortest, the row says so (8 times): TESS lists such a multiple when it saw too few " +
+      "transits to tell. Most of the others take years to go round their star, and a later paper " +
+      "that had watched for longer gave another period.",
     row: ["planet", "planets"],
     unit: "days",
   },
@@ -68,10 +74,14 @@ export const CONFLICT_TABS: ConflictTab[] = [
     cardSub: "can flip the habitable zone",
     statsKey: "teff",
     headline:
-      "Host stars whose effective temperature disagrees by more than 5% across catalogs. Kane 2014: " +
-      "a ~5% Teff error shifts the habitable-zone boundary ~10%, so HZ membership can depend on which " +
-      "catalog you trust. The 5,780 K that the TESS lists give a star nobody measured does not count. " +
-      "Each row deep-links to a planet of that host.",
+      "The same host star, its effective temperature (Teff) more than 5% apart between sources, the " +
+      "widest gap first.",
+    more:
+      "The temperature sets where the star's habitable zone lies: 5% on it moves the edge of the " +
+      "zone by about 10% (Kane 2014), so a planet can be inside it by one catalog and outside it " +
+      "by another. The 5,780 K that the TESS lists fill in for a star they have no temperature for " +
+      "does not count. " +
+      "Each row opens a planet of that star.",
     row: ["host star", "host stars"],
     unit: "K",
   },

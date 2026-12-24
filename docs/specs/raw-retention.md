@@ -61,8 +61,12 @@ that no nightly reader reads. This applies the policy that has bounded the satel
   July 15 first pull), each month's first OK run is a point on its confirmed-list series and the
   start of its "this month" window, and the newest run is compared with the one before it on the
   morning of the 1st. So it depends on the monthly keepers and on at least two recent runs. Since
-  2026-12-22 it also takes the new planets' release dates from the newest OK run of `raw_ps`. The
-  web app and `mcp/` read none of them. No view and no foreign key depends on a raw table.
+  2026-12-22 it also takes the new planets' release dates from the newest OK run of `raw_ps`.
+  `GET /api/papers` (`api/papers.py`, with its MCP tool) reads the papers of the run that the graph
+  was built from, and takes from every kept copy of `raw_ps` when a paper or a planet was first
+  there: NASA dates an entry that it corrects anew, and without the copy of the first of a month a
+  paper of last spring would be news. The web app reads none of them. No view and no foreign key
+  depends on a raw table.
 - space `deploy/nightly-refresh.sh`: `exo_prune_snapshots` runs
   `python scripts/prune_snapshots.py --apply` in the `exo-api` container, as the last exo
   step, after every reader of tonight's runs. `scripts/` is baked into the image, so the image

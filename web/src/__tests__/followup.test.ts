@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   afterSettingsChange,
   defaultSite,
-  fromField,
+  farAhead,
   skyLine,
-  toField,
   type PassState,
 } from "../views/FollowUp";
 import { cannedForecast, SITES, type PassesResponse } from "../api/twoskies";
+import { fromField, readQuestion, toField, writeQuestion } from "../lib/forecast";
 
 const idle: PassState = { loading: false, data: null, error: null, stale: false };
 const data = { passes: [], n_found: 0, truncated: false } as unknown as PassesResponse;
@@ -52,6 +52,42 @@ describe("the form's defaults", () => {
   });
 });
 
+/** The address asks the question that the form holds, so a forecast can be kept and sent. */
+describe("the address of a forecast", () => {
+  const read = (query: string) => readQuestion(new URLSearchParams(query));
+
+  it("asks what was asked, to the last setting", () => {
+    const q = { ...read("ra=97.0957&dec=-65.5785&name=TOI-700&conflict=1"), site: "paranal", start: "2026-12-23T04:40", minutes: 120, within: 2 };
+    const address = writeQuestion({ ...q, target: q.target! }).toString();
+    expect(address).toBe(
+      "ra=97.0957&dec=-65.5785&name=TOI-700&conflict=1&site=paranal&start=2026-12-23T04%3A40&minutes=120&within=2",
+    );
+    expect(read(address)).toEqual(q);
+    expect(q.target).toMatchObject({ ...TOI_700, has_conflict: true });
+  });
+
+  it.each([
+    "",
+    "ra=&dec=",
+    "ra=300.18", // half a place in the sky, and Number(null) is 0
+    "ra=999&dec=22",
+    "ra=300&dec=-91",
+    "ra=abc&dec=1",
+  ])("has no target in %j", (query) => {
+    expect(read(query).target).toBeNull();
+  });
+
+  it("falls back to the form's own defaults for what it gets wrong", () => {
+    const plain = { site: null, start: null, minutes: 60, within: 5 };
+    expect(read("")).toEqual({ target: null, ...plain });
+    const impossible = ["2026-02-30T19:30", "2026-12-23T24:00"]; // a browser reads them as the next day
+    for (const start of ["yesterday", "2026-13-45T99:99", "2026-12-23", "2026-12-23T04:40:00Z", ...impossible]) {
+      expect(read(`site=mars&start=${start}&minutes=61&within=`), start).toMatchObject(plain);
+    }
+    expect(read("ra=0&dec=0").target).toMatchObject({ ra_deg: 0, dec_deg: 0, host: "Selected candidate" });
+  });
+});
+
 /** The line under the form before a forecast: is the chosen start any good, and if not, when is
     the next one that is. */
 describe("skyLine before a forecast", () => {
@@ -62,7 +98,7 @@ describe("skyLine before a forecast", () => {
   });
 
   it("names daylight, twilight and a target that is down, with the next dark window", () => {
-    const later = "HD 189733 is next up in the dark on 2026-12-23 from 01:25 UTC.";
+    const later = "HD 189733 is next up in the dark on 2026-12-23 from 01:25 to 02:40 UTC.";
     const next = at("2026-12-23T01:25Z");
     expect(skyLine(HD_189733, kitt, at("2026-12-22T21:00Z"), 60, null)).toEqual({
       text: `At this start it is daytime at Kitt Peak: the Sun is 30° up. ${later}`,
@@ -75,7 +111,7 @@ describe("skyLine before a forecast", () => {
     expect(skyLine(HD_189733, kitt, at("2026-12-23T08:00Z"), 60, null)).toEqual({
       text:
         "At this start HD 189733 is below the horizon at Kitt Peak. " +
-        "It is next up in the dark on 2026-12-24 from 01:30 UTC.",
+        "It is next up in the dark on 2026-12-24 from 01:30 to 02:35 UTC.",
       next: at("2026-12-24T01:30Z"),
     });
   });
@@ -91,6 +127,23 @@ describe("skyLine before a forecast", () => {
     const now = at("2026-12-22T18:00Z");
     expect(skyLine(HD_189733, kitt, start, 60, null, now).next).toBe(at("2026-12-23T01:25Z"));
     expect(skyLine(HD_189733, kitt, start, 60, null).next).toBe(at("2026-12-24T01:30Z"));
+  });
+
+  it("says that a window is over, and offers the next one from today", () => {
+    // a forecast of 14 December that was kept, opened on the 22nd
+    const now = at("2026-12-22T19:59Z");
+    const k2 = { host: "K2-18", ra_deg: 172.560141, dec_deg: 7.5878315 };
+    const down = skyLine(k2, kitt, at("2026-12-14T05:26Z"), 60, null, now);
+    expect(down.text).toMatch(
+      /^This window is over\. At this start K2-18 is below the horizon at Kitt Peak\. It is next up in the dark on 2026-12-23 from /,
+    );
+    const up = skyLine(CNC_55, kitt, at("2026-12-14T06:30Z"), 60, null, now);
+    expect(up.text).toMatch(
+      /^This window is over\. At this start 55 Cnc is \d+° up at Kitt Peak and the sky is dark\. 55 Cnc is next up in the dark on 2026-12-23 from /,
+    );
+    for (const line of [down, up]) expect(line.next).toBeGreaterThan(now);
+    // while it lasts it is not over
+    expect(skyLine(CNC_55, kitt, at("2026-12-23T05:26Z"), 60, null, at("2026-12-23T06:25Z")).next).toBeUndefined();
   });
 
   it("sends a target that never rises to an observatory where it does", () => {
@@ -115,6 +168,23 @@ describe("skyLine before a forecast", () => {
   });
 });
 
+/** The next dark window of a target can be months away, and one press asks for its forecast. */
+describe("farAhead", () => {
+  const now = Date.parse("2026-12-22T18:00:00Z");
+  it("says what a forecast of a far night is good for", () => {
+    expect(farAhead(Date.parse("2027-03-19T09:05:00Z"), now)).toBe(
+      "This window is 87 days off, so the forecast shows roughly how many satellites cross, not " +
+        "which ones or when. Run it again shortly before.",
+    );
+  });
+  it("says nothing of a night within a week, of one that is over, or without a start", () => {
+    for (const start of ["2026-12-22T21:00:00Z", "2026-12-29T22:00:00Z", "2026-06-01T22:00:00Z", ""]) {
+      expect(farAhead(Date.parse(start), now)).toBeNull();
+    }
+    expect(farAhead(Date.parse("2026-12-30T22:00:00Z"), now)).toContain("8 days off");
+  });
+});
+
 /** ... and after one: what can leave a streak, and what becomes of the rest. */
 describe("skyLine after a forecast", () => {
   const run = (datetime: string, over: Partial<PassesResponse> = {}) => {
@@ -128,7 +198,7 @@ describe("skyLine after a forecast", () => {
       text:
         "It is daytime at Kitt Peak for this whole window: the Sun is 30° up at the start and 23° up " +
         "at the end. Nothing can leave a streak then. " +
-        "HD 189733 is next up in the dark on 2026-12-23 from 01:25 UTC.",
+        "HD 189733 is next up in the dark on 2026-12-23 from 01:25 to 02:40 UTC.",
       next: at("2026-12-23T01:25Z"),
     });
   });
@@ -136,14 +206,14 @@ describe("skyLine after a forecast", () => {
   it("says when the sky is only bright, or dark for a part of the window", () => {
     // sunset is in this window, its first dark minute is not
     expect(run("2026-12-23T00:10:00Z").text).toMatch(
-      /^The sky at Kitt Peak does not get dark in this window: the Sun is 2° up at the start and 9° below the horizon at the end\./,
+      /^The sky at Kitt Peak does not get dark in this window: the Sun is 2° up at the start and 9° below the horizon at the end\. The forecast counts a streak only when the Sun is more than 12° down\. HD/,
     );
     const dusk = run("2026-12-23T00:40:00Z", { n_found: 6, n_streaks: 2 });
     expect(dusk.text).toBe(
       "The sky at Kitt Peak is dark for only part of this window, 01:25 to 01:40 UTC. " +
         "2 of the 6 satellites that come within 5° of HD 189733 can leave a streak. " +
         "The other 4 cross in the Earth's shadow or while the sky is bright. " +
-        "HD 189733 is next up in the dark on 2026-12-23 from 01:25 UTC.",
+        "HD 189733 is next up in the dark on 2026-12-23 from 01:25 to 02:40 UTC.",
     );
     expect(dusk.next).toBe(at("2026-12-23T01:25Z"));
   });

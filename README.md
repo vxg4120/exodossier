@@ -41,6 +41,9 @@ TOI, KOI cumulative), on July 15, 2026:
 - **Planet radius**: planets whose radius differs by more than 10% between sources. A transit
   measures the planet against its star, so often the gap is the star's. The widest are fits that
   went wrong in automatic catalogs.
+- **How sure each gap is**: every claim keeps the margin its source gives it, and the lists say how
+  many sigma the two values are apart that the margins explain least. In NASA's own tables of
+  December 22, 2026 that was 3 or more for one planet in seven on the radius list.
 
 The site has today's counts (`/conflicts`, `/api/stats`). The first report, of July 15, 2026,
 counted 3,274 (3 dramatic) and 3,614 by a wider rule, so its figures do not compare with them:
@@ -78,28 +81,40 @@ copy disagrees.
   candidate queue, the conflict corpus and the dramatic cases, then the graph under the hood.
 - **Search (`/search`)** — find a planet by its name, its host's name or a TIC, TOI, CTOI, KOI or
   KIC number, however it is written: `Kepler-452b`, `TOI-700.02`, `51 Pegasi b` (the rules are in
-  `api/spellings.py`, and the same ones open `/target/…` and answer the MCP tools).
+  `api/spellings.py`, and the same ones open `/target/…` and answer the MCP tools). The planets and
+  stars with a name of their own are found by it too: `Poltergeist` is PSR B1257+12 c.
+  `scripts/collect_proper_names.py` reads those names from NASA's archive into
+  `identity/proper_names.json`; run it again when the IAU has named more.
 - **Target (`/target/:id`)** — one candidate and its host: the identifier crosswalk with links to
   the archives' own pages, what every source asserts about each attribute (the who-says-what table:
-  each value with its paper, the claims drawn on one axis, all of it as a CSV file), and where they
-  disagree. Any spelling opens it, and the page then takes the planet's own address.
+  each value with its paper, the claims drawn on one axis, all of it as a CSV file), where they
+  disagree, and how each number moved from paper to paper. Any spelling opens it, and the page then
+  takes the planet's own address.
 - **Conflicts (`/conflicts`)** — the browsable corpus: disposition, planet-radius, orbital-period and
   host Teff disagreements, every row linking to the target. A field finds a planet or a host in a
-  list, and the rows it leaves can be downloaded as CSV.
+  list, and the rows it leaves can be downloaded as CSV. A box narrows a list to the gaps that the
+  published margins do not explain.
+- **New papers (`/papers`)** — what the papers that NASA's archive took in over the last three
+  months say of the planets: the numbers they changed, beside the paper before, the first ones they
+  gave, and the planets they added. A planet's own page has its part of the list. The rule is at the
+  head of `api/papers.py`.
+- **Famous planets (`/planets`)** — the planets people search for by name and what each archive
+  says about them, and every planet that has a name of its own.
 - **Light curves (`/lightcurves`)** — the pipeline's transit-recovery results, graded against the
   catalog period.
 - **Follow-up (`/followup`)** — for a candidate you want to confirm from the ground, which tracked
   satellites cross its line of sight during your observing window, which of them are in sunlight
   and can leave a streak, and when the target is next up in a dark sky (joins the hosts to the
-  satellite graph; illustrative, not operational).
+  satellite graph; illustrative, not operational). The address holds the forecast, so an observer
+  can send it on.
 - **Roman telescope (`/roman`)** — which of the catalogued stars the Nancy Grace Roman Space Telescope
   has already imaged, from its public files at MAST, and the planets it discovers as the Archive
   lists them (spec: [`docs/specs/roman.md`](docs/specs/roman.md)).
 - **About (`/about`)** — what the conflicts mean, how they are computed, and whose data it is.
 
 Endpoints: `/api/health`, `/api/stats`, `/api/stories`, `/api/search?q=`, `/api/target/{id}`,
-`/api/conflicts?type=disposition|radius|period|teff&q&dramatic&limit&offset`,
-`/api/conflicts.csv?type&q&dramatic`, `/api/attribution`,
+`/api/conflicts?type=disposition|radius|period|teff&q&dramatic&min_sigma&limit&offset`,
+`/api/conflicts.csv?type&q&dramatic&min_sigma`, `/api/papers`, `/api/attribution`,
 `/api/lightcurves/*`, `/api/twoskies/*`, `/api/roman`, `/api/roman/sky`,
 `/api/roman/targets?kind&limit&offset`, `/api/target/{id}/roman`. Every row that names a planet
 carries `preferred_id`, the identifier to link by: the nightly rebuild numbers the candidates again,
@@ -109,7 +124,7 @@ sections plus every named planet (confirmed, known or controversial) and every p
 recorded conflict, at its one canonical address; a sitemap index over `/sitemap-N.xml` past 45,000
 URLs), and each
 `/target/:id` is served with the planet's own title, description, canonical and JSON-LD. The
-MCP server in [`mcp/`](mcp/README.md) exposes the same graph to agents as eight read-only tools.
+MCP server in [`mcp/`](mcp/README.md) exposes the same graph to agents as nine read-only tools.
 
 CI (`.github/workflows/ci.yml`) runs ruff and the network-free unit tests, a Postgres 16 job that
 migrates the schema and runs the full suite (tests marked `graph` need a built catalog and skip on
@@ -119,8 +134,10 @@ server runs.
 
 The image brings the database up to date before it serves (`python scripts/migrate.py --wait 60`),
 so `docker compose up -d --build` is the whole deploy. The first nightly refresh after it fills any
-new tables. A database that cannot be migrated does not keep the site down: it is served anyway,
-most pages fail until the schema is there, and the container tries again every five minutes.
+new tables, and pulls an Archive table again, however recent its last pull is, when the new version
+asks for more of its columns. A database that cannot be migrated does not keep the site down: it is
+served anyway, most pages fail until the schema is there, and the container tries again every five
+minutes.
 `/api/health` does not look at the database, so after a deploy check that
 `docker compose logs exo-api | grep '!!'` prints nothing.
 

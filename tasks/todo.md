@@ -259,8 +259,10 @@ closed port all passed; `pnpm build` clean.
       outlines in 463 s (two errors of MAST's own on the way, each cured by the second attempt),
       then the rebuild.
 - [ ] After the first deploy: `docker compose logs exo-api | grep '!!'` prints nothing.
-- [ ] Should a value outside a published limit count as a disagreement? TOI-2796 b shows 15.08 Earth
-      radii against "more than 17.26", TOI-3807 b 10.09 against "more than 18.49".
+- [ ] Should a value outside a published limit count as a disagreement? TOI-2796 b has 15.08 Earth
+      radii in the TESS list against "more than 17.26" in its paper, TOI-3807 b 10.09 against "more
+      than 18.49". (Twelve planets opened with the value that the limit in NASA's composite table
+      rules out, Kepler-323 b with 684 Earth masses; they open with the limit now.)
 - [ ] Should `/api/health` name a missing migration? It never looks at the database today.
 
 # A share card per planet, 2026-12-22 (docs/specs/share-cards.md)
@@ -383,3 +385,155 @@ made in groups and reviewed again. The findings are named by their numbers in th
 - [ ] K above stays open: the lowest candidate_id still owns a name that two records share.
 - [ ] After the deploy, open a few saved numeric addresses and one spelling such as
       /target/Kepler-452b in production.
+
+# The merge and the first night, rehearsed, 2026-12-22
+
+- [x] The whole deploy on a copy of the evening before it: the image's start command, the pages on the
+      migrated graph, the first night, a second one, one with the Archive's rows in another order
+      (the same graph, to the last id), one without a network, a rebuild killed half way, a deploy
+      while the old release held the tables, the old release put back on the new database, and an
+      open tab of each version on the other's API. No page failed but those the README names.
+- [x] Four things came out of it and are repaired. The list of temperatures took 14 s until the first
+      rebuild. A filtered list ran into its time limit while that rebuild was running. The evening
+      refresh took the morning's pull for fresh, though it lacked the columns this version asks for,
+      so /roman would have counted no microlensing planet until the next morning. And every deploy
+      met an open tab with "Catalog fault" on the first page it had not shown before.
+- [ ] After the first nightly, /roman counts about 296 planets found by microlensing. If it says 0,
+      the pull of NASA's composite table failed: run `scripts/ingest_all.py` and
+      `scripts/build_graph.py` again in the container.
+- [x] Is a community member's "candidate" a second opinion about a planet? Of the 473 verdict rows
+      that the live data of 2026-12-22 give, 274 rest on ExoFOP's community list alone: 201 are
+      planets for everybody else (HAT-P-25 b, Kepler-12 b, HD 110067 b), and 72 the TESS working
+      group has ruled out or calls ambiguous. No: 298 of that list's 299 entries among the live
+      site's rows say "candidate", which is the report itself. It stays on the page and does not
+      count once any list says more (`community_report` in `identity/disagree.py`), which leaves 199
+      rows, and 197 once two KOIs no longer share a planet. Before the deploy the site says 3,437,
+      so the number falls once.
+
+# What a first-time visitor found on the merged version, 2026-12-22
+
+- [x] Every page was opened at 390, 768, 1024 and 1440 px by somebody who had never seen the site.
+      Twenty commits came of it: values that NASA's own limit rules out no longer open a page, a
+      star's planets come before its false positives in the search, the source codes are explained,
+      the follow-up page opens with the forecast, an unknown planet gets a way on, and the tour
+      points at what it tells about.
+- [x] Compared with NASA's own tables of that day: all 6,488 planets open under their name and lead
+      with its composite value for period, orbit, temperature, star and distance. Mass, radius and
+      log g differ only where NASA gives a limit and a measured value fits it.
+- [ ] After the first nightly in production, open Kepler-323 b: it should say "< 3.9" Earth masses.
+      The corrected values, the joined twins and the new counts come with that rebuild, not with the
+      deploy.
+- [ ] TESS names are written "TOI-4462.01" in two places and "TOI 7858.01" in titles, pages and
+      addresses. The literature has the hyphen; names, shared links and the sitemap would change.
+- [x] "WD 1856 b", "PSR B1257 12 b" and "BD 20 2457" were found only with their plus sign. A blank
+      between two numbers, or after BD, is now also read as one (api/spellings.py). Migration 0012's
+      columns stay as they are: they keep the sign, which tells BD+08 from BD-08.
+- [x] On a phone the caveats stood before the forecast form as a screen of text. Each now folds out from
+      its point, and the form begins 580 px higher. A conflict list still begins 780 px down.
+- [ ] On a slow phone line (1.6 Mbit/s) the page stays black for about 1.8 s, although its text has
+      been served: it is hidden on purpose until the script runs.
+
+# After the follow-up, 2026-12-22
+
+- [x] A planet's page draws its numbers paper by paper, by the year each paper came out
+      (`web/src/components/PaperYears.tsx`): 3,392 of the 6,488 planets have at least one value with
+      papers of three different years. The period of 55 Cnc e shows best what it is for.
+- [x] A forecast on /followup writes its settings into the address, so it can be kept and sent. Whoever
+      opens it gets the same question, asked of the newest element sets.
+- [x] The names of the IAU's three campaigns: `identity/proper_names.json`, read from NASA by
+      `scripts/collect_proper_names.py`. They find their planets, stand on their pages and in a list
+      on /planets, and join nothing. They appear with the first rebuild after the deploy.
+- [x] Icons for phones, bookmarks and link previews, and a manifest.
+- [x] Pages keep their place while they load: the shift on a slow phone line was 0.304 on a planet's
+      page and is 0.000.
+- [x] Three independent reviews of these, for the server, for the web and as a first-time visitor.
+      They came to 16 findings, four of them made by two reviewers, and all are repaired: Back to a
+      forecast's address showed another planet's forecast, "pro" filtered a list down to every named
+      planet, "KOI" opened XO-4 b, whose star is Koit, a dot stood at another paper's year, and a
+      night that was over was called the next one.
+- [ ] Run `scripts/collect_proper_names.py` again when the IAU has named more worlds.
+- [x] The values are kept without their uncertainties, so no picture can show error bars. NASA's tables
+      give them (`…err1`, `…err2`); `source_assertion` would need two more columns. (See the section
+      after this one.)
+- [ ] A page or feed of what each night changed: new planets, verdicts that turned, disagreements that
+      came and went. The graph is rebuilt every night and keeps no yesterday to compare with.
+
+# Error bars, 2026-12-22
+
+- [x] Every claim keeps how far off its source says it can be (migration 0013, `err_plus` and
+      `err_minus`), from NASA's tables and from ExoFOP. The pages show it beside the value, at the
+      resolved value, as a line through the dot in both charts, in the claims CSV and in the API.
+- [x] A disagreement about a number says how many sigma the two values are apart that the margins
+      explain least (`tension` in `identity/disagree.py`, the same rule in SQL and in Python, checked
+      against each other on every planet). It changes nothing about what counts as a disagreement.
+      `min_sigma` on `/api/conflicts`, its CSV and the MCP tool, and a switch above the three lists.
+- [x] With NASA's tables of 2026-12-22, and without ExoFOP's: 445 of 2,996 radius gaps are 3 sigma or
+      more, 159 of 371 period gaps and 120 of 768 temperature gaps. 268, 21 and 47 have no two values
+      with margins that are too far apart.
+- [x] Two reviews, one of the numbers and one as a first-time visitor. The numbers held: no difference
+      in any margin, and the same sigma for 8,523 conflicts by a second program. Repaired since:
+      a note no longer turns one side of a margin into a "±" ("0.89 ± 69" for +69 −0.15), so
+      `tension` gives both sides of both; a list names the two values its sigma is about where they are
+      not the ends of the range (1,200 rows of 3,799); "10,170 ± 0.63" shows no margin finer than the
+      number; lines of one year no longer fall on each other in Paper by paper (1,998 to 16); and the
+      charts leave room for the usual line, so half as many run out of the picture (41,043 to 20,919
+      of 176,562), with an arrow at each end that still does.
+- [ ] The margins arrive with the first nightly after the deploy, which asks NASA for its tables again
+      because the last pull lacks the new columns. Until then the column says a dash and the switch
+      leaves an empty list.
+- [ ] ExoFOP was not reachable while this was written, so the names of its error columns come from its
+      export as it was known before ("... err" and "... Error" are both read). After that nightly look
+      at a TESS candidate that only ExoFOP lists: its radius should have a margin.
+
+# New papers, 2026-12-22
+
+- [x] What new papers changed, on a page of its own (`/papers`, `GET /api/papers`, MCP `new_papers`)
+  and in short on the landing page. The site showed the newest value of a planet, and not that it was
+  news: the mass of K2-105 b went from 15.4 to 5.0 Earth masses in November and no page said so. In the
+  three months to 2026-12-17 new papers moved 70 numbers of 48 planets by 1% or more, five of them
+  further than the margins explain (the period of pi Men d by 12 sigma), and brought 11 first masses and
+  124 planets. The rule, at the head of `api/papers.py`: a paper is news on the first day on which the
+  archive had it for that planet, and its numbers are set beside those of the latest-published earlier
+  paper of the same kind. A paper older than that one is no news, and a minimum mass is only set beside
+  a minimum mass.
+- [x] A planet's own page has its part of the list, above what every source says (`new_papers` in
+  `GET /api/target`, out of the memory of `/api/papers`, so no page waits for it).
+- [x] On a phone such a table stands in blocks, each cell under its name (`DataTable`, `phoneBlocks`): in
+  a line that scrolls sideways the new number was past the edge, and of the new planets only a column of
+  dashes was in sight.
+- The days of release come with the first pull that asks for them (`releasedate`, asked since
+  2026-12-22). Until then the page says so and the landing page leaves the panel out.
+- [x] Two reviews again. The numbers one rebuilt the three lists with a program of its own and found no
+  difference, and then where the rule itself misleads: NASA dates an entry anew when it corrects it, so
+  HD 114082 b of 2022 would have been a new planet (the kept copies of `raw_ps` now know better, and
+  such a row says "by Nov 1"); the first real mass of a planet whose minimum mass was known was in no
+  list (HD 65216 b and c); a paper on a microlensing planet gives several solutions and the page named
+  one (it now says "one of 4 solutions, 66.74 to 988.4"); a second paper of the same day vanished; and
+  "new papers" were sometimes five years old (the row now has the month). The visitor could not find
+  the five steps that the headline counts (a box and the sentence itself now lead to them), stood at the
+  foot of the next page after "Next" on a phone (`Pager` now shows the first row, here and on the
+  conflict lists, and Back still returns to the old place), and found the new planets' table cut at
+  1,024 px (margins and names of papers now wrap).
+- [x] Two fresh readers checked those repairs. The three lists, the part of each of the 172 planets, and
+  the pages at six sizes held. Repaired since: NASA replaces the reference of an entry when its preprint
+  comes out in a journal, and one that it dated anew at the same time was news again, as if no copy had
+  it (it now takes over the days of the entry whose place it took, by authors and year); when the paper
+  that confirmed a known planet was gone, the numbers of the next one were in no list (they are first
+  numbers); "Largest change in percent first" did not go by percent; and from January on the landing
+  page would have said "since July 15" of a day in the year before.
+- [x] Firefox 162 and WebKitGTK 2.52, which is Safari's engine, for the first time: all pages at 1,280 and
+  390 px show the same text as Chromium, without a script error or a sideways scroll, and searching,
+  filters, paging, Back, the tour, the fold-outs and a forecast work. A real phone is still to be tried.
+- [x] A phone's keyboard lay over the results of a search, and its "Search" key did nothing: it puts the
+  keyboard away now, on both search fields. The conflict lists begin 140 to 155 px higher on a phone: the
+  introduction is two plain sentences, and the text over each list folds behind its first one.
+- [x] A second review by another session, of what the pages say. All sixteen points were checked against the code
+  and NASA's tables. A bug: the month of a preprint becomes that of the journal, and when that was later
+  than the month of the paper set beside it, a step that had been listed was gone without a word
+  (papers now go by the first month known for them). Wrong words: "another list has since said more" of
+  planets known before TESS; the 5,780 K "of a star nobody measured", though papers have a temperature
+  for TRAPPIST-1; "a number that no paper gave before", though a paper can repeat one that the archive
+  left out (the mass of HIP 67522 b); and σ as "how many margins apart", though with two equal margins
+  3σ is a gap of 4.2. New words: a forecast more than a week ahead says that it cannot name the
+  satellites; twilight is told apart from day; the ± is explained wherever one stands; and About says
+  how often 3σ comes up by chance when many papers are compared (2 in 100 with five, 8 in 100 with ten).

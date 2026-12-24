@@ -13,7 +13,7 @@
       "pattern": "/",
       "end": true,
       "title": "ExoDossier · Exoplanet Conflict Explorer",
-      "description": "What changed across the retained archive snapshots: the confirmed list's growth, the new planets and who found them, TESS follow-up verdicts, the candidate queue and the conflict corpus."
+      "description": "New exoplanets and whose observations found them, which TESS candidates were confirmed or ruled out, and where the archives disagree about the same planet."
     },
     {
       "pattern": "/search",
@@ -32,6 +32,12 @@
       "end": true,
       "title": "Conflicts · ExoDossier",
       "description": "This page lists the candidates and host stars whose sources disagree on disposition, on planet radius by more than 10 percent, on orbital period by more than 1 percent, or on host temperature by more than 5 percent, as ExoFOP, the NASA TOI table, the Kepler KOI table and the Archive's per-publication and composite tables describe them."
+    },
+    {
+      "pattern": "/papers",
+      "end": true,
+      "title": "What new papers changed about known exoplanets · ExoDossier",
+      "description": "The exoplanet papers that NASA's archive took in over the last three months: which known planets got a new mass, radius or period, how far that is from the number before, and which planets are new."
     },
     {
       "pattern": "/planets",

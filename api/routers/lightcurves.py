@@ -58,20 +58,21 @@ router = APIRouter(tags=["lightcurves"])
 COHORTS: dict[str, dict[str, str]] = {
     "gold_planet": {
         "label": "Known planets",
-        "description": "TOIs that TFOPWG lists as confirmed (CP) or known (KP) planets: the answer "
-        "key the recovery is graded against.",
+        "description": "TOIs that the TESS follow-up working group (TFOPWG) lists as confirmed or "
+        "known planets: the answer key the recovery is graded against.",
     },
     "gold_fp": {
         "label": "Known false positives",
-        "description": "TOIs that TFOPWG lists as false positives (FP) or false alarms (FA). "
-        "Finding a transit-like signal here is expected; recovery is not what rejects them.",
+        "description": "TOIs that the TESS follow-up working group (TFOPWG) lists as false "
+        "positives or false alarms. Finding a transit-like signal here is expected; recovery is "
+        "not what rejects them.",
     },
     "discovery": {
         "label": "Discovery slice",
         "description": "Long-period (P ≥ 30 d) and single-transit TOIs that were planet candidates "
         "in ExoFOP's TOI list of July 15, 2026, which is the periodic search's blind spot. Where "
-        "TFOPWG has changed a disposition since then, the TFOPWG column shows the current one too. "
-        "A signal here is worth a closer look, not a planet.",
+        "the TESS follow-up working group (TFOPWG) has changed a disposition since then, the last "
+        "column shows the current one too. A signal here is worth a closer look, not a planet.",
     },
 }
 
@@ -248,7 +249,7 @@ def _load(db: psycopg.Connection, cohort: str | None = None) -> list[dict[str, A
                 "target_id": t["target_id"],
                 # None when the TOI no longer resolves in the current graph: render, don't link.
                 "candidate_id": t["resolved_candidate_id"],
-                "name": t["name"] or f"TOI-{t['toi']}",
+                "name": t["name"] or f"TOI {t['toi']}",
                 "host": t["host"],
                 "tic_id": str(t["tic_id"]),
                 "toi": t["toi"],
@@ -342,7 +343,8 @@ def lightcurve_summary(db: psycopg.Connection) -> dict[str, Any]:
             "snr_min": SNR_MIN,
             "statement": (
                 f"A recovery is a BLS or TLS period within {PERIOD_TOL:.0%} of the catalog "
-                f"period, or a harmonic of it, at SNR ≥ {SNR_MIN:g}."
+                f"period, or a harmonic of it, at a signal-to-noise ratio (SNR) of {SNR_MIN:g} "
+                "or more."
             ),
         },
         "verdicts": VERDICTS,

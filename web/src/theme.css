@@ -658,6 +658,8 @@ button {
 .table-wrap {
   overflow-x: auto;
   width: 100%;
+  /* a page that the pager turns to begins under the top bar (DataTable, Pager) */
+  scroll-margin-top: calc(var(--topbar-h) + 10px);
   /* scroll-edge cues, CSS only: the two "local" covers ride with the content
      and hide the two "scroll" shades once an edge is reached, so a shade shows
      only on a side that has more table behind it. Tables sit on --surface. */
@@ -699,6 +701,22 @@ button {
 }
 .dtable tbody td .mono-hi {
   color: var(--ink);
+}
+.dtable--blocks tbody td:not(:first-child) {
+  /* where the table is narrow, a margin goes under its number and a paper's name over two lines,
+     not the last columns past the edge */
+  white-space: normal;
+}
+.dtable--blocks .margin {
+  /* ... and "+0.0000098 −0.0000012" in two */
+  white-space: normal;
+}
+@media (min-width: 721px) {
+  .paper-cell {
+    /* "Gaia Collaboration" in one line, where the browser would make three out of the name */
+    display: inline-block;
+    min-width: 18ch;
+  }
 }
 .dtable tbody tr:hover {
   background: var(--surface-2);
@@ -760,6 +778,9 @@ button {
 }
 .pager__spacer {
   flex: 1;
+}
+.pager .btn {
+  white-space: nowrap; /* beside a long line on a phone the line wraps, not "Prev" */
 }
 .btn {
   padding: 4px 10px;
@@ -829,7 +850,8 @@ button {
 }
 .conflict-row {
   display: grid;
-  grid-template-columns: minmax(64px, max-content) 1fr auto;
+  /* each row is a grid of its own: the column holds four digits, or the labels do not line up */
+  grid-template-columns: minmax(74px, max-content) 1fr auto;
   align-items: center;
   gap: 12px;
   padding: 12px 2px;
@@ -1029,6 +1051,20 @@ button {
 .planets__archives {
   flex-wrap: nowrap;
 }
+.named {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  columns: 220px;
+  column-gap: 24px;
+}
+.named li {
+  break-inside: avoid;
+  padding: 5px 0;
+}
+.named .hint {
+  display: block;
+}
 
 /* =============================================================================
    Search + results
@@ -1142,7 +1178,9 @@ button {
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  /* the line that says who found the planet can fill its column to the end, and 16px on it read on
+     into the first figure's label */
+  gap: 16px 32px;
   padding: 16px;
   border: 1px solid var(--rule-2);
   background: linear-gradient(180deg, var(--surface-2), var(--surface));
@@ -1205,6 +1243,9 @@ button {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
+.kv__v .qual {
+  white-space: nowrap; /* "light-" ended a line on a phone, and "years" stood alone on the next */
+}
 
 /* crosswalk grouped by source */
 .crosswalk-src {
@@ -1236,7 +1277,7 @@ button {
 }
 .idpair__val {
   color: var(--ink);
-  word-break: break-all;
+  overflow-wrap: anywhere; /* at a blank first: a Gaia number was cut in two behind its catalog */
 }
 .idpair__owner {
   color: var(--ink-faint);
@@ -1325,6 +1366,19 @@ button {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
+/* ± beside a value, in whatever table: quieter than the number and never cut in two */
+.margin {
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+.claims__resolved .margin {
+  /* under it, where the column needs no more room than the number did */
+  display: block;
+}
+/* for a sign that means something else as a capital, in a heading that is set in capitals */
+.as-is {
+  text-transform: none;
+}
 .claims__unit {
   color: var(--ink-faint);
   font-size: var(--fs-xs);
@@ -1362,14 +1416,19 @@ button {
   letter-spacing: 0.03em;
 }
 .claim__ref,
-.claim__more {
+.claim__more,
+.cell-cite {
   font-size: var(--fs-xs);
   color: var(--ink-faint);
+}
+.claim__ref,
+.claim__more {
   max-width: 60ch;
 }
 /* the citation, and the line that names several of them and opens the whole list */
 .claim__ref,
-.claim__more summary {
+.claim__more summary,
+.cell-cite {
   font-style: italic;
 }
 .claim__more summary {
@@ -1381,7 +1440,8 @@ button {
   color: var(--ink-dim);
 }
 .claim__ref a,
-.claim-list a {
+.claim-list a,
+.cell-cite a {
   /* a link, not a label, told apart without a pointer: as in the colophon */
   color: var(--ink-dim);
   text-decoration: underline dotted;
@@ -1389,7 +1449,8 @@ button {
   text-underline-offset: 3px;
 }
 .claim__ref a:hover,
-.claim-list a:hover {
+.claim-list a:hover,
+.cell-cite a:hover {
   color: var(--signal);
 }
 /* the citations stand in one column, wherever their values end */
@@ -1479,6 +1540,16 @@ button {
 .strip__dot.is-aside {
   opacity: 0.55;
 }
+/* how far off a value can be, by its source: a thin line through its dot, and an arrow where the
+   picture has no room for the end of it */
+.chart-margin {
+  fill: none;
+  stroke: color-mix(in srgb, var(--dot) 62%, transparent);
+  stroke-width: 1.5;
+}
+.chart-margin.is-aside {
+  opacity: 0.55;
+}
 .strip__resolved {
   stroke: var(--ink);
   stroke-width: 1;
@@ -1489,6 +1560,55 @@ button {
   gap: 7px;
   font-size: var(--fs-xs);
   color: var(--ink-dim);
+}
+
+/* a planet's numbers by the year of the paper (components/PaperYears): small pictures of one
+   series each, so the dots take the accent and not a source's color */
+.paper-years__lede {
+  margin: 0 0 10px;
+}
+.paper-years__key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-bottom: 14px;
+}
+.paper-years,
+.paper-years__key {
+  --dot: var(--signal);
+}
+.paper-years {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 18px 28px;
+}
+.paper-years__one {
+  margin: 0;
+  min-width: 0;
+}
+.paper-years__one figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin-bottom: 4px;
+}
+
+/* under the claims table: its source codes in words */
+.source-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin: 0;
+  padding: 12px 14px 0;
+  border-top: 1px solid var(--rule);
+  list-style: none;
+  font-size: var(--fs-xs);
+  color: var(--ink-dim);
+}
+.source-key .badge {
+  margin-right: 4px;
 }
 
 /* assert-line lists (siblings) */
@@ -1767,6 +1887,15 @@ button {
   .tabs .tab:last-child {
     margin-right: 32px;
   }
+  /* and over the figures in the top bar, which run into the clock below about 1010px: the last one
+     in sight was cut flush there */
+  .topbar__tele {
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
+  }
+  .tele:last-child {
+    padding-right: 36px;
+  }
 }
 @media (max-width: 900px) {
   .app {
@@ -1886,6 +2015,9 @@ button {
   .claims tbody td {
     border-bottom: none;
   }
+  .claims__resolved .margin {
+    text-align: right;
+  }
   .claims__resolved::before {
     content: "resolved ";
     color: var(--ink-faint);
@@ -1901,6 +2033,72 @@ button {
   .claims__said:not(.is-conflict) {
     /* a tinted cell keeps its edge clear of what it holds */
     padding-top: 0;
+  }
+  /* a table whose rows stand as blocks (DataTable, phoneBlocks), two cells side by side: in a line
+     that scrolls sideways a planet's new number stood past the phone's edge. The columns' names go
+     out of sight, as above, and each cell has its own. */
+  .table-wrap {
+    /* the top bar has a second row */
+    scroll-margin-top: calc(var(--topbar-h) + 44px);
+  }
+  .dtable--blocks,
+  .dtable--blocks tbody {
+    display: block;
+  }
+  .dtable--blocks thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .dtable--blocks tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px 14px;
+    padding: 12px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .table-wrap .dtable--blocks tbody tr td {
+    position: static;
+    max-width: none;
+    padding: 0;
+    border: none;
+    box-shadow: none;
+    background: none;
+    text-align: left;
+    white-space: normal;
+  }
+  .dtable--blocks td[data-label]::before {
+    display: block;
+    content: attr(data-label) " ";
+    /* the column's name is read aloud already */
+    content: attr(data-label) " " / "";
+    color: var(--ink-faint);
+    font-size: var(--fs-xs);
+  }
+  /* the short ones on one line with their value, and the day beside the planet */
+  .dtable--blocks td:is([data-col="released"], [data-col="change"], [data-col="sigma"])::before {
+    display: inline;
+  }
+  .dtable--blocks td:is([data-col="planet"], [data-col="released"]) {
+    grid-row: 1;
+  }
+  .dtable--blocks td:is([data-col="paper"], [data-col="first"]) {
+    grid-column: 1 / -1;
+  }
+  .table-wrap .dtable--blocks tbody tr td:has(> .dash) {
+    /* no such number. Out of sight and still a cell: with one less, a screen reader would read the
+       next one under the wrong name */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .story .dtable--blocks tbody tr {
+    /* in a panel with a margin of its own */
+    padding-inline: 0;
   }
   /* panel head: meta drops to its own line instead of squeezing the title */
   .panel__head {
@@ -1948,19 +2146,12 @@ button {
     min-width: 0;
     min-height: 32px;
     border-top: 1px solid var(--rule);
-    /* right-edge fade: the strip scrolls, and says so */
-    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
-    mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
   }
   .tele {
     flex-direction: row;
     align-items: center;
     justify-content: flex-start;
     gap: 6px;
-  }
-  .tele:last-child {
-    /* room to scroll the last chip out from under the fade */
-    padding-right: 36px;
   }
   /* by-source chips stay on one line: wrapped, the off-screen "Who says what" column made
      every conflicts row 150-180px tall for a reason the visitor could not see. The planets of an
@@ -2040,14 +2231,18 @@ button {
   /* a citation, and the line that opens a list of them, likewise: the box grows and nothing
      moves. In the open list the links push the lines apart. */
   .claim__more summary,
-  .claim__ref a {
+  .claim__ref a,
+  .cell-cite a {
     padding: 10px 0;
     margin: -10px 0;
   }
-  .claim__ref a {
+  .claim__ref a,
+  .cell-cite a {
     display: inline-block;
   }
-  .claim-list a {
+  .claim-list a,
+  .ts-caveat summary,
+  .conflict-headline summary {
     padding: 10px 0;
   }
   /* the cell truncates with an ellipsis, which cannot shorten an atomic inline: the link
@@ -2218,6 +2413,16 @@ button {
   color: var(--ink-dim);
   margin: 3px 0;
   line-height: 1.5;
+}
+/* on a phone each caveat folds out from its point, as does the text over a list (components/Fold) */
+.ts-caveat li:has(> details) {
+  margin-left: -16px;
+  list-style: none;
+}
+.ts-caveat summary,
+.conflict-headline summary {
+  padding: 5px 0;
+  cursor: pointer;
 }
 .ts-lede {
   font-size: var(--fs-sm);
@@ -2720,6 +2925,9 @@ button {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.story-bars__label .muted {
+  white-space: nowrap; /* "Super-Earth 1.25 to" broke before its "2" */
+}
 .story-bars__track {
   display: block;
   height: 10px;
@@ -2979,6 +3187,11 @@ button {
 }
 .colophon .num {
   color: var(--ink-faint);
+}
+/* While something still loads, the page is short, so the colophon would stand in the middle of the
+   screen until what comes pushes it off. It keeps its place unseen until then. */
+main:has(.state--loading) > .colophon {
+  visibility: hidden;
 }
 
 /* =============================================================================
@@ -3273,6 +3486,7 @@ button {
   .assert-line,
   .colophon,
   .sky,
+  .paper-years__one,
   svg {
     break-inside: avoid;
   }

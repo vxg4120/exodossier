@@ -5,17 +5,20 @@ Every rule is planted next to the case it must not swallow: a claim that does no
 page with the reason, and a real dispute stays a dispute.
 """
 
+import html
 import json
 import pathlib
 import random
 from collections import defaultdict
+from decimal import Decimal
 
 import pytest
 from psycopg.rows import dict_row
 
 from api import entity_head, queries, roman
 from identity import assertions, build, resolve
-from tests.archive_rows import land, paper
+from identity.disagree import Claim, tension
+from tests.archive_rows import CALCULATED, land, paper
 
 DOE, ROE = paper("Doe et al. 2027"), paper("Roe et al. 2028")
 HOST = {"hostname": "Test-1", "tic_id": "TIC 990000001", "ra": "10", "dec": "20"}
@@ -23,6 +26,7 @@ PLANET = {**HOST, "pl_name": "Test-1 b", "pl_orbper": "4"}
 CONFIRMED = {**PLANET, "soltype": "Published Confirmed", "default_flag": "1", "pl_refname": DOE}
 TOI = {"toi": "9001.01", "tid": "990000001", "ra": "10", "dec": "20", "pl_orbper": "4"}
 KOI = {"kepoi_name": "K09001.01", "kepid": "9900001", "ra": "10", "dec": "20", "koi_period": "4"}
+CTOI = {"CTOI": "990000001.01", "TIC ID": "990000001", "Period (days)": "4"}
 
 
 @pytest.fixture
@@ -110,6 +114,33 @@ def test_a_planet_that_ps_only_calls_a_candidate_is_a_candidate_to_it(built, wor
     assert _disputed(conn, "disposition")
     assert _said(queries.resolve_target(conn, "Test-1 b"), "disposition") == {
         ("ps", word, None), ("nea_toi", "FP", None)}
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("others, ident", [
+    ({"ps": CONFIRMED}, "Test-1 b"),
+    ({"toi": {**TOI, "tfopwg_disp": "FP"}}, "TOI 9001.01"),
+    ({"toi": {**TOI, "tfopwg_disp": "APC"}}, "TOI 9001.01"),
+], ids=["confirmed", "ruled-out", "ambiguous"])
+def test_a_report_in_the_community_list_is_no_verdict(built, others, ident):
+    """A member of the community reports a signal, and the list calls it a candidate from then on.
+    274 of the 473 disputes on the live site were such a report and what became of it."""
+    conn, _ = built(exofop_ctoi={**CTOI, "User Disposition": "PC"}, **others)
+    assert not _disputed(conn, "disposition", ident)
+    said = _said(queries.resolve_target(conn, ident), "disposition")
+    assert ("exofop_ctoi", "PC", "community_report") in said and len(said) == 2
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("report, tess, disputed", [("PC", "PC", False), ("FP", "PC", True)])
+def test_a_report_counts_while_no_list_says_more(built, report, tess, disputed):
+    """Beside another "candidate" it is no less of one, and a member who rules a signal out has
+    judged it."""
+    conn, _ = built(exofop_ctoi={**CTOI, "User Disposition": report},
+                    toi={**TOI, "tfopwg_disp": tess})
+    assert _disputed(conn, "disposition", "TOI 9001.01") is disputed
+    assert _said(queries.resolve_target(conn, "TOI 9001.01"), "disposition") == {
+        ("exofop_ctoi", report, None), ("nea_toi", tess, None)}
 
 
 @pytest.mark.db
@@ -370,6 +401,93 @@ def test_the_same_dip_listed_on_two_stars_is_pointed_out(built):
     assert queries.resolve_target(conn, "9001.01")["same_signal"] == []
 
 
+# ---- how sure a disagreement is --------------------------------------------------------------
+
+
+def _apart(*claims) -> tuple | None:
+    """(sigma, lower value, higher value) of claims given as (value, up, down, reference), where
+    more than 10% is too far."""
+    found = tension((Claim(Decimal(value), *(m and Decimal(m) for m in (up, down)), ref)
+                     for value, up, down, ref in claims), 0.10)
+    return found and (found.sigma, float(found.low.value), float(found.high.value))
+
+
+@pytest.mark.parametrize(("claims", "expected"), [
+    # 0.2 apart: with margins of 0.02 seven sigma, with margins of 0.2 less than one
+    ([("1.2", "0.02", "0.02", "A"), ("1.4", "0.02", "0.02", "B")], (7.1, 1.2, 1.4)),
+    ([("1.2", "0.2", "0.2", "A"), ("1.4", "0.2", "0.2", "B")], (0.7, 1.2, 1.4)),
+    # the margins that face each other count: up from the lower, down from the higher
+    ([("1.2", "0.03", "9", "A"), ("1.4", "9", "0.04", "B")], (4.0, 1.2, 1.4)),
+    # a margin that is given for one side is meant for both
+    ([("1.2", None, "0.03", "A"), ("1.4", "0.04", None, "B")], (4.0, 1.2, 1.4)),
+    # the lowest and the highest are not the two that fit together least
+    ([("1", "2", "2", "A"), ("2", "0.1", "0.1", "B"), ("3", "0.1", "0.1", "C"),
+      ("9", "8", "8", "D")], (7.1, 2, 3)),
+    # 21.05 and 21.06 are ten sigma apart, and nobody's disagreement
+    ([("21.05", "0.0007", "0.0007", "A"), ("21.06", "0.0007", "0.0007", "B"),
+      ("24", "2", "2", "C")], (1.5, 21.05, 24)),
+    ([("0.9", "0.01", "0.01", "A"), ("1", "0.01", "0.01", "B")], None),
+    # nobody disagrees with themselves, or without a margin
+    ([("1.2", "0.02", "0.02", "A"), ("1.4", "0.02", "0.02", "A")], None),
+    ([("1.2", "0.02", "0.02", "A"), ("1.4", None, None, "B")], None),
+    ([("1.2", "0.02", "0.02", "A")], None),
+    ([], None),
+])
+def test_the_two_claims_that_fit_together_least(claims, expected):
+    assert _apart(*claims) == expected == _apart(*reversed(claims))
+
+
+@pytest.mark.db
+def test_the_list_and_the_page_say_how_far_apart_the_margins_leave_them(built):
+    """In the list, on the page and for an agent. 1.2 and 1.4 with margins of 0.03 and 0.04 to each
+    other's side are four sigma apart; the 2.0 nobody gave a margin is the highest value and in no
+    pair."""
+    radius = {"pl_radeerr1": "0.03", "pl_radeerr2": "-0.05"}
+    conn, _ = built(
+        ps=[{**CONFIRMED, "pl_rade": "1.2", **radius},
+            {**PLANET, "pl_rade": "1.4", "pl_radeerr1": "0.05", "pl_radeerr2": "-0.04",
+             "pl_refname": ROE}],
+        pscomppars={**PLANET, "pl_rade": "1.2", **radius, "pl_rade_reflink": DOE},
+        toi={**TOI, "pl_rade": "2"})
+    apart = {"sigma": 4.0, "low": {"value": 1.2, "err_plus": 0.03, "err_minus": 0.05,
+                                   "by": "Doe et al. 2027"},
+             "high": {"value": 1.4, "err_plus": 0.05, "err_minus": 0.04, "by": "Roe et al. 2028"}}
+    (row,) = queries.list_conflicts(conn, "radius")["rows"]
+    assert (row["min"], row["max"], row["tension"]) == (1.2, 2.0, apart)
+    page = queries.resolve_target(conn, "Test-1 b")
+    group = next(a for a in page["attributes"] if a["attribute"] == "planet_radius_re")
+    assert group["conflict"] and group["tension"] == apart
+    assert {(a["source"], a["value"], a["err_plus"], a["err_minus"])
+            for a in group["assertions"]} == {
+        ("ps", "1.2", 0.03, 0.05), ("ps", "1.4", 0.05, 0.04), ("pscomppars", "1.2", 0.03, 0.05),
+        ("nea_toi", "2", None, None)}
+    (asked,) = queries.target_conflicts(conn, "Test-1 b")["conflicts"]
+    assert asked["tension"] == apart
+
+
+@pytest.mark.db
+def test_what_does_not_count_is_in_no_pair_either(built):
+    """A limit, a value the Archive calculated, a superseded table: neither end of the list's range,
+    and no evidence that two papers are at odds. Nor does what the site does not compare: papers
+    name different transits of a planet, and weigh it by different means."""
+    exact = {"pl_radeerr1": "0.01", "pl_radeerr2": "-0.01", "pl_bmasseerr1": "0.1",
+             "pl_bmasseerr2": "-0.1", "pl_tranmiderr1": "0.001", "pl_tranmiderr2": "-0.001"}
+    conn, _ = built(
+        ps=[{**CONFIRMED, "pl_rade": "1.2", "pl_bmasse": "2", "pl_tranmid": "2459000", **exact},
+            {**PLANET, "pl_rade": "9", "pl_radelim": "1", "pl_refname": ROE, **exact},
+            {**PLANET, "pl_rade": "5", "pl_refname": _edition("Q1-Q12 KOI Table"), **exact}],
+        cumulative={**KOI, "koi_prad": "1.7", "koi_prad_err1": "0.3", "koi_prad_err2": "-0.5"},
+        pscomppars={**PLANET, "pl_rade": "7", "pl_rade_reflink": CALCULATED, "pl_bmasse": "9",
+                    "pl_bmasse_reflink": ROE, "pl_tranmid": "2459004", "pl_tranmid_reflink": ROE,
+                    **exact})
+    groups = {a["attribute"]: a for a in queries.resolve_target(conn, "Test-1 b")["attributes"]}
+    assert groups["planet_radius_re"]["tension"] == {
+        "sigma": 1.0,
+        "low": {"value": 1.2, "err_plus": 0.01, "err_minus": 0.01, "by": "Doe et al. 2027"},
+        "high": {"value": 1.7, "err_plus": 0.3, "err_minus": 0.5, "by": "koi"}}
+    assert groups["planet_mass_me"]["tension"] is groups["epoch_bjd"]["tension"] is None
+
+
 # ---- every planet of the real graph ----------------------------------------------------------
 
 _CHECKED = [a for a, spec in queries.ATTRIBUTES.items()
@@ -400,8 +518,8 @@ def test_the_list_and_the_page_agree_on_every_planet(db_conn, attribute):
     for row in db_conn.execute(
         f"""
         WITH {queries._identity_cte()}
-        SELECT {identity['eid']} AS eid, sa.source, sa.source_ref, sa.value, sa.qualifier,
-               dm.canonical_disposition, {aside} AS set_aside
+        SELECT {identity['eid']} AS eid, sa.source, sa.source_ref, sa.value, sa.err_plus,
+               sa.err_minus, sa.qualifier, dm.canonical_disposition, {aside} AS set_aside
         FROM source_assertion sa
         {identity['join']}
         LEFT JOIN disposition_mapping dm ON sa.attribute = 'disposition'
@@ -413,6 +531,12 @@ def test_the_list_and_the_page_agree_on_every_planet(db_conn, attribute):
     flagged = {eid for eid, rows in claims.items()
                if queries._attribute_conflict(attribute, spec, rows)}
     assert flagged == listed
+
+    if not verdict:  # and how far apart the two least compatible claims are
+        cte = queries._numeric_conflict_cte(level, with_tension=True)
+        for row in db_conn.execute(cte + "SELECT * FROM conflicted", params):
+            in_python = queries._attribute_tension(attribute, spec, claims[row["eid"]])
+            assert in_python == queries._tension_of(row), row["eid"]
 
     chance = random.Random(attribute)
     for eid in [e for some in (listed, claims.keys() - listed)
@@ -426,6 +550,23 @@ def test_the_list_and_the_page_agree_on_every_planet(db_conn, attribute):
 # ---- the catalog the site is built with offline ------------------------------------------------
 
 
+def test_the_method_page_tells_every_threshold():
+    """A planet's page marks a transit depth or a star's radius as disagreeing too, and the About
+    page explained the thresholds of the four lists alone."""
+    # no source gives a parallax
+    thresholds = {a: f"{100 * s['threshold']:g}%" for a, s in queries.ATTRIBUTES.items()
+                  if s.get("threshold") and a != "parallax_mas"}
+    assert thresholds == {
+        "planet_radius_re": "10%", "period_days": "1%", "teff_k": "5%", "depth_ppm": "10%",
+        "duration_hr": "10%", "rstar_rsun": "10%", "logg": "10%", "tmag": "5%", "vmag": "5%"}
+    page = pathlib.Path(__file__).resolve().parents[1] / "web/src/views/About.tsx"
+    text = " ".join(html.unescape(page.read_text().replace("&rsquo;", "'")).split())
+    for told in ("10% for planet radius, 1% for the orbital period, 5% for host effective temp",
+                 "the depth and duration of its transit and the radius and surface gravity (log g) "
+                 "of its star, at 10% each, and the star's TESS and V magnitudes, at 5%"):
+        assert told in text
+
+
 def test_the_offline_catalog_flags_what_the_api_would_flag():
     """VITE_API_MOCK=1 reads the API's answers from files. They hold the claims, so the rule can
     say what each page and each list row must show."""
@@ -437,6 +578,8 @@ def test_the_offline_catalog_flags_what_the_api_would_flag():
             meta = queries.ATTRIBUTES[a["attribute"]]
             flag = queries._attribute_conflict(a["attribute"], meta, a["assertions"])
             assert a["conflict"] == flag, (name, a["attribute"])
+            apart = flag and queries._attribute_tension(a["attribute"], meta, a["assertions"])
+            assert a["tension"] == (apart or None), (name, a["attribute"])
         fought = [a["attribute"] for a in t["attributes"] if a["conflict"]]
         assert t["conflict_attributes"] == fought, name
     for kind, spec in queries.CONFLICT_TYPES.items():

@@ -34,11 +34,14 @@ export function About() {
           </p>
           <p>
             <strong>It surfaces disagreement; it does not adjudicate or confirm.</strong> When a row
-            is marked &ldquo;Resolved,&rdquo; that is the graph&rsquo;s current canonical winner under
-            a precedence policy — not a claim that the other sources are wrong. Confirming a planet is
-            a telescope problem, not a software one, and we never pretend otherwise. Today ExoDossier
-            is a read-only catalog and API, an independent light-curve check on a fixed slice of TOIs,
-            and a tool that shows which satellites cross a candidate&rsquo;s line of sight during a
+            is marked &ldquo;Resolved,&rdquo; that is the value this site shows first: a measured one
+            before an estimate or a limit, then the sources in a fixed order. A limit comes before a
+            measured value only where its source stands earlier in that order and the value lies
+            beyond it.
+            Coming first does not mean that the other sources are wrong. Confirming a planet is a
+            telescope problem, not a software one, and we never pretend otherwise. Today ExoDossier is
+            a read-only catalog and API, an independent light-curve check on a fixed slice of TOIs, and
+            a tool that shows which satellites cross a candidate&rsquo;s line of sight during a
             ground-based follow-up window. The agent tools, an MCP server, are in the open-source
             repository. AI-orchestrated dossiers that weigh the evidence come later, and even then a
             human adjudicates.
@@ -46,7 +49,9 @@ export function About() {
           <p>
             For the exoplanets people search for by name, the{" "}
             <Link to="/planets">famous planets</Link> page lists what each archive says about them
-            side by side, and where the sources disagree. The{" "}
+            side by side, and where the sources disagree. <Link to="/papers">New papers</Link> lists
+            what the last three months changed: the numbers that moved, and the planets that are new.
+            The{" "}
             <Link to="/roman">Roman Space Telescope</Link> page shows which of the catalog&rsquo;s
             stars NASA has imaged with it so far, and how the planets it finds will be added.
           </p>
@@ -70,15 +75,17 @@ export function About() {
             published papers have questioned it. The Archive&rsquo;s per-publication table also
             labels every set of values it holds, many of them as a candidate&rsquo;s. Such a label
             describes the values and not the planet, so it does not count when the same table has a
-            confirmed row for the planet.
+            confirmed row for the planet. ExoFOP&rsquo;s community list holds signals as its members
+            reported them, so a candidate there does not count either where any list says more.
           </p>
           <h3>Numeric conflicts (radius, period, host Teff)</h3>
           <p>
             A numeric attribute is in conflict when at least two <em>distinct sources</em> report
             values whose relative spread, <code>(max − min) / max</code>, exceeds a threshold: 10% for
-            planet radius, 1% for the orbital period, 5% for host effective temperature (Kane 2014 — a
-            ~5% Teff error shifts the habitable-zone boundary ~10%, so HZ membership can flip). A
-            source that holds several publications keeps their full range, but one paper that gives
+            planet radius, 1% for the orbital period, 5% for host effective temperature (Kane 2014: an
+            error of about 5% moves the edges of the habitable zone by about 10%, so a planet near an
+            edge can be in or out). A source that holds several publications keeps their full range,
+            but one paper that gives
             several solutions does not disagree with itself. A transit measures a planet
             against its star, so a new size for the star moves the planet&rsquo;s radius too, and
             often that explains most of the gap. When TESS sees two transits far apart, the time
@@ -92,6 +99,11 @@ export function About() {
             these are shown and labeled for what they are, and none of them counts as a disagreement.
           </p>
           <p>
+            A planet&rsquo;s own page compares more than the lists do: the depth and duration of its
+            transit and the radius and surface gravity (log&nbsp;g) of its star, at 10% each, and
+            the star&rsquo;s TESS and V magnitudes, at 5%.
+          </p>
+          <p>
             Mass, orbit size, host mass and distance are listed with their sources, but not compared.
             For a planet found by microlensing, several published solutions far apart often fit the
             same event, which is one measurement with more than one reading, not two archives at
@@ -99,10 +111,35 @@ export function About() {
           </p>
           <p>
             Three kinds of value are shown and do not count either: one that the Archive copied from
-            a Kepler table it has since replaced, the 5,780&nbsp;K that the TESS lists give a star
-            nobody has measured (the temperature of the Sun), and a planet radius larger than the
-            Sun&rsquo;s, which no planet has.
+            a Kepler table it has since replaced, the 5,780&nbsp;K that the TESS lists fill in for a
+            star they have no temperature for (it is the Sun&rsquo;s), and a planet radius larger
+            than the Sun&rsquo;s, which no planet has.
           </p>
+          <h3>Margins, and how sure a gap is</h3>
+          <p>
+            Most papers and tables also say how far off a value probably is: the true one lies within
+            that margin about two times in three. It stands beside the value, and in the charts as a
+            line through its dot, with an arrow where it goes on beyond the picture. Where values
+            disagree, σ weighs the gap between two of them against their margins: it is the gap,
+            divided by the root of the sum of the squares of the two margins that face each other, so
+            with two equal margins 3σ is a gap of 4.2 of them. Two values can be 1σ or 2σ apart by
+            chance; from 3σ on, the margins do not explain the gap. A page names the
+            pair with the most σ, out of the values by different papers that have margins and are
+            further apart than the threshold above, and each list can be narrowed to the gaps of 3σ
+            or more.
+          </p>
+          <p>
+            This says where to look, and nothing about who is right. It takes the margins as the
+            sources give them, and as independent of each other. Papers that use the same data, or
+            the same model of the star, share some of their error; and a margin holds what a fit
+            could not tell, not what its authors got wrong.
+          </p>
+          <p>
+            Many papers also give chance more to pick from. If all of them measured the same thing,
+            each with an equal and honest margin, the widest gap would still reach 3σ for about 3
+            planets in 1,000 with two values, 2 in 100 with five and 8 in 100 with ten.
+          </p>
+          <h3>The counts</h3>
           <p>
             Counts are recomputed live from the graph, so they drift as the catalogs refresh
             {live ? (

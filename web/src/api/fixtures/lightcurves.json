@@ -21,7 +21,7 @@
   "by_cohort": {
    "gold_planet": {
     "label": "Known planets",
-    "description": "TOIs that TFOPWG lists as confirmed (CP) or known (KP) planets: the answer key the recovery is graded against.",
+    "description": "TOIs that the TESS follow-up working group (TFOPWG) lists as confirmed or known planets: the answer key the recovery is graded against.",
     "targets": 7,
     "processed": 6,
     "by_verdict": {
@@ -33,7 +33,7 @@
    },
    "gold_fp": {
     "label": "Known false positives",
-    "description": "TOIs that TFOPWG lists as false positives (FP) or false alarms (FA). Finding a transit-like signal here is expected; recovery is not what rejects them.",
+    "description": "TOIs that the TESS follow-up working group (TFOPWG) lists as false positives or false alarms. Finding a transit-like signal here is expected; recovery is not what rejects them.",
     "targets": 7,
     "processed": 6,
     "by_verdict": {
@@ -46,7 +46,7 @@
    },
    "discovery": {
     "label": "Discovery slice",
-    "description": "Long-period (P ≥ 30 d) and single-transit TOIs that were planet candidates in ExoFOP's TOI list of July 15, 2026, which is the periodic search's blind spot. Where TFOPWG has changed a disposition since then, the TFOPWG column shows the current one too. A signal here is worth a closer look, not a planet.",
+    "description": "Long-period (P ≥ 30 d) and single-transit TOIs that were planet candidates in ExoFOP's TOI list of July 15, 2026, which is the periodic search's blind spot. Where the TESS follow-up working group (TFOPWG) has changed a disposition since then, the last column shows the current one too. A signal here is worth a closer look, not a planet.",
     "targets": 6,
     "processed": 6,
     "by_verdict": {
@@ -65,7 +65,7 @@
   "rules": {
    "period_tolerance": 0.01,
    "snr_min": 7.0,
-   "statement": "A recovery is a BLS or TLS period within 1% of the catalog period, or a harmonic of it, at SNR ≥ 7."
+   "statement": "A recovery is a BLS or TLS period within 1% of the catalog period, or a harmonic of it, at a signal-to-noise ratio (SNR) of 7 or more."
   },
   "verdicts": {
    "recovered": "Recovered at the catalog period",

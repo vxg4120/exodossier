@@ -10,7 +10,10 @@ Tools (all read-only):
   * search_targets(query)              -> the planets a TIC/TOI/CTOI/KOI/name/host finds
   * resolve_target(id)                 -> identity + full crosswalk + who-says-what + conflict flags
   * target_conflicts(id)               -> just the conflicting attributes for one target
-  * list_conflicts(type, limit, q)     -> a page of the disposition|radius|period|teff conflicts
+  * list_conflicts(type, limit, q)     -> a page of the disposition|radius|period|teff conflicts,
+                                          on request those that the margins do not explain
+  * new_papers(kind, limit)            -> what the papers of the last three months changed, gave
+                                          first, or added to the planets
   * roman_coverage()                   -> what the Roman Space Telescope has imaged of the catalog
   * roman_targets(kind, limit)         -> the catalogued stars it has imaged, most exposures first
   * roman_exposures(id, limit)         -> the public Roman files one target's host star falls in
@@ -41,7 +44,7 @@ import psycopg  # noqa: E402
 from mcp.server.fastmcp import FastMCP  # noqa: E402
 from psycopg.rows import dict_row  # noqa: E402
 
-from api import queries, roman  # noqa: E402
+from api import papers, queries, roman  # noqa: E402
 from common.db import get_conn  # noqa: E402
 
 mcp = FastMCP("exodossier")
@@ -93,9 +96,10 @@ def _bad_page(limit: Any, offset: Any) -> dict[str, Any] | None:
 def search_targets(query: str, limit: int = 25) -> dict[str, Any]:
     """The planets and candidates that a TIC / TOI / CTOI / KOI number, a planet name or a host name
     finds, one row each, exact matches first. Names and numbers are read the way people write them
-    ("Kepler-452b", "TOI-700.01", "KOI-752.01", "51 Pegasi b"). A star finds every candidate it
-    hosts. ``preferred_id`` is the id to keep and to pass on. Returns
-    ``{query, count, results}``."""
+    ("Kepler-452b", "TOI-700.01", "KOI-752.01", "51 Pegasi b", "Poltergeist"). A star finds every
+    candidate it hosts. ``preferred_id`` is the id to keep and to pass on, and ``found_as`` the name
+    that matched when the row shows another; it is the star's when ``found_as_host`` is true.
+    Returns ``{query, count, results}``."""
     if not isinstance(limit, int) or not 1 <= limit <= MAX_LIMIT:
         return _bad_argument("limit", limit, f"an integer from 1 to {MAX_LIMIT}")
     with _ro_db() as db:
@@ -110,11 +114,17 @@ def resolve_target(id: str | int) -> dict[str, Any]:
     table), which attributes disagree across sources, and the resolved/canonical value where the
     graph has one. A claim that says nothing another source could contradict is ``set_aside`` and
     never counts as a disagreement: ``solution_label`` (the Archive's label for one set of values
-    of a planet it lists as confirmed), ``superseded_table`` (copied from a KOI table NASA has
-    replaced), ``tess_default`` (the 5,780 K the TOI lists give a star nobody measured) or
-    ``larger_than_sun`` (a radius no planet has). ``not_in_planet_tables`` is true when only
-    the Kepler KOI table calls it a planet. ``same_signal`` lists the candidates of other stars
-    within 2 arcseconds with the same period, which are probably the same dip listed twice.
+    of a planet it lists as confirmed), ``community_report`` (the "candidate" of ExoFOP's community
+    list, where any list says more), ``superseded_table`` (copied from a KOI table NASA has
+    replaced), ``tess_default`` (the 5,780 K the TOI lists fill in for a star they have no
+    temperature for) or ``larger_than_sun`` (a radius no planet has). ``not_in_planet_tables`` is
+    true when only the Kepler KOI table calls it a planet. ``same_signal`` lists the candidates of
+    other stars within 2 arcseconds with the same period, which are probably the same dip listed
+    twice.
+    A claim's ``err_plus`` and ``err_minus`` are its published margin, how much larger and how much
+    smaller the value can be, null where the source gives none. An attribute's ``tension`` is the
+    two values, by different references, that fit together least and how many ``sigma`` they are
+    apart: from 3 on, the margins do not explain the difference.
     A claim's ``qualifier`` says when it is not a plain measurement: ``calculated``
     (the Archive estimated a radius from the mass, or a mass from the radius), ``msini`` (a minimum
     mass), ``upper_limit`` or ``lower_limit``; such a claim never counts as a disagreement.
@@ -145,7 +155,8 @@ def target_conflicts(id: str | int) -> dict[str, Any]:
 
 @mcp.tool()
 def list_conflicts(
-    type: str = "disposition", limit: int = 25, offset: int = 0, q: str = "", dramatic: bool = False
+    type: str = "disposition", limit: int = 25, offset: int = 0, q: str = "",
+    dramatic: bool = False, min_sigma: float = 0,
 ) -> dict[str, Any]:
     """A page of the browsable conflict corpus. ``type`` is one of disposition | radius | period |
     teff. A disposition conflict is a candidate the catalogs judge differently: CONFIRMED or
@@ -154,10 +165,17 @@ def list_conflicts(
     preferred_id. Returns ``{type, rows, total, limit, offset}``.
     ``q`` keeps the planets and hosts that go by it: any part of a name, or the beginning of a TOI,
     CTOI, KOI, TIC, KIC, HD, HIP or Gaia number. ``dramatic`` keeps the disposition rows where a
-    false positive in one catalog is a confirmed or known planet in another. ``total`` counts the
-    rows these keep and ``unfiltered_total`` the whole list. In a period row, ``times`` is how many
-    of the shortest period the longest is, when every source gives a whole number of the shortest:
-    TESS lists such a multiple when it saw too few transits to tell."""
+    false positive in one catalog is a confirmed or known planet in another. ``min_sigma`` keeps the
+    rows of the other lists whose ``tension`` is at least that. ``tension`` is the two values, by
+    different references, that fit together least, each with its published margin, and how many
+    ``sigma`` they are apart: from 3 on, the margins do not explain the disagreement. They need not
+    be the ends of ``min`` to ``max``; null when no two of the values that are too far apart have
+    margins. ``total`` counts the rows these keep and ``unfiltered_total`` the whole list. In a
+    period row, ``times`` is how many of the shortest period the longest is, when every source gives
+    a whole number of the shortest: TESS lists such a multiple when it saw too few transits to tell.
+    ``resolved_value`` is what the dossier shows first; where ``resolved_qualifier`` calls it a
+    limit, it can lie outside ``min`` to ``max``, which is the range of what the sources
+    measured."""
     if type not in queries.CONFLICT_TYPES:
         return {
             "error": "bad_type",
@@ -169,8 +187,45 @@ def list_conflicts(
         return refused
     if dramatic and type != "disposition":
         return _bad_argument("dramatic", dramatic, "false: only the disposition list has the kind")
+    if not 0 <= min_sigma <= 1000:
+        return _bad_argument("min_sigma", min_sigma, "a number from 0 to 1000")
+    if min_sigma and type == "disposition":
+        return _bad_argument("min_sigma", min_sigma, "0: a verdict has no margin")
     with _ro_db() as db:
-        return queries.list_conflicts(db, type, limit, offset, q, dramatic)
+        return queries.list_conflicts(db, type, limit, offset, q, dramatic, min_sigma)
+
+
+@mcp.tool()
+def new_papers(kind: str = "changed", limit: int = 25, offset: int = 0) -> dict[str, Any]:
+    """What the papers that NASA's Exoplanet Archive took in over three months say of the planets,
+    the newest first. ``kind`` is changed (a number that is 1 % or more away from the one in the
+    latest of the planet's earlier papers, which is ``before``) | first (a number that the archive
+    has from no earlier paper, though this one may have taken it from another; ``minimum`` is what
+    was known of a mass when that was only the least it can be) |
+    new (a planet that no paper confirmed before, with the ``numbers`` of the one that did, and
+    ``also`` the others of that day). The numbers are ``planet_radius_re`` and ``planet_mass_me`` in
+    Earth's and ``period_days``; limits are left out, and a ``qualifier`` of ``msini`` makes a mass
+    a minimum mass. ``solutions`` is null, or says how many different numbers the paper gives and
+    from where to where they go. ``released`` is the day on which the archive had the paper for that
+    planet; when it is ``corrected``, the archive has given the entry a new day since, and it was
+    there by ``released``. ``published`` is the month the paper came out, which can be years before.
+    ``sigma`` is how far apart the two numbers are by their margins, null when one has none: from 3
+    on, the margins do not explain the change. The newer number is not the better one, and the
+    archive may go on showing the other.
+    Returns ``{kind, as_of, since, rows, total, limit, offset}``: the rows are of the papers
+    released from ``since`` to ``as_of``, both null as long as the graph lacks the days."""
+    if kind not in papers.KINDS:
+        return {"error": "bad_kind", "message": f"unknown kind {kind!r}",
+                "valid_kinds": list(papers.KINDS)}
+    refused = _bad_page(limit, offset)
+    if refused:
+        return refused
+    with _ro_db() as db:
+        found = papers.latest_papers(db)
+    rows = found[kind]
+    return {"kind": kind, "as_of": found["as_of"], "since": found["since"],
+            "rows": rows[offset:offset + limit], "total": len(rows), "limit": limit,
+            "offset": offset}
 
 
 @mcp.tool()

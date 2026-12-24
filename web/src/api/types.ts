@@ -38,6 +38,11 @@ export interface SearchResult {
   host: string;
   tic_id: string | null;
   disposition: string | null;
+  /** The name or number that was found, when the row shows it nowhere else: Poltergeist for
+      PSR B1257+12 c. An older API leaves it out. */
+  found_as?: string | null;
+  /** Whether that is a name of the star: Pollux is not what its planet is called. */
+  found_as_host?: boolean;
 }
 
 export interface SearchResponse {
@@ -71,12 +76,36 @@ export interface Assertion {
   qualifier?: Qualifier | null;
   /** null for a claim that counts when the site looks for disagreements. Optional likewise. */
   set_aside?: SetAside | null;
+  /** how much larger and how much smaller the value can be, by its source; null where it gives no
+      margin. Optional likewise. */
+  err_plus?: number | null;
+  err_minus?: number | null;
+}
+
+/** Of the values that disagree, the two that their margins explain least (identity/disagree.py). */
+export interface Tension {
+  /** how many times the margin between them they are apart */
+  sigma: number;
+  low: TensionEnd;
+  high: TensionEnd;
+}
+interface TensionEnd {
+  value: number;
+  err_plus: number | null;
+  err_minus: number | null;
+  /** the paper, or the source when it cites none */
+  by: string;
 }
 
 /** Why a claim is shown and does not count (identity/disagree.py holds the rule): NASA's label for
-    one set of values, a KOI table NASA has replaced, the Sun's temperature that the TESS lists give
-    a star nobody measured, a planet radius larger than the Sun's. */
-export type SetAside = "solution_label" | "superseded_table" | "tess_default" | "larger_than_sun";
+    one set of values, a KOI table NASA has replaced, the Sun's temperature that the TESS lists fill
+    in for a star they have none for, a planet radius larger than the Sun's. */
+export type SetAside =
+  | "solution_label"
+  | "community_report"
+  | "superseded_table"
+  | "tess_default"
+  | "larger_than_sun";
 
 export interface AttributeGroup {
   attribute: string;
@@ -87,6 +116,8 @@ export interface AttributeGroup {
   resolved: string | number | null;
   /** What the resolved number is, when it is not a plain value (see Qualifier). */
   resolved_qualifier?: Qualifier | null;
+  /** null for a group without a conflict, and for one whose values have no margins. */
+  tension?: Tension | null;
   assertions: Assertion[];
 }
 
@@ -128,6 +159,9 @@ export interface RomanCoverage {
 /* The fields marked optional arrived later than the page: served against an older API (or an older
    fixture) it leaves their rows out. */
 export interface TargetDetail {
+  /** What the papers of the last weeks changed about it; null when that is nothing, and left out by
+      an API from before them. */
+  new_papers?: LatestPapers | null;
   candidate: {
     candidate_id: number;
     preferred_id?: string | null;
@@ -190,11 +224,15 @@ export interface ConflictRow {
   dispositions?: string[];
   dramatic?: boolean;
   // numeric rows
-  /** the value the dossier leads with */
+  /** the value the dossier leads with, and what kind of number it is when it is no plain value: a
+      limit can lie outside min to max, which is the range of what the sources measured */
   resolved_value?: number | null;
+  resolved_qualifier?: Qualifier | null;
   min?: number | null;
   max?: number | null;
   spread_pct?: number;
+  /** null when no two of the values that disagree have margins */
+  tension?: Tension | null;
   /** how many of the shortest period the longest is, when every source gives a whole number of it */
   times?: number | null;
   n_sources?: number;
@@ -209,6 +247,8 @@ export interface ConflictFilters {
   q?: string;
   /** only a false positive against a confirmed or known planet (the disposition list) */
   dramatic?: boolean;
+  /** only a tension of at least this many sigma (the lists of numbers) */
+  minSigma?: number;
 }
 
 export interface ConflictsResponse {
@@ -375,6 +415,88 @@ export interface VerdictWindow {
   transitions: VerdictTransition[];
 }
 
+/* ---- what the papers of the last weeks say (api/papers.py) ---- */
+/** The numbers that are followed from one paper to the next. */
+export type PaperAttribute = "planet_radius_re" | "planet_mass_me" | "period_days";
+
+/** A number as a paper gives it, and how far off it can be. */
+export interface PaperNumber {
+  value: number;
+  err_plus: number | null;
+  err_minus: number | null;
+  /** How many different ones the paper gives, and from where to where they go; null for one. */
+  solutions: { n: number; low: number; high: number } | null;
+}
+
+export interface CitedPaper {
+  paper: string | null;
+  paper_url: string | null;
+  /** The month it came out, "2026-07". */
+  published: string;
+}
+
+/** One planet in one paper. */
+export interface PaperRow extends CitedPaper {
+  candidate_id: number;
+  name: string;
+  preferred_id: string | null;
+  /** The day on which NASA's archive released the paper's numbers. */
+  released: string;
+  /** The archive has given them a new day since: they were there by `released`. */
+  corrected: boolean;
+}
+
+/** One number out of a paper. */
+export interface NumberRow extends PaperRow, PaperNumber {
+  attribute: PaperAttribute;
+  qualifier: "msini" | null;
+}
+
+/** A number that no paper gave before. */
+export interface FirstNumber extends NumberRow {
+  /** For the first mass of a planet of which only the least it can be was known: that number. */
+  minimum: (PaperNumber & CitedPaper) | null;
+}
+
+/** A number that is 1 % or more away from the one before. */
+export interface ChangedNumber extends NumberRow {
+  before: PaperNumber & CitedPaper;
+  change_pct: number;
+  /** How far apart the two are by their margins; null when one of them has none. */
+  sigma: number | null;
+}
+
+/** A planet that no paper confirmed before. */
+export interface AddedPlanet extends PaperRow {
+  numbers: Partial<Record<PaperAttribute, PaperNumber & Pick<NumberRow, "qualifier">>>;
+  /** The other papers of the same day that confirm it. */
+  also?: CitedPaper[];
+}
+
+export interface LatestPapers {
+  /** The newest day of release, and the first day of the lists; null before the first pull that
+      asks for the days. */
+  as_of: string | null;
+  since: string | null;
+  changed: ChangedNumber[];
+  first: FirstNumber[];
+  new: AddedPlanet[];
+}
+
+/** The same in a few lines, for the landing page. */
+export interface PapersInShort {
+  as_of: string | null;
+  since: string | null;
+  changed: number;
+  changed_planets: number;
+  /** How many of the changes the margins do not explain. */
+  unexplained: number;
+  first: number;
+  new: number;
+  /** The planets whose numbers moved the most, each by its largest step. */
+  largest: ChangedNumber[];
+}
+
 export interface Stories {
   as_of: string | null;
   confirmed: {
@@ -402,6 +524,7 @@ export interface Stories {
   toi_verdicts_month: VerdictWindow;
   toi_mix: { disposition: TfopwgCode; count: number }[];
   toi_alerts_monthly: { month: string; count: number; partial: boolean }[];
+  papers?: PapersInShort;
 }
 
 /** An archive family with at least one claim about a planet (GET /api/planets/famous). */
@@ -435,6 +558,17 @@ export interface FamousPlanetsResponse {
   planets: FamousPlanet[];
   /** List names that did not resolve. Kept for the logs; the UI shows them nowhere. */
   missing: string[];
+  /** The planets with a name of their own, by that name. An older API leaves it out. */
+  named?: NamedPlanet[];
+}
+
+/** Dimidium is 51 Peg b, and its star, 51 Peg, is Helvetios. */
+export interface NamedPlanet {
+  name: string;
+  planet: string;
+  host: string;
+  host_name: string | null;
+  path: string;
 }
 
 /* ---- the Nancy Grace Roman Space Telescope (/api/roman; api/roman.py) ---------------------- */

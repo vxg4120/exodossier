@@ -33,6 +33,9 @@ def test_the_text_as_typed_is_tried_first(typed):
     ("Proxima Centauri", "Proxima Cen"),
     ("Barnard's Star b", "Barnard b"),
     ("Barnard\u2019s star c", "Barnard c"),
+    ("Barnards Star b", "Barnard b"),
+    ("kapteyns star", "Kapteyn"),
+    ("Teegardens Star d", "Teegarden's Star d"),
     ("Beta Pictoris b", "bet Pic b"),
     ("\u03b2 Pic b", "bet Pic b"),
     ("Upsilon Andromedae d", "ups And d"),
@@ -40,9 +43,20 @@ def test_the_text_as_typed_is_tried_first(typed):
     ("16 Cygni B b", "16 Cyg B b"),
     ("47 Ursae Majoris b", "47 UMa b"),
     ("Bo\u00f6tis 1", "Bootis 1"),
+    ("\u00c6gir", "AEgir"),
+    ("Kua\u02bbkua", "Kua'kua"),
+    ("Kua`kua", "Kua'kua"),
     ("Gliese 581 c", "GJ 581 c"),
     ("Gl 581 c", "GJ 581 c"),
     ("GJ 86 b", "Gl 86 b"),
+    ("PSR B1257 12 c", "PSR B1257+12 c"),  # a blank for the plus sign
+    ("PSR 1257+12 c", "PSR B1257+12 c"),
+    ("PSR 1257 12", "PSR B1257+12"),
+    ("bd 20 2457", "BD+20 2457"),
+    ("BD 05 4868 A b", "BD+05 4868 A b"),
+    ("2MASS J03590986 2009361", "2MASS J03590986+2009361"),
+    ("WD 1856 b", "WD 1856+534 b"),
+    ("WD1856", "WD 1856+534"),
 ])
 def test_a_name_is_read_the_way_the_catalogs_write_it(typed, stored):
     assert squash(stored) in _names(typed)

@@ -1,10 +1,11 @@
 import type { Assertion, AttributeGroup } from "../api/types";
 import { useWidth } from "../hooks/useWidth";
-import { attributeLabel, unitLabel, unitWords } from "../lib/attributes";
-import { cited, claimNumber, inOrder, setAsideReason } from "../lib/claims";
+import { attributeLabel, unitLabel } from "../lib/attributes";
+import { claimLine, claimNumber, inOrder, isLimit, rangeInWords } from "../lib/claims";
 import { sourceClass } from "../lib/dispositions";
-import { fmtExact, fmtNum } from "../lib/format";
-import { kindWord } from "../lib/qualifiers";
+import { fmtNum } from "../lib/format";
+import { hasMargin, spanOf, withRoom } from "../lib/margins";
+import { MarginLine, reachIn, type Reach } from "./MarginLine";
 
 /* One attribute's claims on one axis: a lane for each source, a dot for each claim, a line at the
    resolved value. "2,520 to 5,780" looks like chaos; drawn, it is five papers side by side and one
@@ -29,6 +30,8 @@ interface Dot {
   value: number;
   x: number;
   row: number;
+  /** the line that shows its margin; null without one */
+  line: Reach | null;
 }
 interface Lane {
   source: string;
@@ -79,7 +82,19 @@ function layout(group: AttributeGroup, claims: Numbered[], width: number): Strip
   const log = min > 0 && max / min > 10;
   const scale = (v: number) => (log ? Math.log10(v) : v);
   const slack = log ? 0 : Math.max(0, AXIS * Math.max(Math.abs(min), Math.abs(max)) - (max - min)) / 2;
-  const [from, to] = [scale(min) - slack, scale(max) + slack];
+  // a limit's own margin would be drawn around a value that nobody claims
+  const spans = new Map(
+    claims
+      .filter(({ claim }) => hasMargin(claim) && !isLimit(claim.qualifier))
+      .map(({ claim, value }): [Assertion, [number, number]] => {
+        const [lowest, highest] = spanOf(claim, value);
+        return [claim, [log && lowest <= 0 ? -Infinity : scale(lowest), scale(highest)]];
+      }),
+  );
+  const [from, to] = withRoom(
+    [scale(min) - slack, scale(max) + slack],
+    claims.map(({ claim, value }) => spans.get(claim) ?? [scale(value), scale(value)]),
+  );
 
   // the sources in the order the cell lists them
   const sources = [...new Set(group.assertions.map((a) => a.source))].filter((s) =>
@@ -87,19 +102,28 @@ function layout(group: AttributeGroup, claims: Numbered[], width: number): Strip
   );
   const left = Math.max(...sources.map((s) => s.length)) * NAME_CH + 14;
   const right = width - R - 3;
-  const x = (v: number) => left + ((scale(v) - from) / (to - from)) * (right - left);
+  const px = (scaled: number) => left + ((scaled - from) / (to - from)) * (right - left);
+  const x = (v: number) => px(scale(v));
 
   let y = 0;
   const lanes = sources.map((source): Lane => {
     const last = new Map<number, number>();
+    const ends = new Map<number, number>();
     const dots = claims
       .filter((c) => c.claim.source === source)
       .map((c): Dot => {
         const cx = x(c.value);
-        const free = ROWS.find((row) => cx - (last.get(row) ?? -Infinity) >= 2 * R);
-        const row = free ?? ROWS.reduce((a, b) => (last.get(b)! < last.get(a)! ? b : a));
+        const span = spans.get(c.claim);
+        const line = span ? reachIn([px(span[0]), px(span[1])], [left, right]) : null;
+        const [begin, end] = line ? [line.from, line.to] : [cx - R, cx + R];
+        // a row where neither the dots nor the lines touch, or else only the lines do
+        const row =
+          ROWS.find((r) => begin >= (ends.get(r) ?? -Infinity)) ??
+          ROWS.find((r) => cx - (last.get(r) ?? -Infinity) >= 2 * R) ??
+          ROWS.reduce((a, b) => (last.get(b)! < last.get(a)! ? b : a));
         last.set(row, cx);
-        return { ...c, x: cx, row };
+        ends.set(row, Math.max(end, cx + R, ends.get(row) ?? -Infinity));
+        return { ...c, x: cx, row, line };
       });
     const height = LANE + 2 * ROW * Math.max(...dots.map((d) => Math.abs(d.row)));
     const lane = { source, y, height, dots };
@@ -131,9 +155,9 @@ function sentence(group: AttributeGroup, strip: Strip, method?: string | null): 
   const sources = strip.lanes.length;
   let text =
     `${attributeLabel(group.attribute, method)}: ${dots.length} claims by ` +
-    `${sources === 1 ? "one source" : `${sources} sources`}, from ${fmtNum(strip.low)} to ` +
-    `${fmtNum(strip.high)}${unitWords(group.unit)}`;
-  if (aside > 0) text += `, ${aside} of them set aside`;
+    `${sources === 1 ? "one source" : `${sources} sources`}, ` +
+    rangeInWords(dots.map((d) => d.claim), group.unit);
+  if (aside > 0) text += `, ${aside} of the ${dots.length} set aside`;
   if (typeof group.resolved === "number") {
     const { resolved } = group;
     const near = dots.filter((d) => Math.abs(d.value - resolved) <= 0.05 * Math.abs(resolved)).length;
@@ -145,17 +169,8 @@ function sentence(group: AttributeGroup, strip: Strip, method?: string | null): 
 const LINES = 8;
 
 /** What a tooltip says of the dots under the pointer, a line each. */
-function tooltip(source: string, dots: Dot[], unit: string | null): string {
-  const lines = dots.slice(0, LINES).map(({ claim }) => {
-    const notes = [
-      claim.qualifier ? kindWord(claim.qualifier) : null,
-      claim.set_aside ? setAsideReason(claim.set_aside).words : null,
-    ].filter(Boolean);
-    return (
-      `${fmtExact(claim.value)}${unit ? ` ${unit}` : ""}, ${cited(claim) ?? source}` +
-      (notes.length > 0 ? ` (${notes.join(", ")})` : "")
-    );
-  });
+function tooltip(dots: Dot[], unit: string | null): string {
+  const lines = dots.slice(0, LINES).map(({ claim }) => claimLine(claim, unit));
   if (dots.length > LINES) lines.push(`and ${dots.length - LINES} more`);
   return lines.join("\n");
 }
@@ -175,14 +190,18 @@ function clusters(dots: Dot[]): Dot[][] {
 export const isDrawn = (group: AttributeGroup) => drawn(group).length > 0;
 
 /** What the marks mean, once for all the drawings of a page; the lanes name their sources. */
-export function StripKey() {
+export function StripKey({ attributes }: { attributes: AttributeGroup[] }) {
+  const shown = attributes.filter(isDrawn);
+  if (shown.length === 0) return null;
+  const lines = shown.some((g) => g.assertions.some((a) => hasMargin(a) && !isLimit(a.qualifier)));
   return (
     <>
       <span className="strip-key">
-        <svg className="strip__lane" width={10} height={10} aria-hidden="true">
-          <circle className="strip__dot" cx={5} cy={5} r={R} />
+        <svg className="strip__lane" width={lines ? 24 : 10} height={10} aria-hidden="true">
+          {lines ? <line className="chart-margin" x1={0} x2={24} y1={5} y2={5} /> : null}
+          <circle className="strip__dot" cx={lines ? 12 : 5} cy={5} r={R} />
         </svg>
-        claim
+        {lines ? "claim and its margin" : "claim"}
       </span>
       <span className="strip-key">
         <svg className="strip__lane" width={10} height={10} aria-hidden="true">
@@ -242,6 +261,11 @@ function Drawing({ group, claims, method }: { group: AttributeGroup; claims: Num
               <text className="story-axis" x={left - 10} y={mid + 3.5} textAnchor="end">
                 {l.source}
               </text>
+              {l.dots.map((d, i) =>
+                d.line ? (
+                  <MarginLine key={i} reach={d.line} at={mid + d.row * ROW} aside={Boolean(d.claim.set_aside)} />
+                ) : null,
+              )}
               {l.dots.map((d, i) => (
                 <circle
                   key={i}
@@ -263,7 +287,7 @@ function Drawing({ group, claims, method }: { group: AttributeGroup; claims: Num
                   width={c[c.length - 1].x - c[0].x + 18}
                   height={l.height}
                 >
-                  <title>{tooltip(l.source, c, unit)}</title>
+                  <title>{tooltip(c, unit)}</title>
                 </rect>
               ))}
             </g>

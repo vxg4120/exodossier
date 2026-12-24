@@ -177,6 +177,24 @@ describe("the page", () => {
     expect(html).not.toContain("Planets Roman has found");
   });
 
+  it("does not call the microlensing planets none before they are counted", () => {
+    const survey = (over: Partial<RomanSummary>) => {
+      const text = page({ ...summary, ...over }).replace(/<[^>]*>/g, "");
+      return text.slice(text.indexOf("only as an estimate."), text.indexOf(" is also expected"));
+    };
+    expect(survey({})).toBe(
+      "only as an estimate.This catalog holds 296 planets found by microlensing so far, and 58 of " +
+        "them already lie inside a public Roman image. The survey",
+    );
+    const none = { total: 0, first_at: null, last_at: null };
+    expect(survey({ exposures: none })).toBe(
+      "only as an estimate.This catalog holds 296 planets found by microlensing so far. The survey",
+    );
+    // the evening of the update, before the first rebuild has read how each planet was found
+    const coverage = { ...summary.coverage, microlensing: 0, microlensing_imaged: 0 };
+    expect(survey({ exposures: none, coverage })).toBe("only as an estimate.The survey");
+  });
+
   it("lists Roman's planets as soon as the Archive credits one", () => {
     const first = { name: "ROMAN-2027-BLG-0001L b", method: "Microlensing", year: 2027 };
     const html = page({ ...summary, discoveries: [first] });

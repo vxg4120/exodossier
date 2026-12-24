@@ -97,9 +97,13 @@ payloads have an owner with a non-null operator_class; constellation series stop
                  demoted: [{toi, tic_id, from, to}]},   // CP or KP that became FP/FA, all of them
   toi_verdicts_month: {from_date, to_date, transitions: [...]},   // vs the first snapshot of this month
   toi_mix: [{disposition, count}],                  // TFOPWG disposition in the newest snapshot
-  toi_alerts_monthly: [{month, count}]              // "Date TOI Alerted (UTC)", 15 months
+  toi_alerts_monthly: [{month, count}],             // "Date TOI Alerted (UTC)", 15 months
+  papers: {as_of, since, changed, changed_planets, unexplained, first, new,   // counts of /api/papers
+           largest: [...]}                          // the four planets whose numbers moved the most
 }
 ```
+`papers` is what the papers of the last 90 days say, in short (`api/papers.py`; `as_of` is null
+until a pull has brought the days of release).
 A row of `newest` also has `last_absent`, the last snapshot without the planet, and `released`, the
 day the Archive released it as confirmed: the first of its dates from `last_absent` to
 `first_seen`. The list is ordered by `released`, or by `first_seen` where that is null, because the

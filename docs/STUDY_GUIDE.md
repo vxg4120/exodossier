@@ -461,11 +461,12 @@ that papers have questioned it), AMBIGUOUS, CANDIDATE and FALSE_POSITIVE. On a n
 further apart than the attribute's threshold (10% for a radius, 1% for a period, 5% for a star's
 temperature). Some claims are shown with their source and do not count, because they contradict
 nobody: a `ps` label "candidate" when `ps` also has a confirmed row (the label describes one set of
-values, not the planet), a value copied from a KOI table NASA has since replaced, the 5,780 K that
-the TESS lists give a star nobody measured, a planet radius larger than the Sun's, and anything with
-a qualifier (a limit, a minimum mass, a calculated value). The first report (3,274 dispositions,
-3,614 radii) counted most of those, so do not quote its figures as today's. The rule has one copy:
-`identity/disagree.py`.
+values, not the planet), the "candidate" of ExoFOP's community list where any list says more (it is
+the report itself, not a verdict on it), a value copied from a KOI table NASA has since replaced,
+the 5,780 K that the TESS lists fill in for a star they have no temperature for, a planet radius
+larger than the Sun's, and anything with a qualifier (a limit, a minimum mass, a calculated value).
+The first report (3,274 dispositions, 3,614 radii) counted most of those, so do not quote its
+figures as today's. The rule has one copy: `identity/disagree.py`.
 
 ## Why the disagreement is *scientific*, not cosmetic — the Kane HZ-flip
 

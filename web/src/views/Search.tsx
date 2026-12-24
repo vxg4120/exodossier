@@ -5,12 +5,12 @@ import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
 import { useSearchBox } from "../hooks/useSearchBox";
 import { planetPath } from "../lib/planetLink";
-import { plural } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { DispositionBadge } from "../components/DispositionBadge";
 import { EmptyState, ErrorState, Loading } from "../components/States";
 
-/** The API answers at most this many planets (api/routers/search.py), with no total. */
+/** The API answers at most this many rows (api/routers/search.py), with no total. A row can be a
+    candidate or a false positive, so their number is never called one of planets. */
 const SEARCH_CAP = 50;
 const LIST = { limit: SEARCH_CAP };
 
@@ -52,6 +52,7 @@ export function Search() {
         </span>
         <input
           type="search"
+          enterKeyHint="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="e.g. TRAPPIST-1, TOI-1836, Kepler-1517 b, K03728.01, TIC 278892590"
@@ -66,8 +67,8 @@ export function Search() {
         meta={
           search.data
             ? search.data.count >= SEARCH_CAP
-              ? `first ${SEARCH_CAP} planets · narrow the search`
-              : plural(search.data.count, "planet", "planets")
+              ? `first ${SEARCH_CAP} · narrow the search`
+              : `${search.data.count} found`
             : undefined
         }
         flush
@@ -143,7 +144,10 @@ export function Results({
           <Link to={planetPath(r, r.target)} className="result-row">
             <span className="result-row__name">{r.target}</span>
             <span className="result-row__meta">
+              {/* a star's name beside the star: Pollux is not what its planet is called */}
+              {r.found_as && !r.found_as_host ? `found as ${r.found_as} · ` : null}
               <span className="muted">{r.host}</span>
+              {r.found_as && r.found_as_host ? `, found as ${r.found_as}` : null}
               {/* most hosts of a candidate have no other name than their TIC number */}
               {r.tic_id && r.host !== `TIC ${r.tic_id}` ? (
                 <>

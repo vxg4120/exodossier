@@ -1,10 +1,12 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { fmtInt } from "../lib/format";
 
 export interface Column<Row> {
   key: string;
-  header: string;
+  header: ReactNode;
   num?: boolean;
+  /** What the column is called beside its cells when the rows stand as blocks (phoneBlocks). */
+  label?: string;
   render: (row: Row) => ReactNode;
 }
 
@@ -18,6 +20,9 @@ interface DataTableProps<Row> {
   isLinkable?: (row: Row) => boolean;
   /** Pin the first column while the rest scrolls sideways (theme.css). */
   stickyFirst?: boolean;
+  /** On a phone each row stands as a block instead, two cells side by side, each with the `label`
+      of its column (theme.css, `.dtable--blocks`). */
+  phoneBlocks?: boolean;
 }
 
 /** Dense hairline table. Numeric columns are right-aligned tabular. When onRowClick is set the
@@ -29,26 +34,30 @@ export function DataTable<Row>({
   onRowClick,
   isLinkable,
   stickyFirst,
+  phoneBlocks,
 }: DataTableProps<Row>) {
+  // laid out as a grid, a table is none to a screen reader any more unless it says so
+  const role = (name: string) => (phoneBlocks ? name : undefined);
   return (
     <div className={`table-wrap${stickyFirst ? " table-wrap--sticky-first" : ""}`}>
-      <table className="dtable">
-        <thead>
-          <tr>
+      <table className={`dtable${phoneBlocks ? " dtable--blocks" : ""}`} role={role("table")}>
+        <thead role={role("rowgroup")}>
+          <tr role={role("row")}>
             {columns.map((c) => (
-              <th key={c.key} className={c.num ? "is-num" : undefined}>
+              <th key={c.key} className={c.num ? "is-num" : undefined} role={role("columnheader")}>
                 {c.header}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role={role("rowgroup")}>
           {rows.map((row) => {
             const onClick = onRowClick && (isLinkable?.(row) ?? true) ? onRowClick : undefined;
             const clickable = Boolean(onClick);
             return (
               <tr
                 key={rowKey(row)}
+                role={role("row")}
                 className={clickable ? "is-link" : undefined}
                 onClick={onClick ? () => onClick(row) : undefined}
                 tabIndex={clickable ? 0 : undefined}
@@ -66,7 +75,13 @@ export function DataTable<Row>({
                 }
               >
                 {columns.map((c) => (
-                  <td key={c.key} className={c.num ? "is-num" : undefined}>
+                  <td
+                    key={c.key}
+                    className={c.num ? "is-num" : undefined}
+                    role={role("cell")}
+                    data-col={phoneBlocks ? c.key : undefined}
+                    data-label={phoneBlocks ? c.label : undefined}
+                  >
                     {c.render(row)}
                   </td>
                 ))}
@@ -88,7 +103,12 @@ export function pastTheEnd(shown: number, total: number): boolean {
 /** A right-aligned pager for limit/offset endpoints. At either end the button goes inert with
     aria-disabled, not `disabled`: Chromium blurs a control the moment it is disabled, so the
     Prev just pressed to reach page one (or the Next that lands on the last page) would drop the
-    keyboard focus to the body as the page arrives. */
+    keyboard focus to the body as the page arrives.
+
+    A page that is turned to begins at its first row, when that is above the screen. The window
+    stayed where it was, under the last row, and on a phone what had been read was replaced by the
+    end of another list, or by the footer. Back returns to where the reader was
+    (useRouteScroll). */
 export function Pager({
   offset,
   limit,
@@ -111,8 +131,22 @@ export function Pager({
   const canPrev = offset > 0;
   // nothing lies past a page that is already past the end
   const canNext = offset + limit < total && rows !== 0;
+
+  const bar = useRef<HTMLDivElement>(null);
+  const turned = useRef(false);
+  const turnTo = (next: number) => {
+    turned.current = true;
+    onOffset(next);
+  };
+  useLayoutEffect(() => {
+    if (!turned.current) return;
+    turned.current = false;
+    const list = bar.current!.closest(".panel")?.querySelector(".table-wrap");
+    if (list && list.getBoundingClientRect().top < 0) list.scrollIntoView();
+  }, [offset]);
+
   return (
-    <div className="pager">
+    <div className="pager" ref={bar}>
       {/* a status region: a screen reader hears the new range when a page lands (the dimmed
           reload itself is silent) */}
       <span className="num" role="status">
@@ -128,7 +162,7 @@ export function Pager({
           // a page number out of an old link can lie far past the end: back is then the last page
           // that has rows, not another empty one
           const last = Math.floor((total - 1) / limit) * limit;
-          if (canPrev) onOffset(Math.max(0, Math.min(offset - limit, last)));
+          if (canPrev) turnTo(Math.max(0, Math.min(offset - limit, last)));
         }}
       >
         ‹ Prev
@@ -137,7 +171,7 @@ export function Pager({
         className="btn"
         aria-disabled={!canNext || undefined}
         onClick={() => {
-          if (canNext) onOffset(offset + limit);
+          if (canNext) turnTo(offset + limit);
         }}
       >
         Next ›

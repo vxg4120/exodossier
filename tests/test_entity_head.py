@@ -141,6 +141,21 @@ def test_the_description_names_a_teff_conflict_and_each_sources_teff():
     assert "Host Teff: 3480 K (the NASA Archive), 3800 (ExoFOP)." in d
 
 
+def test_a_planet_with_a_name_of_its_own_is_introduced_by_it():
+    facts = _facts()
+    facts["identifiers"] = [*facts["identifiers"],
+                            {"id_type": "proper_name", "id_value": "Poltergeist",
+                             "owner": "candidate"},
+                            {"id_type": "proper_name", "id_value": "Lich", "owner": "star"}]
+    assert description_for(facts).startswith("Also called Poltergeist. Sources disagree on ")
+    assert entity_head.summary_for(facts).startswith(
+        "TOI-700 d, also called Poltergeist, is listed as ")
+    crosswalk = [line["text"] for line in entity_head.crosswalk(facts)]
+    assert {"Also called: Poltergeist", "Host also called: Lich"} <= set(crosswalk)
+    ld = entity_head.jsonld_for(facts, "https://x.org/target/a", "https://x.org", "t", "d")
+    assert ld["about"]["alternateName"] == ["Poltergeist", "TOI 700.01"]
+
+
 def test_an_undisputed_planet_gets_its_facts_and_no_disagreement_phrase():
     facts = _facts(claims=[_claim("disposition", "ps", "Published Confirmed", "CONFIRMED")],
                    conflict_attributes=[])

@@ -210,18 +210,18 @@ def test_the_lifespan_warms_the_stories_cache(monkeypatch):
     from fastapi.testclient import TestClient
 
     from api import main, roman
-    from api.routers import conflicts, sitemap, stats
+    from api.routers import conflicts, papers, sitemap, stats
 
     # every warmer is replaced: a real one would go on computing after this test, and the answer
     # would land in the cache under a later one
     warmed = []
     for cache in (stats.stats_cache, conflicts.first_disposition_page, stories.stories_cache,
-                  sitemap.sitemap_cache, roman.summary_cache, roman.sky_cache):
+                  papers.papers_cache, sitemap.sitemap_cache, roman.summary_cache, roman.sky_cache):
         monkeypatch.setattr(cache, "warm", lambda keep_warm=False, c=cache: warmed.append(
             (c.name, keep_warm)))
     with TestClient(main.app):
         pass
-    assert len(warmed) == 6 and ("stories", True) in warmed
+    assert len(warmed) == 7 and {("stories", True), ("papers", True)} <= set(warmed)
     # without these the first visitor to /roman after a rebuild got the numbers of the visit before
     assert {("roman", True), ("roman.sky", True)} <= set(warmed)
 
@@ -382,7 +382,8 @@ def test_the_page_is_as_old_as_the_older_of_its_two_sources(monkeypatch):
     })
     monkeypatch.setattr(st, "_confirmed", lambda cur, snaps: {})
     monkeypatch.setattr(st, "_toi", lambda cur, snaps: {})
-    assert st.catalog_stories(_FakeConn(_FakeCursor([])))["as_of"] == "2026-11-20"
+    no_papers = _FakeCursor([[]])
+    assert st.catalog_stories(_FakeConn(no_papers))["as_of"] == "2026-11-20"
 
 
 ROWS = [

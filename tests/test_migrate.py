@@ -134,6 +134,36 @@ def test_it_gives_up_when_the_time_is_spent(scratch, monkeypatch):
 
 
 @pytest.mark.db
+def test_the_planner_knows_a_new_column_at_once(scratch):
+    """Statistics came with the next rebuild only, and from a deploy until then the planner took
+    "qualifier IS NULL" to keep one claim of 700,000: a list of 768 rows took 11 seconds."""
+    scratch("0001_a.sql", "CREATE TABLE t (a INT); INSERT INTO t SELECT generate_series(1, 500);")
+    migrate.migrate()
+    scratch("0002_b.sql", "ALTER TABLE t ADD COLUMN b TEXT;")
+    migrate.migrate()
+    with get_autocommit_conn() as conn:
+        assert conn.execute(
+            "SELECT attname, null_frac FROM pg_stats "
+            "WHERE schemaname = current_schema() AND tablename = 't' ORDER BY 1"
+        ).fetchall() == [("a", 0), ("b", 1)]
+
+
+@pytest.mark.db
+def test_a_table_in_use_does_not_hold_up_a_migration_that_leaves_it_alone(
+        scratch, monkeypatch, capsys):
+    monkeypatch.setattr(migrate, "LOCK_TIMEOUT", "100ms")
+    scratch("0001_a.sql", "CREATE TABLE t (a INT);")
+    migrate.migrate()
+    scratch("0002_b.sql", "CREATE TABLE u (a INT);")
+    capsys.readouterr()
+    with get_autocommit_conn() as busy, busy.transaction():
+        busy.execute("LOCK TABLE t")  # the nightly rebuild empties its tables under this lock
+        migrate.migrate(wait_s=5)
+    assert capsys.readouterr().out.splitlines() == [
+        "skip  0001_a.sql (already applied)", "apply 0002_b.sql"]
+
+
+@pytest.mark.db
 def test_a_second_runner_waits_and_finds_nothing_left_to_do(scratch):
     """Two containers started at once: neither fails, and no file runs twice (the second
     CREATE TABLE would raise)."""
@@ -200,7 +230,7 @@ def test_a_server_that_accepts_and_says_nothing_does_not_hold_it_for_ever(monkey
 
 
 MIGRATE = "python scripts/migrate.py --wait 60"
-SERVE = "uvicorn api.main:app --host 0.0.0.0 --port 8700"
+SERVE = "uvicorn api.main:app --host 0.0.0.0 --port 8700 --timeout-graceful-shutdown 3"
 
 
 @pytest.fixture
@@ -247,3 +277,21 @@ def test_every_migration_can_run_inside_one_transaction():
         sql = re.sub(r"--[^\n]*", "", path.read_text())
         assert not re.search(r"\b(CONCURRENTLY|VACUUM|COMMIT|ROLLBACK|BEGIN\s*;)", sql, re.I), (
             path.name)
+
+
+def test_a_new_column_of_the_graph_comes_with_its_statistics():
+    """Until a table is analyzed the planner takes a new column for 99.5% filled, and the lists of
+    disagreements, which read 700,000 claims, become too slow to answer until the next rebuild."""
+    graph = {"star", "candidate", "entity_identifier", "source_assertion"}
+    widened = {}
+    for path in sorted(migrate.MIGRATIONS_DIR.glob("*.sql")):
+        sql = re.sub(r"--[^\n]*", "", path.read_text())
+        if "0008" > path.name:
+            continue  # applied everywhere long before anybody looked at this
+        got = {t for t, does in re.findall(r"ALTER TABLE (?:ONLY )?(\w+)([^;]*);", sql)
+               if "ADD COLUMN" in does} & graph
+        analyzed = {t for tables in re.findall(r"\bANALYZE ([^;]+);", sql)
+                    for t in re.findall(r"\w+", tables)}
+        assert got <= analyzed, f"{path.name}: ANALYZE {', '.join(sorted(got - analyzed))}"
+        widened[path.name[:4]] = got
+    assert widened["0008"] and widened["0012"], "the search for ALTER TABLE finds nothing"
