@@ -9,6 +9,7 @@ through ``api.queries``.
 import contextlib
 import html
 import json
+import os
 import pathlib
 import re
 import warnings
@@ -659,7 +660,10 @@ def test_the_api_serves_the_payload_and_a_503_without_a_database(monkeypatch):
 _DIST = pathlib.Path(__file__).resolve().parent.parent / "web" / "dist" / "index.html"
 
 
-@pytest.mark.skipif(not _DIST.exists(), reason="web/dist/index.html absent; build the web first")
+@pytest.mark.skipif(  # CI's web job builds it and sets REQUIRE_WEB_DIST: no skipping there
+    not _DIST.exists() and not os.environ.get("REQUIRE_WEB_DIST"),
+    reason="web/dist/index.html absent; build the web first",
+)
 def test_served_planets_page(monkeypatch):
     from fastapi.testclient import TestClient
 

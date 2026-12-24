@@ -113,6 +113,11 @@ a:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* in running text a link is told apart without its color, as in the colophon */
+:where(p) a:where(:not([class], :hover)) {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
 :focus-visible {
   outline: 1.5px solid var(--signal);
   outline-offset: 1px;
@@ -122,6 +127,8 @@ a:hover {
 .tabs .tab:focus-visible,
 .rail .navlink:focus-visible,
 .results .result-row:focus-visible,
+.topbar__tele:focus-visible,
+.table-wrap:focus-visible,
 .table-wrap tr:focus-visible {
   outline-offset: -2px;
 }
@@ -1036,6 +1043,10 @@ button {
 .cell-note {
   display: block;
   white-space: normal;
+}
+/* a third one says something of its own, and its citation is not the one above */
+.cell-cite + .cell-note {
+  margin-top: 8px;
 }
 .wrap-cell {
   /* the light-curve note wraps, but never under ~28 characters a line: squeezed to its longest
@@ -2018,6 +2029,11 @@ button {
     grid-column: auto;
   }
 }
+@media (max-width: 350px) {
+  .grid--stats {
+    grid-template-columns: 1fr;
+  }
+}
 @media (max-width: 560px) {
   :root {
     --pad: 14px;
@@ -2027,8 +2043,12 @@ button {
     --fs-sm: 13px;
     --fs-base: 14px;
   }
+  /* the tiles stay side by side, and what they lead to is on the first screen */
   .grid--stats {
-    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .grid--stats .stat {
+    padding: 12px 10px;
   }
   /* top bar: drop the sub-line and tighten the chip paddings */
   .topbar__sub {

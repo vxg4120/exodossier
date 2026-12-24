@@ -173,7 +173,7 @@ export function About() {
                   <strong>{s.name}</strong>
                   {s.used_for}{" "}
                   <a href={s.url} target="_blank" rel="noreferrer noopener">
-                    {s.url}
+                    {s.url.replace(/^https?:\/\/|\/$/g, "")}
                   </a>
                   <br />
                   <em>{s.citation}</em>

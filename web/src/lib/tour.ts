@@ -141,6 +141,13 @@ export function startTour(): void {
     nextBtnText: "Next →",
     prevBtnText: "← Back",
     doneBtnText: "Done",
+    // The library marks what a step points at as a button that has opened something, also a panel or
+    // the empty place in the middle of the screen, which a screen reader is then told as well.
+    onHighlighted: () => {
+      const at = document.querySelector(".driver-active-element");
+      at?.removeAttribute("aria-haspopup");
+      at?.removeAttribute("aria-expanded");
+    },
     // the steps about the views have scrolled a phone's strip away from the view that is open
     onDestroyed: revealView,
   });
