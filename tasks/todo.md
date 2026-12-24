@@ -430,7 +430,7 @@ made in groups and reviewed again. The findings are named by their numbers in th
       columns stay as they are: they keep the sign, which tells BD+08 from BD-08.
 - [x] On a phone the caveats stood before the forecast form as a screen of text. Each now folds out from
       its point, and the form begins 580 px higher. A conflict list still begins 780 px down.
-- [ ] On a slow phone line (1.6 Mbit/s) the page stays black for about 1.8 s, although its text has
+- [x] On a slow phone line (1.6 Mbit/s) the page stays black for about 1.8 s, although its text has
       been served: it is hidden on purpose until the script runs.
 
 # After the follow-up, 2026-12-22
@@ -557,3 +557,132 @@ made in groups and reviewed again. The findings are named by their numbers in th
 - A paper that NASA corrects in the month it came out in gets the day of the correction some days later,
   on the page and in the feed, because the copies with its first day are pruned. Keeping the days in a
   table of their own would end that. Left open: it is one line in the feed a second time.
+
+# Pages that show what they are about at once, 2026-12-24
+
+- [x] The build draws every page as the app shows it before any answer is there
+      (`web/src/firstPaint.tsx`, run by `web/vite.config.ts`). The server sends that along, with the
+      name of the planet in it (`api/first_paint.py`), and the page asks for its data and its
+      scripts at once. On 1.6 Mbit/s with 150 ms and half a processor a planet's name stands after
+      0.55 s instead of 1.6 s, and its first figure after 1.4 s instead of 1.6 s.
+- [x] What a visitor does before the app has started is kept: typed text, a tick, what was folded
+      out, the keyboard's place, how far the page is scrolled, a strip that was moved, the last
+      button that was pressed. The app waits for a press that is under way, and for a pause while a
+      number is being typed (`web/src/lib/takeOver.ts`).
+- [x] The server shows no more than it is sure of: with a query in the address only the head of the
+      page, for a planet that is not there only the frame. An address that only the server would
+      know (`//planets`, `/index.html`) is sent to the page it means.
+- [x] When the app's script does not come, because a deploy has replaced it or the line broke, the
+      page loads itself anew, once a minute at most, and else shows its text and says so.
+- [x] The drawing and the started app are the same to the pixel on every page, in Chromium, Firefox
+      and WebKit (Safari's engine), on a computer and at phone width. A planet's name moved down by
+      57 px when its data came, in windows of 481 to 639 px: it stays.
+- [x] The heading font weighs 59 kB instead of 121 (`web/src/fonts`). A page's script is fetched
+      when its link or its row is pointed at, so nothing says "Loading view" on the first click. The
+      keyboard has a link that skips the frame.
+- [x] Four looked for faults in the server's part, in the change from the drawing to the app, in the
+      font and as a visitor on a slow phone, and four more tried to refute what those had found.
+      Real, and repaired:
+  - Back from another site took the filter off a conflict list and changed its address, because the
+    browser puts back what stood in a field.
+  - A reload or Back jumped away from somebody who had begun to scroll or to type before the app was
+    there. One element that a translator adds to the page lost the text, and "Planet radius" opened
+    "Period".
+  - Firefox and Safari stop whatever a page is still fetching as soon as its reader sets out for
+    another one. The page took that for a loss: it loaded itself anew and so called them back, or
+    its last word was "Signal lost". Now nothing is said and nothing is loaded anew, and if they are
+    still here after ten seconds, or come back, it is fetched again (`web/src/lib/leaving.ts`). An
+    iPhone does not tell a page that it is being left, so there the words may still flash.
+  - A page that was still loading ended after one screen, so nobody could scroll ahead. What is
+    still loading takes two screens now, and what follows it waits. In 160 tries, with the answers
+    one after the other in both orders, what a reader looked at stayed where it was.
+  - The second click of a double click counts only on what the first one was on
+    (`web/src/lib/secondClick.ts`): a page that has changed in between is not clicked by accident.
+  - On a phone a shared link, a reload or Back opened a tab that stood past the edge, on the light
+    curves and on Roman's stars: nothing said which list was open.
+  - After an answer that was no data, Retry showed the old one once more.
+  - The light-curve page jumped by 185 px when its answer came. Its tiles stand from the start.
+  - "Skip to the content" was printed on every sheet, over the text. The small charts of a planet
+    were too wide for the paper.
+  - Under a contrast theme of Windows the selected page and the colored dots of the claims could not
+    be told from the rest. Letters such as š and ě were drawn in another font.
+- [x] 132 faults were put into this part one at a time. A test noticed 124 of them at once and seven
+      more once their gaps were closed; the last one changes nothing that a visitor could notice.
+      For what follows below it was 169 more, and a test notices each.
+- [x] Then axe-core over every page, a browser that translates them, three more who looked for
+      faults with three who tried to refute them, and the same twice more for what had changed by
+      then. Real, and repaired:
+  - A page that Chrome translates for its reader broke at its next change: the translator takes away
+    the texts that React goes by. The page keeps the two together now (`web/src/lib/translated.ts`).
+    Random walks with Chrome's own script, its questions answered here and not sent out, ended
+    without a crash and on the same page as without it. Firefox's own was tried too, Safari's only
+    as a model.
+  - Safari gives a page back as its reader left it, and one that they had left before the app was
+    there stayed a drawing for good. It is loaded anew. When the script of one view is lost, the
+    frame of the app stays with its links. Chromium drops a script without a word when its reader
+    sets out for another page, so whoever stays after all gets one after ten seconds.
+  - The home page said "In the same span" of TESS's candidates, although the sentence before had
+    named another day.
+  - Enter closed the guided tour, because the closing button had the keyboard at every step. It goes
+    on now.
+  - The next page of a list begins at its first row also when that is half under the bar at the top,
+    and whatever the keyboard reaches stands clear of the bar. The light-curve page has no empty
+    tabs.
+  - On a phone the tiles with figures stand two in a row. Links in running text are underlined:
+    color alone told them from the words around them. Safari's Tab key reaches what scrolls by
+    itself.
+  - In Firefox with one's own light colors 16 buttons and fields on seven pages were white on white.
+    On paper panels lay over each other in Firefox and Safari, and Firefox kept the charts as narrow
+    as the paper.
+  - "Show the largest movements" closes the list of the verdicts and stays where it is. The reader
+    had been left 700 px further down, in another panel.
+  - While the next answer was on its way, a conflict list said of the new word that nothing matched
+    it, and gave the old number under a new filter. It speaks of what was asked. The search keeps
+    its hits while somebody types, and says to a screen reader how many there are.
+  - "+169 net since Jul 15" would have read as five weeks in August 2027 and meant thirteen months.
+    A short date names its year when that is another one.
+  - Some links were still told apart by their color alone. A test opens every page and looks for
+    more (`web/src/__tests__/links.test.tsx`).
+  - In a window of 320 px the name of a value lay over the resolved one. A paper's link and the line
+    below it that opens a list stood too close for a finger.
+  - The hits of a search stood in a box that scrolled by itself: Back began at the first one, and
+    only the first ones were printed. They are a part of the page now. Back from a planet finds the
+    home page's list of movements as it was left.
+  - "This page did not load completely" came ten seconds after a reader had set out for another page
+    and stayed, although the app was there by then. It comes only when the app has not begun.
+  - An extension that cuts a text of a translated page and marks a part of it in one go took the
+    words away at the next change: 1,269 of 3,500 random runs ended wrong, and now none of 7,000.
+  - A long word in a search or an address made the page wider than a phone.
+  - On landscape paper what followed a long list lay over it in Firefox, and in Safari's engine
+    `/planets` took seven or thirteen sheets, because that engine sets no columns of text on paper.
+    In 184 prints from three browsers' engines nothing lies over anything now, and it takes four or
+    five.
+  - In the legend of the TESS queue the "17%" of the false positives was hidden under the next words
+    in 32 of 159 window widths.
+  - Hypothesis, with which scientists mark and discuss pages, is a part of the page, and so is
+    Google's translator in a page that Google shows itself. The app took what they do for React's
+    work, and the marked words moved to the end of their sentence. It looks at React's own account
+    of a node now, which says what React is about to change. With the real client 56 of 56
+    paragraphs in both apps stay whole. A mark that is made right after a change stays.
+  - That the module does nothing when nobody translates was tried with 9,000 random pages and with
+    334 states of the real apps, next to the same ones without it: node for node the same.
+  - A script in the page that replaces a word and writes every other text back as it was stopped
+    every page for good at its next change: the app took that for React's work, drew the sentence
+    anew, and the script began again. What changes nothing counts for nothing now. Translators that
+    show only their own words left ours beside them, a tool that empties our texts left them empty,
+    and a number could stay old when its sentence had been translated a moment before. A translator
+    that is part of the page had its sentence pulled away in the middle of its work when it wrote a
+    name that stays as it is: what may be out of date is undone once it is through. Where an
+    extension has locked one of the functions that all this needs, the app starts without it.
+  - Safari 13 showed the fault panel on every page with a chart, because of one listener that it
+    lacks. In a contrast theme the page shone through the bar at the top.
+- [x] CI ran two of the files that test the built site. It runs all of them.
+- [ ] Not tried on a real phone.
+- [ ] A last review of the final version of web/src/lib/translated.ts was stopped before it
+      reported, and the practice server has not run the final commits, only those of the night
+      before.
+- [ ] Google's translator has a second way to work, which is switched off today. A page translated
+      with it is right, but after "Show original" a sentence that had changed in between lacks words
+      until it changes again.
+- [ ] Text that somebody is composing with an input method at the very moment of the change stands
+      there twice.
