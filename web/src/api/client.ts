@@ -88,7 +88,10 @@ function ask(url: string, init: RequestInit): Promise<Response> {
     a non-2xx status, a timeout, and a body that is not JSON (a proxy's HTML error page served
     with a 200) each name the path they failed on. */
 export const fetchJson = <T,>(url: string, path: string): Promise<T> =>
-  whileHere(() => fetchOnce<T>(url, path));
+  whileHere(
+    () => fetchOnce<T>(url, path),
+    (error) => error instanceof ApiError && error.status >= 400,
+  );
 
 async function fetchOnce<T>(url: string, path: string): Promise<T> {
   const controller = new AbortController();

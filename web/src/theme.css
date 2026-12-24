@@ -1849,6 +1849,7 @@ button {
   padding: 24px;
 }
 .fault__box {
+  min-width: 0;
   max-width: 520px;
   border: 1px solid var(--rule-2);
   border-top: 2px solid var(--err);
@@ -1875,7 +1876,8 @@ button {
   background: var(--void);
   border: 1px solid var(--rule);
   padding: 10px;
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   margin: 0;
 }
 
