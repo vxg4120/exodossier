@@ -81,6 +81,16 @@ it("has the tiles in their place before the figures are there", async () => {
   expect(values()[2]).toBe("—");
 });
 
+it("has one sentence in place of tabs and tiles when nothing has been graded", async () => {
+  await open([], { ...fixture.summary, state: "empty", targets: 0 });
+  expect(host.querySelectorAll(".tab, .stat, .conflict-headline")).toHaveLength(0);
+  expect(host.querySelector(".panel")!.textContent).toMatch(/No pipeline results on this server yet.*light curves/);
+  act(() => root.unmount());
+  root = createRoot(host);
+  await open();
+  expect(host.querySelectorAll(".tab")).toHaveLength(4);
+});
+
 it("has words for every verdict the API can give", async () => {
   const verdicts = Object.keys(fixture.summary.verdicts);
   await open(verdicts.map((verdict, i) => ({ ...fixture.rows[0], target_id: i, verdict })));

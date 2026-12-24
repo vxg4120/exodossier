@@ -191,6 +191,31 @@ describe("what the build draws", () => {
     rules.remove();
   });
 
+  it.each([
+    ["/", 1],
+    ["/papers", 0], // which has no part that all others follow
+  ])("%s: brings back up who has scrolled in it, when it does not come (%i)", async (address, times) => {
+    const up = vi.fn();
+    vi.stubGlobal("scrollTo", (...to: unknown[]) => void (to.length === 2 && up(to)));
+    let bottom = 46;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return { top: 0, bottom: this.matches(".topbar") ? 46 : bottom } as DOMRect;
+    });
+    const fail = async () => {
+      await act(async () => root.render(app(address)));
+      up.mockClear();
+      await act(async () => open.splice(0).forEach((end) => end(new Error("Failed to fetch"))));
+      expect(host.querySelectorAll("main [role=alert]").length).toBeGreaterThan(0);
+    };
+    await fail(); // in sight
+    expect(up).not.toHaveBeenCalled();
+    act(() => root.unmount());
+    root = createRoot(host);
+    bottom = 45; // under the top bar, or further up
+    await fail();
+    expect(up.mock.calls).toEqual(Array(times).fill([[0, 0]]));
+  });
+
   it("brings a phone's strip of views to the open one, by itself", () => {
     host.innerHTML = page("/papers").html;
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { NewPlanet } from "../api/types";
+import type { NewPlanet, Stories } from "../api/types";
 import stories from "../api/fixtures/stories.json";
 import {
+  dispatch,
   moreReleased,
   NO_RADIUS,
   releaseDay,
@@ -52,6 +53,19 @@ const planet = (dates: Partial<NewPlanet>): NewPlanet => ({
 });
 /** The dates are printed with a no-break space, which nobody wants to read in a test. */
 const plain = (s: string | null) => s?.replace(/\u00a0/g, " ");
+
+describe("the first sentences of the home page", () => {
+  const say = (confirmed: object = {}) =>
+    dispatch({ ...stories, confirmed: { ...stories.confirmed, ...confirmed } } as unknown as Stories).map(plain);
+
+  it("say since when TESS follow-up has decided so much, unless that day was the last one named", () => {
+    const [grown, decided] = say();
+    expect(grown).toMatch(/ since July 15, to 6,451, and 76 new planets arrived after October 1\.$/);
+    expect(decided).toMatch(/^Since July 15, TESS follow-up confirmed /);
+    expect(say({ added_since_month: 0 })[1]).toMatch(/^In the same span, TESS follow-up confirmed /);
+    expect(say({ series: [] })[0]).toMatch(/^Since July 15, TESS follow-up confirmed /);
+  });
+});
 
 describe("shortFacility", () => {
   it("uses the name people know when the archive's own is a whole line", () => {

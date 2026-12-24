@@ -81,6 +81,11 @@ body,
 #root {
   height: 100%;
 }
+/* what the keyboard goes back to, and the first row of a page that was turned, stand clear of the
+   top bar */
+html {
+  scroll-padding-top: calc(var(--topbar-h) + 10px);
+}
 body {
   margin: 0;
   background: var(--void);
@@ -693,8 +698,6 @@ button {
 .table-wrap {
   overflow-x: auto;
   width: 100%;
-  /* a page that the pager turns to begins under the top bar (DataTable, Pager) */
-  scroll-margin-top: calc(var(--topbar-h) + 10px);
   /* scroll-edge cues, CSS only: the two "local" covers ride with the content
      and hide the two "scroll" shades once an edge is reached, so a shade shows
      only on a side that has more table behind it. Tables sit on --surface. */
@@ -2116,10 +2119,6 @@ button {
   /* a table whose rows stand as blocks (DataTable, phoneBlocks), two cells side by side: in a line
      that scrolls sideways a planet's new number stood past the phone's edge. The columns' names go
      out of sight, as above, and each cell has its own. */
-  .table-wrap {
-    /* the top bar has a second row */
-    scroll-margin-top: calc(var(--topbar-h) + 44px);
-  }
   .dtable--blocks,
   .dtable--blocks tbody {
     display: block;
@@ -2206,6 +2205,10 @@ button {
      the grid's first track goes auto. */
   .app {
     grid-template-rows: auto auto 1fr;
+  }
+  /* the bar has a second row */
+  html {
+    scroll-padding-top: calc(var(--topbar-h) + 44px);
   }
   .topbar {
     flex-wrap: wrap;
@@ -3602,6 +3605,16 @@ main:has(.state--loading) > .colophon {
   /* without a key the bar above the claims held only the button */
   .claims-bar:not(:has(.strip-key)) {
     display: none;
+  }
+  /* Firefox and Safari break a page badly inside a column of flex items: what moves on to the next
+     sheet lies over what follows. So these are plain blocks here, as far apart as before. */
+  .main,
+  .view,
+  .stack {
+    display: block;
+  }
+  :is(.main, .view, .stack) > * + * {
+    margin-top: var(--pad) !important;
   }
   /* no row, tile or chart is cut in two by the end of a page, and no title is left behind on one */
   tr,

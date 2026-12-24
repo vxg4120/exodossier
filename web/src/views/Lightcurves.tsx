@@ -82,6 +82,8 @@ export function Lightcurves() {
   // A TOI the current graph no longer resolves has no target page to open (see isLinkable below).
   const open = (r: LightcurveRow) => navigate(planetPath(r, r.name));
 
+  // With nothing graded there is nothing to choose from: the empty state says it.
+  const graded = summary.data?.state !== "empty";
   const strip = useTabStrip(cohort, summary.data);
 
   return (
@@ -104,31 +106,32 @@ export function Lightcurves() {
         <SummaryStrip />
       ) : (
         <Async state={summary}>
-          {/* With nothing graded the tiles would be four dashes; the empty state below says it. */}
-          {(s) => (s.state === "empty" ? null : <SummaryStrip s={s} />)}
+          {(s) => (graded ? <SummaryStrip s={s} /> : null)}
         </Async>
       )}
 
       <Panel title="Per-target results" flush>
-        <div className="tabs" ref={strip}>
-          {COHORT_TABS.map((t) => {
-            const n =
-              t.key === null ? summary.data?.targets : summary.data?.by_cohort[t.key]?.targets;
-            return (
-              <button
-                key={t.label}
-                type="button"
-                className={`tab${cohort === t.key ? " is-active" : ""}`}
-                aria-pressed={cohort === t.key}
-                onClick={() => list.openTab({ cohort: t.key ?? "all" })}
-              >
-                {t.label}
-                {n !== undefined ? <span className="tab__count num">{fmtInt(n)}</span> : null}
-              </button>
-            );
-          })}
-        </div>
-        {summary.data ? (
+        {graded ? (
+          <div className="tabs" ref={strip}>
+            {COHORT_TABS.map((t) => {
+              const n =
+                t.key === null ? summary.data?.targets : summary.data?.by_cohort[t.key]?.targets;
+              return (
+                <button
+                  key={t.label}
+                  type="button"
+                  className={`tab${cohort === t.key ? " is-active" : ""}`}
+                  aria-pressed={cohort === t.key}
+                  onClick={() => list.openTab({ cohort: t.key ?? "all" })}
+                >
+                  {t.label}
+                  {n !== undefined ? <span className="tab__count num">{fmtInt(n)}</span> : null}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+        {summary.data && graded ? (
           <p className="conflict-headline">
             {cohort && summary.data.by_cohort[cohort]
               ? summary.data.by_cohort[cohort].description

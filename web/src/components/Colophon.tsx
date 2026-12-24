@@ -46,7 +46,7 @@ export function refreshDates(runs: IngestRun[]): { each: (string | null)[]; all:
  *  and MAST, then the satellite catalogs that Follow-up reads through Orbital), the correction
  *  channel. A colophon rather than a footer, as on orbital. */
 export function Colophon() {
-  const [runs, setRuns] = useState<IngestRun[] | null>(null);
+  const [runs, setRuns] = useState<IngestRun[] | null>();
 
   useEffect(() => {
     let alive = true;
@@ -54,9 +54,8 @@ export function Colophon() {
       .then((s) => {
         if (alive) setRuns(s.ingest_runs);
       })
-      .catch(() => {
-        /* the colophon is annotation, never an error surface */
-      });
+      // the colophon is annotation, never an error surface
+      .catch(() => void (alive && setRuns(null)));
     return () => {
       alive = false;
     };
@@ -65,9 +64,10 @@ export function Colophon() {
   return <ColophonLine runs={runs} />;
 }
 
-/** The line itself. Without `runs` (still loading, or not to be had) the date is a dash. */
-export function ColophonLine({ runs }: { runs: IngestRun[] | null }) {
-  const { all, each } = runs ? refreshDates(runs) : { all: DASH, each: [] };
+/** The line itself. The date is a dash when `runs` are not to be had. While they are on their way it
+ *  is as wide as it will be: on a phone it decides where the lines break. */
+export function ColophonLine({ runs }: { runs?: IngestRun[] | null }) {
+  const { all, each } = runs ? refreshDates(runs) : { all: runs === null ? DASH : "····-··-··", each: [] };
   return (
     <div className="colophon">
       <span>ExoDossier</span>

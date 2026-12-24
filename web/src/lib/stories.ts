@@ -161,6 +161,8 @@ export function moreReleased(newest: NewPlanet[], more: number | undefined): str
 export function dispatch(s: Stories): string[] {
   const c = s.confirmed;
   const out: string[] = [];
+  /** The day that was named last. */
+  let named: string | null = null;
   if (c.series.length >= 2) {
     const first = c.series[0];
     const last = c.series[c.series.length - 1];
@@ -169,7 +171,9 @@ export function dispatch(s: Stories): string[] {
       net >= 0
         ? `NASA's list of confirmed exoplanets has grown by ${plural(net, "planet", "planets")} since ${fmtDayBefore(first.date, last.date)}, to ${fmtInt(last.count)}`
         : `NASA's list of confirmed exoplanets has shrunk by ${plural(-net, "planet", "planets")} since ${fmtDayBefore(first.date, last.date)}, to ${fmtInt(last.count)}`;
+    named = first.date;
     if (c.month_baseline_date && c.added_since_month > 0) {
+      named = c.month_baseline_date;
       lead += `, and ${plural(c.added_since_month, "new planet", "new planets")} arrived after ${fmtDayBefore(c.month_baseline_date, last.date)}`;
     }
     out.push(lead + ".");
@@ -179,9 +183,7 @@ export function dispatch(s: Stories): string[] {
     const conf = confirmedFromCandidates(v.transitions);
     const out_ = ruledOutFromCandidates(v.transitions);
     const demoted = v.demoted.length;
-    // "In the same span" only when the TOI window starts where the confirmed series does
-    const sameSpan = c.series.length >= 2 && c.series[0].date === v.from_date;
-    const since = sameSpan ? "In the same span" : `Since ${fmtDayBefore(v.from_date, v.to_date)}`;
+    const since = named === v.from_date ? "In the same span" : `Since ${fmtDayBefore(v.from_date, v.to_date)}`;
     const clauses: string[] = [];
     if (conf > 0 || out_ > 0) {
       clauses.push(

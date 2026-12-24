@@ -1,5 +1,6 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import type { AsyncState } from "../hooks/useApi";
+import { underTopBar } from "../lib/topBar";
 
 /** Spinner + label. With `rows`, also a shimmering skeleton of that many lines, so the page holds
     roughly the height of what it is waiting for instead of jumping when the data lands. A label of
@@ -71,20 +72,28 @@ export function ErrorState({
   message,
   onRetry,
   focusRetry,
+  main,
 }: {
   message: string;
   onRetry?: () => void;
   /** Take the focus if it fell to the body: the error replaced a list whose pager or sort
       button the keyboard was on, so Enter retries instead of starting over from the top. */
   focusRetry?: boolean;
+  /** It stands for the main part of a page, whose placeholder was a tall one. */
+  main?: boolean;
 }) {
+  // Who has scrolled in that placeholder would see only what follows it, and no word of this.
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (main && box.current!.getBoundingClientRect().bottom < underTopBar()) window.scrollTo(0, 0);
+  }, [main]);
   const shown = visitorMessage(message);
   const retryRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (focusRetry && document.activeElement === document.body) retryRef.current?.focus();
   }, [focusRetry]);
   return (
-    <div className="state state--error" role="alert">
+    <div ref={box} className="state state--error" role="alert">
       <h2 className="state__title">Signal lost</h2>
       <span className="state__msg" title={shown === message ? undefined : message}>
         {shown}
@@ -124,7 +133,14 @@ export function Async<T>({
   children: (data: T) => ReactNode;
 }) {
   if (state.error)
-    return <ErrorState message={state.error} onRetry={state.reload} focusRetry={Boolean(state.keep)} />;
+    return (
+      <ErrorState
+        message={state.error}
+        onRetry={state.reload}
+        focusRetry={Boolean(state.keep)}
+        main={loadingTall}
+      />
+    );
   if (state.loading && state.data === null)
     return <Loading label={loadingLabel} rows={loadingRows} tall={loadingTall} />;
   if (state.data === null) return <EmptyState title="No data" />;

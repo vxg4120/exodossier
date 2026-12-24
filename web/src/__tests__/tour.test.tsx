@@ -86,6 +86,7 @@ describe("the tour and the page it points at", () => {
   it("is gone once the planet of step 3 is opened, and its heading has the focus", async () => {
     localStorage.setItem("exo_tour_done", "1");
     await open();
+    document.querySelector<HTMLElement>(help)!.focus();
     await click(help);
     await click(next);
     await click(next);
@@ -172,6 +173,26 @@ describe("the tour on a phone", () => {
     expect(step()).toBeNull();
     expect(inSight()).toEqual(["Overview", "Search", "Conflicts"]);
   });
+});
+
+/** The library focuses the first button of a step, which closes the tour, and at the end it gives
+    the focus to a button of the step before, which is gone. */
+describe("the tour with the keyboard alone", () => {
+  it.each([["Done", 5, next], ["the × of a later step", 2, ".driver-popover-close-btn"]])(
+    "has the focus on Next, and gives it back to the ? after %s",
+    async (_, steps, end) => {
+      localStorage.setItem("exo_tour_done", "1");
+      await open();
+      document.querySelector<HTMLElement>(help)!.focus();
+      await click(help);
+      expect(document.activeElement).toBe(document.querySelector(next));
+      for (let i = 0; i < steps; i++) await click(next);
+      expect(document.activeElement).toBe(document.querySelector(next));
+      await click(end);
+      expect(step()).toBeNull();
+      expect(document.activeElement).toBe(document.querySelector(help));
+    },
+  );
 });
 
 describe("the tour of a first visit", () => {

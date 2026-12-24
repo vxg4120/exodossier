@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { fmtInt } from "../lib/format";
+import { underTopBar } from "../lib/topBar";
 
 export interface Column<Row> {
   key: string;
@@ -142,7 +143,7 @@ export function Pager({
     if (!turned.current) return;
     turned.current = false;
     const list = bar.current!.closest(".panel")?.querySelector(".table-wrap");
-    if (list && list.getBoundingClientRect().top < 0) list.scrollIntoView();
+    if (list && list.getBoundingClientRect().top < underTopBar()) list.scrollIntoView();
   }, [offset]);
 
   return (

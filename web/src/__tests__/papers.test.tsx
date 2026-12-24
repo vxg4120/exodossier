@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import papersJson from "../api/fixtures/papers.json";
 import stats from "../api/fixtures/stats.json";
@@ -102,10 +102,12 @@ it("the example data of the landing page is that of the page in short", () => {
 let host: HTMLDivElement;
 let root: Root;
 let address: string;
+let go: NavigateFunction;
 let answer: LatestPapers;
 let landing: Stories;
 
 function Shell() {
+  go = useNavigate();
   const at = useLocation();
   address = at.pathname + at.search;
   return (
@@ -309,19 +311,27 @@ describe("the page of the new papers", () => {
   /** Under the last of 40 rows the window stood still, and on a phone nothing of the next page was
       on the screen. */
   it("begins a page that is turned to at its first row, unless that is in view", async () => {
-    const jumps: string[] = [];
-    let top = -4000;
-    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => ({ top }) as DOMRect);
+    let jumps = 0;
+    const bar = document.body.appendChild(document.createElement("div"));
+    bar.className = "topbar";
+    let top = 46;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return (this === bar ? { top: 0, bottom: 46 } : { top }) as DOMRect;
+    });
     Element.prototype.scrollIntoView = function () {
-      jumps.push(this.className);
+      if (this.matches(".table-wrap")) jumps += 1; // and not the open tab
     };
     await open("/papers");
-    jumps.length = 0; // the open tab
     await press("Next");
-    expect(jumps.filter((name) => name.startsWith("table-wrap"))).toHaveLength(1);
-    top = 200;
+    expect(jumps).toBe(0);
+    top = 45; // its first line is half under the top bar
     await press("Prev");
-    expect(jumps.filter((name) => name.startsWith("table-wrap"))).toHaveLength(1);
+    expect(jumps).toBe(1);
+    await press("Next");
+    expect(jumps).toBe(2);
+    await act(async () => go(-1)); // which leads to where the reader was (useRouteScroll)
+    expect(jumps).toBe(2);
+    bar.remove();
   });
 });
 
