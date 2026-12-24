@@ -30,10 +30,10 @@ export function useWidth<T extends HTMLElement>(fallback: number, paper = PAPER_
       const toPaper = () => flushSync(() => setWidth((w) => Math.min(w, paper)));
       window.addEventListener("beforeprint", toPaper);
       window.addEventListener("afterprint", measure);
-      // Firefox says `afterprint` while the page is still laid out for the paper
+      // Firefox says `afterprint` while the page is still laid out for the paper. (Safari 13 cannot tell.)
       const print = window.matchMedia?.("print");
       const toScreen = (e: MediaQueryListEvent) => void (e.matches || measure());
-      print?.addEventListener("change", toScreen);
+      print?.addEventListener?.("change", toScreen);
       const observer =
         typeof ResizeObserver === "undefined"
           ? null
@@ -46,7 +46,7 @@ export function useWidth<T extends HTMLElement>(fallback: number, paper = PAPER_
         observer?.disconnect();
         window.removeEventListener("beforeprint", toPaper);
         window.removeEventListener("afterprint", measure);
-        print?.removeEventListener("change", toScreen);
+        print?.removeEventListener?.("change", toScreen);
       };
     },
     [fallback, paper],

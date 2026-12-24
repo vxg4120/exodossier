@@ -335,20 +335,32 @@ describe("the page of the new papers", () => {
   });
 });
 
-it("the landing page names the year of a day in the year before", async () => {
-  const { confirmed, toi_verdicts, papers: short } = stories;
+/** "+169 net since Jul 15" stood beside "since July 15, 2026" in August of the next year. */
+it("the landing page names the year of a day in the year before, in its shortest words too", async () => {
+  const { confirmed, toi_verdicts, toi_verdicts_month, papers: short } = stories;
   const last = { ...confirmed.series[confirmed.series.length - 1], date: "2027-01-14" };
+  const more = () => /3 more planets were released on ([^.]*)\./.exec(`${text(host)}`)?.[1];
+  landing = { ...stories, confirmed: { ...confirmed, newest_more: 3 } };
+  await open("/");
+  expect(more()).toMatch(/^[A-Z][a-z]+ \d+$/); // a day of this year
+  await act(async () => root.unmount());
   landing = {
     ...stories,
     as_of: "2027-01-14",
-    confirmed: { ...confirmed, series: [...confirmed.series.slice(0, -1), last] },
+    confirmed: { ...confirmed, series: [...confirmed.series.slice(0, -1), last], newest_more: 3 },
     toi_verdicts: { ...toi_verdicts, to_date: "2027-01-14" },
+    toi_verdicts_month: { ...toi_verdicts_month, to_date: "2027-01-14" },
     papers: { ...short, as_of: "2027-01-14" },
   };
   await open("/");
-  const days = [...text(host)!.matchAll(/(?:since|of|between|on|from) (?:July|September) \d+(, 2026)?/g)];
-  expect(days.length).toBeGreaterThan(6);
-  expect(days.filter((day) => !day[1]).map(String)).toEqual([]);
+  const chart = host.querySelector("svg[aria-label^='Confirmed planets in each']")!.getAttribute("aria-label");
+  // under the chart they stand in their order, and each point says its year
+  host.querySelectorAll(".story-axis").forEach((tick) => tick.remove());
+  const said = `${text(host)} ${chart}`.replace(/\s/g, " ");
+  expect(more()).toMatch(/, 2026$/);
+  const days = [...said.matchAll(/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}(?!\d)(, 2026)?/g)];
+  expect(days.length).toBeGreaterThan(30);
+  expect([...new Set(days.filter((day) => !day[1]).map(String))].sort()).toEqual(["Jan 14,", "January 14,"]);
 });
 
 describe("the landing page's panel of the new papers", () => {

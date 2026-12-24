@@ -20,7 +20,7 @@ import {
   unexplainedWords,
 } from "../lib/newpapers";
 import { planetPath } from "../lib/planetLink";
-import { fmtMonth, fmtReleased } from "../lib/stories";
+import { fmtDayShort, fmtMonth } from "../lib/stories";
 import { Citation } from "./Citation";
 import { DataTable, type Column } from "./DataTable";
 import { Qualified } from "./Qualified";
@@ -109,7 +109,7 @@ export const releasedColumn = <Row extends PaperRow>(asOf: string | null): Colum
       <>
         <span className="num" title={r.corrected ? CORRECTED : undefined}>
           {r.corrected ? "by\u00a0" : null}
-          {fmtReleased(r.released, asOf)}
+          {fmtDayShort(r.released, asOf)}
         </span>
         {out ? <span className="hint cell-note">paper of {fmtMonth(out)}</span> : null}
       </>

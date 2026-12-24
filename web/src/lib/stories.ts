@@ -65,14 +65,15 @@ export function fmtDay(iso: string | null | undefined, withYear = false): string
 }
 
 /** The same, with its year only where that is not the one of `asOf`, which stands beside it. */
-export const fmtDayBefore = (iso: string | null, asOf: string | null): string =>
+export const fmtDayBefore = (iso: string | null | undefined, asOf: string | null): string =>
   fmtDay(iso, iso?.slice(0, 4) !== asOf?.slice(0, 4));
 
-/** "2026-07-15" -> "Jul 15" for tight labels. */
-export function fmtDayShort(iso: string | null | undefined): string {
-  const [, m, d] = (iso ?? "").slice(0, 10).split("-").map(Number);
+/** "2026-07-15" -> "Jul 15" for tight labels, or "Jul 15, 2026" where that is not the year of `asOf`. */
+export function fmtDayShort(iso: string | null | undefined, asOf: string | null): string {
+  const [y, m, d] = (iso ?? "").slice(0, 10).split("-").map(Number);
   if (!MONTHS[m - 1] || !d) return "—";
-  return `${MONTHS[m - 1].slice(0, 3)}\u00a0${d}`;
+  const day = `${MONTHS[m - 1].slice(0, 3)}\u00a0${d}`;
+  return asOf && y !== Number(asOf.slice(0, 4)) ? `${day}, ${y}` : day;
 }
 
 /** "2026-06" -> "June 2026" / "Jun", and "2026" as it is. */
@@ -132,27 +133,21 @@ export function shortFacility(name: string): string {
 }
 
 /* ---- the newest planets ------------------------------------------------------------------ */
-/** A day of release, with its year when that is not the year of the figures. */
-export function fmtReleased(day: string, asOf: string | null): string {
-  const year = day.slice(0, 4);
-  return asOf && year !== asOf.slice(0, 4) ? `${fmtDayShort(day)}, ${year}` : fmtDayShort(day);
-}
-
 /** The day NASA released a new planet. When it is not known, the two snapshots the planet arrived
     between. */
 export function releaseDay(p: NewPlanet, asOf: string | null): string {
-  if (p.released) return fmtReleased(p.released, asOf);
-  const seen = fmtDayShort(p.first_seen);
-  return p.last_absent ? `${fmtDayShort(p.last_absent)} to ${seen}` : `by ${seen}`;
+  if (p.released) return fmtDayShort(p.released, asOf);
+  const seen = fmtDayShort(p.first_seen, asOf);
+  return p.last_absent ? `${fmtDayShort(p.last_absent, asOf)} to ${seen}` : `by ${seen}`;
 }
 
 /** What stands under the list when it was cut inside one day, or null. */
-export function moreReleased(newest: NewPlanet[], more: number | undefined): string | null {
+export function moreReleased(newest: NewPlanet[], more: number | undefined, asOf: string | null): string | null {
   const last = newest[newest.length - 1];
   if (!more || !last) return null;
   return last.released
-    ? `${plural(more, "more planet was", "more planets were")} released on ${fmtDay(last.released)}.`
-    : `${plural(more, "more planet", "more planets")} arrived between ${fmtDay(last.last_absent)} and ${fmtDay(last.first_seen)}.`;
+    ? `${plural(more, "more planet was", "more planets were")} released on ${fmtDayBefore(last.released, asOf)}.`
+    : `${plural(more, "more planet", "more planets")} arrived between ${fmtDayBefore(last.last_absent, asOf)} and ${fmtDayBefore(last.first_seen, asOf)}.`;
 }
 
 /* ---- the dispatch ------------------------------------------------------------------------ */

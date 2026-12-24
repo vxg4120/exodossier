@@ -41,7 +41,7 @@ function line(runs?: IngestRun[] | null): string {
       <ColophonLine runs={runs} />
     </StaticRouter>,
   );
-  const text = html.replace(/<\/span><span>/g, " | ").replace(/<[^>]*>/g, "");
+  const text = html.replace(/<\/div><div>/g, " | ").replace(/<[^>]*>/g, "");
   return text.slice(0, text.indexOf(" | satellites"));
 }
 
@@ -89,7 +89,7 @@ describe("the footer's refresh date", () => {
     for (const [end, said] of [["yes", /^refreshed 2026-\d\d-\d\d$/], ["no", /^refreshed —$/]] as const) {
       answer = new Promise((yes, no) => (settle = { yes, no }));
       await act(async () => root.render(<MemoryRouter key={end}><Colophon /></MemoryRouter>));
-      const date = () => host.querySelectorAll(".colophon > span")[1].textContent;
+      const date = () => host.querySelector(".colophon")!.children[1].textContent;
       expect(date()).toBe("refreshed ····-··-··");
       await act(async () => (end === "yes" ? settle.yes(stats) : settle.no(new Error("Failed to fetch"))));
       expect(date()).toMatch(said);

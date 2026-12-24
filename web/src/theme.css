@@ -119,7 +119,7 @@ a:hover {
   text-underline-offset: 2px;
 }
 /* in running text a link is told apart without its color, as in the colophon */
-:where(p) a:where(:not([class], :hover)) {
+:where(p, .state__msg, .story-record__line, .roman-dates__what) a:where(:not([class], :hover)) {
   text-decoration: underline dotted;
   text-underline-offset: 3px;
 }
@@ -407,6 +407,7 @@ button {
   margin: 4px 0 0;
   /* the measure shared with orbital */
   max-width: 72ch;
+  overflow-wrap: anywhere; /* an unknown page repeats its address */
 }
 
 /* =============================================================================
@@ -1148,8 +1149,6 @@ button {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 640px;
-  overflow-y: auto;
 }
 .result-row {
   width: 100%;
@@ -1477,6 +1476,10 @@ button {
   cursor: pointer;
   width: fit-content;
 }
+/* a citation above it is a second small thing to press: 24px from the middle of one to the other's */
+.claim__ref + .claim__more {
+  margin-top: 6px;
+}
 .claim__more summary:hover,
 .claim__more[open] summary {
   color: var(--ink-dim);
@@ -1719,6 +1722,7 @@ button {
   padding: 40px 16px;
   text-align: center;
   color: var(--ink-dim);
+  overflow-wrap: anywhere; /* it repeats what was asked for, and an address can be one long word */
 }
 .state__title {
   /* an h2 in the error and empty states; a plain label while loading */
@@ -2097,6 +2101,9 @@ button {
   .claims tbody td {
     border-bottom: none;
   }
+  .claims tbody th.claims__attr {
+    white-space: normal;
+  }
   .claims__resolved .margin {
     text-align: right;
   }
@@ -2321,6 +2328,9 @@ button {
   .claim__ref a,
   .cell-cite a {
     display: inline-block;
+  }
+  .claim__ref + .claim__more {
+    margin-top: 18px;
   }
   .claim-list a,
   .ts-caveat summary,
@@ -3141,15 +3151,16 @@ button {
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(13.5em, 1fr));
+  /* as wide as "False positive" with four figures and its share */
+  grid-template-columns: repeat(auto-fill, minmax(min(19.5em, 100%), 1fr));
   gap: 6px 16px;
+  font-size: var(--fs-xs);
 }
 .story-mix__item {
   display: grid;
   grid-template-columns: 1fr auto 3.5em;
   align-items: center;
   gap: 8px;
-  font-size: var(--fs-xs);
 }
 .story-mix__item .num {
   text-align: right;
@@ -3474,6 +3485,10 @@ main:has(.state--loading) > .colophon {
   .roman-dates li::after {
     forced-color-adjust: none;
   }
+  /* the page shone through a bar that is only a gradient: those are left out */
+  .topbar {
+    background-color: Canvas;
+  }
   /* a transparent line only holds the place of the one that marks what is open: here both show */
   .navlink:not(.is-active),
   .tab:not(.is-active) {
@@ -3602,6 +3617,18 @@ main:has(.state--loading) > .colophon {
     max-width: 100%;
     height: auto;
   }
+  /* Safari sets no text columns on paper, and a width in a media query is its window's there: one long
+     column of names, and beside a drawing the claims stood one word wide */
+  .named {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  }
+  .claims__split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .claims__split > .strip {
+    grid-area: auto;
+  }
   /* without a key the bar above the claims held only the button */
   .claims-bar:not(:has(.strip-key)) {
     display: none;
@@ -3618,6 +3645,7 @@ main:has(.state--loading) > .colophon {
   }
   /* no row, tile or chart is cut in two by the end of a page, and no title is left behind on one */
   tr,
+  li,
   .stat,
   .assert-line,
   .colophon,
@@ -3631,5 +3659,19 @@ main:has(.state--loading) > .colophon {
   h2,
   h3 {
     break-after: avoid;
+  }
+}
+/* A sheet in landscape has room for two panels side by side. In a grid, what follows lay over the list of
+   movements that goes on on the next sheet. Firefox breaks floats well. */
+@media print and (min-width: 901px) {
+  .grid--2:has(.story-bars) {
+    display: flow-root;
+  }
+  .grid--2:has(.story-bars) > * {
+    float: left;
+    width: calc(50% - var(--pad) / 2);
+  }
+  .grid--2:has(.story-bars) > * + * {
+    float: right;
   }
 }

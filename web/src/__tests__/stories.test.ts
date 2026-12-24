@@ -85,18 +85,23 @@ describe("the newest planets", () => {
   it("show what the snapshots leave open when the day is not known", () => {
     const p = planet({ released: null, last_absent: "2026-12-01" });
     expect(plain(releaseDay(p, "2026-12-22"))).toBe("Dec 1 to Dec 20");
+    expect(plain(releaseDay(p, "2027-01-02"))).toBe("Dec 1, 2026 to Dec 20, 2026");
     // an API from before the release dates sends the first snapshot alone
     expect(plain(releaseDay(planet({}), "2026-12-22"))).toBe("by Dec 20");
   });
   it("say how many of the last day are not listed", () => {
     const dated = [planet({ released: "2026-12-17" }), planet({ released: "2026-12-10" })];
-    expect(plain(moreReleased(dated, 1))).toBe("1 more planet was released on December 10.");
-    expect(plain(moreReleased([planet({ released: null, last_absent: "2026-12-01" })], 4))).toBe(
-      "4 more planets arrived between December 1 and December 20.",
+    const more = (newest: NewPlanet[], n: number | undefined, asOf = "2026-12-22") => moreReleased(newest, n, asOf);
+    const undated = [planet({ released: null, last_absent: "2026-12-01" })];
+    expect(plain(more(dated, 1))).toBe("1 more planet was released on December 10.");
+    expect(plain(more(undated, 4))).toBe("4 more planets arrived between December 1 and December 20.");
+    expect(plain(more(dated, 1, "2027-01-02"))).toBe("1 more planet was released on December 10, 2026.");
+    expect(plain(more(undated, 4, "2027-01-02"))).toBe(
+      "4 more planets arrived between December 1, 2026 and December 20, 2026.",
     );
-    expect(moreReleased(dated, 0)).toBeNull();
-    expect(moreReleased(dated, undefined)).toBeNull(); // an older API
-    expect(moreReleased([], 3)).toBeNull();
+    expect(more(dated, 0)).toBeNull();
+    expect(more(dated, undefined)).toBeNull(); // an older API
+    expect(more([], 3)).toBeNull();
   });
   it("come newest first in the fixture, each released between its two snapshots", () => {
     const days = stories.confirmed.newest.map((p) => p.released);

@@ -29,6 +29,9 @@ const LIST = {
   filters: { tab: CONFLICT_TABS.map((t) => t.key), dramatic: ["false", "true"], sigma: ["", String(SURE)] },
 } as const;
 
+/** A list, and the filters it was asked for with. */
+type Listed = ConflictsResponse & { filters: Required<ConflictFilters> };
+
 export function Conflicts() {
   const navigate = useNavigate();
   const list = useListParams(LIST);
@@ -43,9 +46,13 @@ export function Conflicts() {
 
   const stats = useApi(() => getStats(), []);
   // keep: the rows stay on screen, dimmed, while the next page loads, so the pager keeps focus;
-  // keyed by the tab, so a tab change shows the loader, not the old tab's rows under new headers
-  const page = useApi<ConflictsResponse>(
-    () => getConflicts(tab.key, LIST.limit, list.offset, { q, dramatic, minSigma }),
+  // keyed by the tab, so a tab change shows the loader, not the old tab's rows under new headers.
+  // With what was asked for, so nothing said about them describes the list that is still loading.
+  const page = useApi<Listed>(
+    async () => {
+      const filters = { q, dramatic, minSigma };
+      return { ...(await getConflicts(tab.key, LIST.limit, list.offset, filters)), filters };
+    },
     [tab.key, list.offset, q, dramatic, minSigma],
     { keep: true, keepKey: tab.key },
   );
@@ -132,9 +139,9 @@ export function Conflicts() {
         <Async state={page} loadingLabel="Loading conflicts" loadingRows={10}>
           {(data) => (
             <>
-              <ListLine tab={tab} data={data} filters={{ q, dramatic, minSigma }} />
+              <ListLine tab={tab} data={data} />
               {data.total === 0 ? (
-                <NoRows q={q} dramatic={dramatic} minSigma={minSigma} />
+                <NoRows {...data.filters} />
               ) : pastTheEnd(data.rows.length, data.total) ? (
                 // a page past the end: the list shrank since it was counted
                 <EmptyState
@@ -170,16 +177,8 @@ export function Conflicts() {
 /** How much of the list the filters keep, the day and the sources of what it says, and the same
     rows as a file. An API from before the filters does not count the whole list; it has not applied
     them either, and has no file. */
-function ListLine({
-  tab,
-  data,
-  filters,
-}: {
-  tab: ConflictTab;
-  data: ConflictsResponse;
-  filters: ConflictFilters;
-}) {
-  const whole = data.unfiltered_total;
+function ListLine({ tab, data }: { tab: ConflictTab; data: Listed }) {
+  const { filters, unfiltered_total: whole } = data;
   const filtered = Boolean(filters.q || filters.dramatic || filters.minSigma);
   const csv = conflictsCsvUrl(tab.key, filters);
   return (

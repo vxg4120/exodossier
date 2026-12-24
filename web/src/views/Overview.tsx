@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { getConflicts, getStats, getStories } from "../api/client";
 import type {
   ConflictRow, IngestRun, NewPlanet, PapersInShort, PlanetRecord, Stats, Stories, VerdictWindow,
@@ -10,6 +10,7 @@ import { CONFLICT_TABS, dramaticCounterpart } from "../lib/conflicts";
 import { runStatusMeta } from "../lib/dispositions";
 import { SURE } from "../lib/margins";
 import { planetPath } from "../lib/planetLink";
+import { readSession, writeSession } from "../lib/session";
 import {
   awaitingVerdict,
   confirmedFromCandidates,
@@ -37,6 +38,7 @@ import { StatTile } from "../components/StatTile";
 import { Async, Loading } from "../components/States";
 import { DataTable, type Column } from "../components/DataTable";
 import { TfopwgBadge } from "../components/DispositionBadge";
+import { MoreButton } from "../components/MoreButton";
 import { ChangedNumbers, ChangesHeadline } from "../components/PaperNumbers";
 import { Qualified } from "../components/Qualified";
 import { BarRows, MixBar, MonthBars, SnapshotSteps, type BarRow } from "../components/StoryCharts";
@@ -219,7 +221,7 @@ function StoryPanels({ s }: { s: Stories }) {
             hasConfirmedChange && base ? (
               <>
                 on NASA&rsquo;s list, <span className="num">{netSign(last.count - (c.series[0]?.count ?? last.count))}</span>{" "}
-                net since {fmtDayShort(base)}
+                net since {fmtDayShort(base, last.date)}
               </>
             ) : (
               "on NASA's confirmed-planet list"
@@ -237,12 +239,12 @@ function StoryPanels({ s }: { s: Stories }) {
             <StatTile
               label="Confirmed by follow-up"
               value={confirmedFromCandidates(v.transitions)}
-              sub={`TESS candidates marked confirmed since ${fmtDayShort(v.from_date)}`}
+              sub={`TESS candidates marked confirmed since ${fmtDayShort(v.from_date, v.to_date)}`}
             />
             <StatTile
               label="Ruled out"
               value={ruledOutFromCandidates(v.transitions)}
-              sub={`TESS candidates marked false positive or false alarm since ${fmtDayShort(v.from_date)}`}
+              sub={`TESS candidates marked false positive or false alarm since ${fmtDayShort(v.from_date, v.to_date)}`}
             />
           </>
         ) : null}
@@ -294,7 +296,7 @@ function ConfirmedPanel({ s }: { s: Stories }) {
   const first = c.series[0];
   const last = c.series[c.series.length - 1];
   const net = last.count - first.count;
-  const more = moreReleased(c.newest, c.newest_more);
+  const more = moreReleased(c.newest, c.newest_more, s.as_of);
   const headline =
     net === 0
       ? `NASA's confirmed list holds ${fmtInt(last.count)} planets, the same count as on ${fmtDayBefore(first.date, last.date)}.`
@@ -355,7 +357,7 @@ function ConfirmedPanel({ s }: { s: Stories }) {
             ? "The confirmed list shrank"
             : "The confirmed list held steady"
       }
-      meta={`${fmtDayShort(first.date)} to ${fmtDayShort(last.date)}`}
+      meta={`${fmtDayShort(first.date, last.date)} to ${fmtDayShort(last.date, last.date)}`}
       headline={headline}
       how={
         <>
@@ -378,7 +380,7 @@ function ConfirmedPanel({ s }: { s: Stories }) {
               {c.removed.map((r, i) => (
                 <span key={r.pl_name}>
                   {i > 0 ? ", " : null}
-                  <span className="mono-hi">{r.pl_name}</span> (last seen {fmtDayShort(r.last_seen)})
+                  <span className="mono-hi">{r.pl_name}</span> (last seen {fmtDayShort(r.last_seen, last.date)})
                 </span>
               ))}
               . A name can leave when the archive renames a planet, so a departure is not always a
@@ -402,7 +404,7 @@ function PapersPanel({ p }: { p: PapersInShort }) {
   return (
     <Story
       title="New papers, new numbers"
-      meta={`${fmtDayShort(p.since)} to ${fmtDayShort(p.as_of)}`}
+      meta={`${fmtDayShort(p.since, p.as_of)} to ${fmtDayShort(p.as_of, p.as_of)}`}
       headline={<ChangesHeadline of={p} />}
       how={
         <>
@@ -448,7 +450,7 @@ function SizesPanel({ s }: { s: Stories }) {
   return (
     <Story
       title="What the new planets look like"
-      meta={`${fmtInt(total)} new since ${fmtDayShort(c.baseline_date ?? "")}`}
+      meta={`${fmtInt(total)} new since ${fmtDayShort(c.baseline_date, listDate)}`}
       headline={sizesHeadline(c.sizes, total)}
       how={
         <>
@@ -573,17 +575,26 @@ function FacilitiesPanel({ s }: { s: Stories }) {
 /* ---- d. verdicts on TESS candidates ------------------------------------------------------ */
 function VerdictsPanel({ s }: { s: Stories }) {
   const windows: { key: string; label: string; w: VerdictWindow }[] = [
-    { key: "base", label: `Since ${fmtDayShort(s.toi_verdicts.from_date ?? "")}`, w: s.toi_verdicts },
+    { key: "base", label: `Since ${fmtDayShort(s.toi_verdicts.from_date, s.toi_verdicts.to_date)}`, w: s.toi_verdicts },
   ];
   if (s.toi_verdicts_month.from_date && s.toi_verdicts_month.from_date !== s.toi_verdicts.from_date) {
     windows.push({
       key: "month",
-      label: `Since ${fmtDayShort(s.toi_verdicts_month.from_date)}`,
+      label: `Since ${fmtDayShort(s.toi_verdicts_month.from_date, s.toi_verdicts_month.to_date)}`,
       w: s.toi_verdicts_month,
     });
   }
-  const [active, setActive] = useState(windows[0].key);
-  const [showAll, setShowAll] = useState(false);
+  // Which span is shown, and how much of its list, belongs to the history entry, as the place on the
+  // page does (useRouteScroll): the way back from a planet leads to where the reader was.
+  const { key, pathname } = useLocation();
+  const kept = `exo_verdicts ${key} ${pathname}`;
+  const [{ active, showAll }, setView] = useState(
+    () => (readSession(kept) as { active: string; showAll: boolean } | null) ?? { active: windows[0].key, showAll: false },
+  );
+  const view = (active: string, showAll: boolean) => {
+    setView({ active, showAll });
+    writeSession(kept, { active, showAll });
+  };
   const cur = (windows.find((x) => x.key === active) ?? windows[0]).w;
   const conf = confirmedFromCandidates(cur.transitions);
   const out = ruledOutFromCandidates(cur.transitions);
@@ -632,10 +643,7 @@ function VerdictsPanel({ s }: { s: Stories }) {
               type="button"
               className={`tab${x.key === active ? " is-active" : ""}`}
               aria-pressed={x.key === active}
-              onClick={() => {
-                setActive(x.key);
-                setShowAll(false);
-              }}
+              onClick={() => view(x.key, false)}
             >
               {x.label}
             </button>
@@ -644,9 +652,9 @@ function VerdictsPanel({ s }: { s: Stories }) {
       ) : null}
       {rows.length > 0 ? <BarRows rows={rows} max={max} stacked /> : null}
       {cur.transitions.length > TRANSITIONS_SHOWN ? (
-        <button type="button" className="btn story-more" onClick={() => setShowAll((v) => !v)}>
+        <MoreButton open={showAll} onToggle={() => view(active, !showAll)}>
           {showAll ? "Show the largest movements" : `Show all ${fmtInt(cur.transitions.length)} movements`}
-        </button>
+        </MoreButton>
       ) : null}
       {demoted.length > 0 ? (
         <div className="story-demoted">

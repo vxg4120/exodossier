@@ -70,13 +70,13 @@ export function ColophonLine({ runs }: { runs?: IngestRun[] | null }) {
   const { all, each } = runs ? refreshDates(runs) : { all: runs === null ? DASH : "····-··-··", each: [] };
   return (
     <div className="colophon">
-      <span>ExoDossier</span>
+      <div>ExoDossier</div>
       {all ? (
-        <span>
+        <div>
           refreshed <span className="num">{all}</span>
-        </span>
+        </div>
       ) : null}
-      <span>
+      <div>
         {all ? "sources:" : "sources, last refreshed:"}{" "}
         {ARCHIVES.map((a, i) => (
           <Fragment key={a.name}>
@@ -87,8 +87,8 @@ export function ColophonLine({ runs }: { runs?: IngestRun[] | null }) {
             {all ? null : <span className="num"> {each[i] ?? "not yet"}</span>}
           </Fragment>
         ))}
-      </span>
-      <span>
+      </div>
+      <div>
         satellites:{" "}
         <a href="https://celestrak.org/" target="_blank" rel="noreferrer">
           CelesTrak
@@ -101,16 +101,16 @@ export function ColophonLine({ runs }: { runs?: IngestRun[] | null }) {
         <a href="https://planet4589.org/space/gcat/" target="_blank" rel="noreferrer">
           GCAT
         </a>
-      </span>
-      <span>
+      </div>
+      <div>
         <Link to="/about">about &amp; methodology</Link>
-      </span>
-      <span>
+      </div>
+      <div>
         corrections:{" "}
         <a href="https://github.com/vxg4120/exodossier/issues" target="_blank" rel="noreferrer">
           open an issue
         </a>
-      </span>
+      </div>
     </div>
   );
 }
