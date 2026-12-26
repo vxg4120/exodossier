@@ -46,8 +46,8 @@ def one_day(**lists):
 
 def lines(**lists):
     """What a reader sees of it, without the links and the heading."""
-    text = unescape(re.sub(r"<[^>]+>", "", one_day(**lists).findtext(f"{ATOM}content")))
-    return text.strip().split("\n")[2:]
+    listed = one_day(**lists).findtext(f"{ATOM}content").partition("<ul>\n")[2]
+    return unescape(re.sub(r"<[^>]+>", "", listed)).strip().split("\n")
 
 
 # ---- the numbers, as web/src/lib/format.ts and margins.ts print them -----------------------------
@@ -90,6 +90,13 @@ def test_there_is_an_entry_for_each_day_with_news_the_newest_first():
         rows = [row["name"] for kind in KINDS for row in PAPERS[kind] if row["released"] == day]
         text = entry.findtext(f"{ATOM}content")
         assert [unescape(n) for n in re.findall(r"<li><a [^>]+>([^<]+)</a>: ", text)] == rows
+
+
+def test_a_first_number_is_the_first_in_the_archive():
+    """HIP 67522 b's mass was measured in 2024, by a paper that the archive does not have."""
+    text = entries(PAPERS)["2026-11-05"].findtext(f"{ATOM}content")
+    said = "<h3>First numbers in the archive</h3>\n<p>Some may be new only to the archive: "
+    assert text.count(said) == 1 == text.count("only to the archive")
 
 
 def test_the_feed_has_what_a_reader_needs_of_it():
@@ -207,7 +214,7 @@ def test_a_day_that_is_only_that_of_a_copy_is_no_day_of_release():
 def test_names_and_addresses_cannot_break_the_page_they_end_up_in():
     odd = {**row("<b>A&B</b> 2026", minimum=None), "name": "Teegarden's <Star> b",
            "preferred_id": "Teegarden's <Star> b"}
-    assert one_day(first=[odd]).findtext(f"{ATOM}content").split("\n")[2] == (
+    assert one_day(first=[odd]).findtext(f"{ATOM}content").split("\n")[3] == (
         f"<li><a href=\"{ORIGIN}/target/Teegarden&#x27;s%20%3CStar%3E%20b\">"
         "Teegarden&#x27;s &lt;Star&gt; b</a>: mass 5 Earth masses "
         "(<a href=\"https://ads.example/?a=1&amp;b=2\">&lt;b&gt;A&amp;B&lt;/b&gt; 2026</a>)</li>")
@@ -216,7 +223,7 @@ def test_names_and_addresses_cannot_break_the_page_they_end_up_in():
 def test_a_planet_without_an_address_that_lasts_has_no_link():
     """A slash in its name is enough. One such row made the feed fail for as long as it was news."""
     bare = {**row(minimum=None), "name": "Odd/1 b", "preferred_id": None}
-    assert one_day(first=[bare]).findtext(f"{ATOM}content").split("\n")[2].startswith(
+    assert one_day(first=[bare]).findtext(f"{ATOM}content").split("\n")[3].startswith(
         "<li>Odd/1 b: mass 5 Earth masses (<a ")
 
 

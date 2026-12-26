@@ -692,3 +692,6 @@ made in groups and reviewed again. The findings are named by their numbers in th
       until it changes again.
 - [ ] Text that somebody is composing with an input method at the very moment of the change stands
       there twice.
+- [x] The feed called a number the first where it is the first in NASA's archive: HIP 67522 b's mass
+      was measured in 2024, by a paper that the archive does not have. It says so now, as the page
+      does.

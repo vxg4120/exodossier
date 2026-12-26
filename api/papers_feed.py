@@ -36,6 +36,9 @@ PATH = "/papers.xml"
 # address, and stays what it is when the site moves away from that domain.
 _ID = "tag:vibcreates.com,2026-12-23:exodossier/papers"
 
+# as the page says it (web/src/views/Papers.tsx)
+_ONLY_HERE = ("<p>Some may be new only to the archive: a paper can repeat what another one "
+              "measured.</p>\n")
 _ONE_OF = {"changed": "changed number", "first": "first number", "new": "new planet"}
 
 
@@ -144,7 +147,9 @@ def _planet(row: dict[str, Any], origin: str) -> str:
 def _list(kind: str, rows: list[dict[str, Any]], origin: str) -> str:
     lines = "".join(
         f"<li>{_planet(row, origin)}: {_LINE[kind](row)}</li>\n" for row in rows)
-    return f"<h3>{_ONE_OF[kind].capitalize()}s</h3>\n<ul>\n{lines}</ul>\n"
+    first = kind == "first"
+    return (f"<h3>{_ONE_OF[kind].capitalize()}s{" in the archive" * first}</h3>\n"
+            f"{_ONLY_HERE * first}<ul>\n{lines}</ul>\n")
 
 
 # ---- the feed ------------------------------------------------------------------------------------
