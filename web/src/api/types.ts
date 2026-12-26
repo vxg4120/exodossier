@@ -431,7 +431,7 @@ export interface PaperNumber {
 export interface CitedPaper {
   paper: string | null;
   paper_url: string | null;
-  /** The month it came out, "2026-07". */
+  /** The month it came out, "2026-07", or the year alone. */
   published: string;
 }
 
@@ -444,6 +444,8 @@ export interface PaperRow extends CitedPaper {
   released: string;
   /** The archive has given them a new day since: they were there by `released`. */
   corrected: boolean;
+  /** The newest day it gave them, when it has corrected them. */
+  redated: string | null;
 }
 
 /** One number out of a paper. */

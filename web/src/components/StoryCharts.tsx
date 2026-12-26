@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { ConfirmedPoint, TfopwgCode } from "../api/types";
 import { useWidth } from "../hooks/useWidth";
 import { fmtInt } from "../lib/format";
-import { fmtDay, fmtDayShort, fmtMonth, pct, tfopwgMeta } from "../lib/stories";
+import { fmtDay, fmtDayBefore, fmtDayShort, fmtMonth, pct, tfopwgMeta } from "../lib/stories";
 import { TfopwgBadge } from "./DispositionBadge";
 
 /* Hand-rolled story visuals in the CongestionHeatmap manner: plain SVG and CSS, no chart
@@ -76,7 +76,7 @@ export function SnapshotSteps({ points }: { points: ConfirmedPoint[] }) {
   const last = points[points.length - 1];
   const summary =
     `Confirmed planets in each retained snapshot, from ${fmtInt(first.count)} on ` +
-    `${fmtDay(first.date)} to ${fmtInt(last.count)} on ${fmtDay(last.date)}.`;
+    `${fmtDayBefore(first.date, last.date)} to ${fmtInt(last.count)} on ${fmtDay(last.date)}.`;
 
   return (
     <div className="story-plot" ref={ref}>
@@ -94,7 +94,8 @@ export function SnapshotSteps({ points }: { points: ConfirmedPoint[] }) {
           <g key={p.date}>
             {dated.has(i) ? (
               <text className="story-axis" x={xs[i]} y={H - 10} textAnchor={i === 0 ? "start" : i === points.length - 1 ? "end" : "middle"}>
-                {fmtDayShort(p.date)}
+                {/* in their order, and each point says its year */}
+                {fmtDayShort(p.date, null)}
               </text>
             ) : null}
             <circle className="story-point" cx={xs[i]} cy={y(p.count)} r={4} />

@@ -162,19 +162,14 @@ describe("the order of the page", () => {
 });
 
 describe("the caveats", () => {
-  const points = () => [...host.querySelectorAll(".ts-caveat li")].map((li) => li.querySelector("strong")!.textContent);
+  const points = (where: string) =>
+    [...host.querySelectorAll(`.ts-caveat li > ${where} > strong:first-child`)].map((point) => point.textContent);
 
   it("stand written out, and on a phone fold out from their points", async () => {
     await open();
-    expect(host.querySelectorAll(".ts-caveat details")).toHaveLength(0);
-    const all = points();
-    expect(all).toHaveLength(4);
-
-    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
-    act(() => root.unmount());
-    root = createRoot(host);
-    await open();
-    expect(points()).toEqual(all);
+    // both are there, and the style sheet shows one of them
+    expect(points(".fold-out")).toHaveLength(4);
+    expect(points(".fold-in > summary")).toEqual(points(".fold-out"));
     const folds = [...host.querySelectorAll<HTMLDetailsElement>(".ts-caveat details")];
     expect(folds.map((d) => d.open)).toEqual([false, false, false, false]);
     expect(folds[1].textContent).toMatch(/^Positions are approximate\.The element sets are refreshed/);

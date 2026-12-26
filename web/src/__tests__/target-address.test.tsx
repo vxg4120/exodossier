@@ -59,7 +59,8 @@ const navigate = async (to: string | number) => {
   await act(async () => (typeof to === "number" ? go(to) : go(to)));
   await act(async () => void (await vi.dynamicImportSettled()));
 };
-const heading = () => host.querySelector(".idhead__name")?.textContent;
+/** The planet's name, once the page has it: until then there is a gap of its height. */
+const heading = () => host.querySelector(".idhead__name:not([data-arriving])")?.textContent;
 
 beforeEach(() => {
   asked = [];
@@ -199,8 +200,11 @@ describe("an address that names nothing", () => {
 
   it("is not what an API that fails is taken for", async () => {
     await mount(["/target/Kepler-452%20b"]);
+    expect(host.querySelectorAll("[data-arriving]")).toHaveLength(1);
     await act(async () => refusals[0](new Error("500 Internal Server Error for /target/x")));
     expect(says()).toMatch(/Signal lost.*Retry/);
+    // nor does the page go on as if the name were still to come
+    expect(host.querySelectorAll("[data-arriving]")).toHaveLength(0);
   });
 });
 

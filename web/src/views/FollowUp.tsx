@@ -616,9 +616,7 @@ function Forecaster({
                   <>
                     {" "}
                     ·{" "}
-                    <Link to={planetPath(current, current.candidate)} className="hint">
-                      view dossier ›
-                    </Link>
+                    <Link to={planetPath(current, current.candidate)}>view dossier ›</Link>
                   </>
                 ) : null}
                 {current.has_conflict ? (

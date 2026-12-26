@@ -62,9 +62,10 @@ export function About() {
         <div className="prose">
           <h3>Disposition conflicts</h3>
           <p>
-            Each source&rsquo;s raw disposition is mapped to a canonical one:{" "}
-            <code>CONFIRMED</code>, <code>KNOWN_PLANET</code>, <code>CONTROVERSIAL</code>,{" "}
-            <code>CANDIDATE</code>, <code>AMBIGUOUS</code> or <code>FALSE_POSITIVE</code>. A
+            {/* a translator puts the codes behind the sentence if a text is in two pieces, as before {" "} */}
+            Each source&rsquo;s raw disposition is mapped to a canonical one: <code>CONFIRMED</code>{", "}
+            <code>KNOWN_PLANET</code>, <code>CONTROVERSIAL</code>, <code>CANDIDATE</code>{", "}
+            <code>AMBIGUOUS</code> or <code>FALSE_POSITIVE</code>. A
             candidate is in conflict when its sources do not agree on one of these. The TESS lists
             say KNOWN&nbsp;PLANET of a planet that was confirmed before TESS, so beside a CONFIRMED
             it is the same answer. The <em>dramatic</em> kind pairs a FALSE&nbsp;POSITIVE with a
@@ -173,7 +174,7 @@ export function About() {
                   <strong>{s.name}</strong>
                   {s.used_for}{" "}
                   <a href={s.url} target="_blank" rel="noreferrer noopener">
-                    {s.url}
+                    {s.url.replace(/^https?:\/\/|\/$/g, "")}
                   </a>
                   <br />
                   <em>{s.citation}</em>

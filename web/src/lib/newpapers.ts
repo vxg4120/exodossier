@@ -53,8 +53,9 @@ export function unexplainedWords({
 export const solutionsWords = ({ n, low, high }: NonNullable<PaperNumber["solutions"]>) =>
   `one of ${n} solutions, ${fmtNum(low)} to ${fmtNum(high)}`;
 
-/** When a paper came out, where that was a year or more before the archive had it: "2021-03". */
+/** When a paper came out, where that was a year or more before the archive had it: "2021-03". Of
+    one whose month is not known it is said when it holds for December too. */
 export function cameOut({ published, released }: Pick<PaperRow, "published" | "released">): string | null {
-  const months = (day: string) => 12 * Number(day.slice(0, 4)) + Number(day.slice(5, 7));
+  const months = (day: string) => 12 * Number(day.slice(0, 4)) + Number(day.slice(5, 7) || 12);
   return published && months(released) - months(published) >= 12 ? published : null;
 }

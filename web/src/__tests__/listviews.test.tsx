@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFun
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Conflicts } from "../views/Conflicts";
 import { Lightcurves } from "../views/Lightcurves";
+import { Papers } from "../views/Papers";
 import { Roman } from "../views/Roman";
 import { Search } from "../views/Search";
 
@@ -26,6 +27,7 @@ vi.mock("../api/client", async (original) => {
     getConflicts: (tab: string, limit: number, offset: number) =>
       list(conflicts[tab], limit, offset, (n) => ({ candidate_id: n, target: `planet ${n}` })),
     getLightcurveSummary: never,
+    getPapers: never,
     getLightcurveResults: (limit: number, offset: number, cohort: string | null) =>
       list(cohort ? 44 : 58, limit, offset, (n) => ({ target_id: n, candidate_id: n, name: `planet ${n}` })),
     getRoman: async () => roman.summary,
@@ -57,6 +59,7 @@ function Shell() {
     <Routes>
       <Route path="/conflicts" element={<Conflicts />} />
       <Route path="/lightcurves" element={<Lightcurves />} />
+      <Route path="/papers" element={<Papers />} />
       <Route path="/roman" element={<Roman />} />
       <Route path="/search" element={<Search />} />
       <Route path="/target/:id" element={<p>a planet</p>} />
@@ -189,5 +192,41 @@ describe("the search", () => {
     await navigate("/search");
     expect([box().value, hits()]).toEqual(["", []]);
     expect(host.textContent).toContain("Try an example");
+  });
+});
+
+/* On a phone the tabs of a list are wider than the screen. jsdom has no layout: here the strip is 390 px
+   wide, each of its tabs 150, and over the last 32 lies a fade. */
+describe("a list's open tab", () => {
+  const sides = () => {
+    const { left, right } = host.querySelector(".tab.is-active")!.getBoundingClientRect();
+    return [left, right];
+  };
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const tabs = this.closest(".tabs");
+      const left = this === tabs || !tabs ? 0 : [...tabs.children].indexOf(this) * 150 - tabs.scrollLeft;
+      return { left, right: left + (this === tabs ? 390 : 150) } as DOMRect;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ["/conflicts?tab=teff", "Host Teff"],
+    ["/lightcurves?cohort=discovery", "Discovery"],
+    ["/papers?tab=new", "New planets"],
+    ["/roman?stars=all", "All"],
+  ])("is in sight at %s", async (at, name) => {
+    await open(at);
+    expect(activeTab()).toContain(name);
+    expect(sides()).toEqual([390 - 32 - 150, 390 - 32]);
+  });
+
+  it("comes into sight when Back opens it", async () => {
+    await open("/conflicts?tab=teff");
+    await press("Disposition");
+    expect(sides()).toEqual([0, 150]);
+    await navigate(-1);
+    expect(sides()).toEqual([390 - 32 - 150, 390 - 32]);
   });
 });

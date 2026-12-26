@@ -51,7 +51,7 @@ function Stand({ title, height }: { title: string; height: number }) {
   );
 }
 /** Like a planet's page: it stays mounted between two planets of a star, shows the old one for a
-    render, and has a heading only once its data are there. The button is a control that would
+    render, and has a gap for the name until its data are there. The button is a control that would
     outlive the planet. */
 function Planet() {
   const { id } = useParams();
@@ -60,7 +60,7 @@ function Planet() {
   const { data } = useApi(load, [id]);
   return (
     <>
-      {data ? <Stand title={data} height={2000} /> : <p>loading</p>}
+      {data ? <Stand title={data} height={2000} /> : <h1 data-arriving />}
       <button>Next</button>
     </>
   );

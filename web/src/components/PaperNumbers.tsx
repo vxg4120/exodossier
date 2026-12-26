@@ -20,7 +20,7 @@ import {
   unexplainedWords,
 } from "../lib/newpapers";
 import { planetPath } from "../lib/planetLink";
-import { fmtMonth, fmtReleased } from "../lib/stories";
+import { fmtDayShort, fmtMonth } from "../lib/stories";
 import { Citation } from "./Citation";
 import { DataTable, type Column } from "./DataTable";
 import { Qualified } from "./Qualified";
@@ -37,10 +37,11 @@ export function PlanetCell({ row }: { row: PaperRow }) {
   );
 }
 
-/** A paper; with its month where one beside it goes by the same name. */
+/** A paper; with its month, if it is known, where one beside it goes by the same name. */
 export function Cited({ by, beside }: { by: CitedPaper; beside?: CitedPaper }) {
   if (!by.paper) return null;
-  const month = beside?.paper === by.paper && by.published ? ` (${fmtMonth(by.published, true)})` : "";
+  const known = beside?.paper === by.paper && by.published.includes("-");
+  const month = known ? ` (${fmtMonth(by.published, true)})` : "";
   return <Citation text={by.paper + month} url={by.paper_url} />;
 }
 
@@ -108,7 +109,7 @@ export const releasedColumn = <Row extends PaperRow>(asOf: string | null): Colum
       <>
         <span className="num" title={r.corrected ? CORRECTED : undefined}>
           {r.corrected ? "by\u00a0" : null}
-          {fmtReleased(r.released, asOf)}
+          {fmtDayShort(r.released, asOf)}
         </span>
         {out ? <span className="hint cell-note">paper of {fmtMonth(out)}</span> : null}
       </>

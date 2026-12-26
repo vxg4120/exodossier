@@ -65,20 +65,23 @@ export function fmtDay(iso: string | null | undefined, withYear = false): string
 }
 
 /** The same, with its year only where that is not the one of `asOf`, which stands beside it. */
-export const fmtDayBefore = (iso: string | null, asOf: string | null): string =>
+export const fmtDayBefore = (iso: string | null | undefined, asOf: string | null): string =>
   fmtDay(iso, iso?.slice(0, 4) !== asOf?.slice(0, 4));
 
-/** "2026-07-15" -> "Jul 15" for tight labels. */
-export function fmtDayShort(iso: string | null | undefined): string {
-  const [, m, d] = (iso ?? "").slice(0, 10).split("-").map(Number);
+/** "2026-07-15" -> "Jul 15" for tight labels, or "Jul 15, 2026" where that is not the year of `asOf`. */
+export function fmtDayShort(iso: string | null | undefined, asOf: string | null): string {
+  const [y, m, d] = (iso ?? "").slice(0, 10).split("-").map(Number);
   if (!MONTHS[m - 1] || !d) return "—";
-  return `${MONTHS[m - 1].slice(0, 3)}\u00a0${d}`;
+  const day = `${MONTHS[m - 1].slice(0, 3)}\u00a0${d}`;
+  return asOf && y !== Number(asOf.slice(0, 4)) ? `${day}, ${y}` : day;
 }
 
-/** "2026-06" -> "June 2026" / "Jun". */
+/** "2026-06" -> "June 2026" / "Jun", and "2026" as it is. */
 export function fmtMonth(ym: string, short = false): string {
   const [y, m] = ym.split("-").map(Number);
-  return short ? MONTHS[m - 1].slice(0, 3) : `${MONTHS[m - 1]} ${y}`;
+  const month = MONTHS[m - 1];
+  if (!month) return String(y);
+  return short ? month.slice(0, 3) : `${month} ${y}`;
 }
 
 /* ---- counting ---------------------------------------------------------------------------- */
@@ -130,27 +133,21 @@ export function shortFacility(name: string): string {
 }
 
 /* ---- the newest planets ------------------------------------------------------------------ */
-/** A day of release, with its year when that is not the year of the figures. */
-export function fmtReleased(day: string, asOf: string | null): string {
-  const year = day.slice(0, 4);
-  return asOf && year !== asOf.slice(0, 4) ? `${fmtDayShort(day)}, ${year}` : fmtDayShort(day);
-}
-
 /** The day NASA released a new planet. When it is not known, the two snapshots the planet arrived
     between. */
 export function releaseDay(p: NewPlanet, asOf: string | null): string {
-  if (p.released) return fmtReleased(p.released, asOf);
-  const seen = fmtDayShort(p.first_seen);
-  return p.last_absent ? `${fmtDayShort(p.last_absent)} to ${seen}` : `by ${seen}`;
+  if (p.released) return fmtDayShort(p.released, asOf);
+  const seen = fmtDayShort(p.first_seen, asOf);
+  return p.last_absent ? `${fmtDayShort(p.last_absent, asOf)} to ${seen}` : `by ${seen}`;
 }
 
 /** What stands under the list when it was cut inside one day, or null. */
-export function moreReleased(newest: NewPlanet[], more: number | undefined): string | null {
+export function moreReleased(newest: NewPlanet[], more: number | undefined, asOf: string | null): string | null {
   const last = newest[newest.length - 1];
   if (!more || !last) return null;
   return last.released
-    ? `${plural(more, "more planet was", "more planets were")} released on ${fmtDay(last.released)}.`
-    : `${plural(more, "more planet", "more planets")} arrived between ${fmtDay(last.last_absent)} and ${fmtDay(last.first_seen)}.`;
+    ? `${plural(more, "more planet was", "more planets were")} released on ${fmtDayBefore(last.released, asOf)}.`
+    : `${plural(more, "more planet", "more planets")} arrived between ${fmtDayBefore(last.last_absent, asOf)} and ${fmtDayBefore(last.first_seen, asOf)}.`;
 }
 
 /* ---- the dispatch ------------------------------------------------------------------------ */
@@ -159,6 +156,8 @@ export function moreReleased(newest: NewPlanet[], more: number | undefined): str
 export function dispatch(s: Stories): string[] {
   const c = s.confirmed;
   const out: string[] = [];
+  /** The day that was named last. */
+  let named: string | null = null;
   if (c.series.length >= 2) {
     const first = c.series[0];
     const last = c.series[c.series.length - 1];
@@ -167,7 +166,9 @@ export function dispatch(s: Stories): string[] {
       net >= 0
         ? `NASA's list of confirmed exoplanets has grown by ${plural(net, "planet", "planets")} since ${fmtDayBefore(first.date, last.date)}, to ${fmtInt(last.count)}`
         : `NASA's list of confirmed exoplanets has shrunk by ${plural(-net, "planet", "planets")} since ${fmtDayBefore(first.date, last.date)}, to ${fmtInt(last.count)}`;
+    named = first.date;
     if (c.month_baseline_date && c.added_since_month > 0) {
+      named = c.month_baseline_date;
       lead += `, and ${plural(c.added_since_month, "new planet", "new planets")} arrived after ${fmtDayBefore(c.month_baseline_date, last.date)}`;
     }
     out.push(lead + ".");
@@ -177,9 +178,7 @@ export function dispatch(s: Stories): string[] {
     const conf = confirmedFromCandidates(v.transitions);
     const out_ = ruledOutFromCandidates(v.transitions);
     const demoted = v.demoted.length;
-    // "In the same span" only when the TOI window starts where the confirmed series does
-    const sameSpan = c.series.length >= 2 && c.series[0].date === v.from_date;
-    const since = sameSpan ? "In the same span" : `Since ${fmtDayBefore(v.from_date, v.to_date)}`;
+    const since = named === v.from_date ? "In the same span" : `Since ${fmtDayBefore(v.from_date, v.to_date)}`;
     const clauses: string[] = [];
     if (conf > 0 || out_ > 0) {
       clauses.push(

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { NewPlanet } from "../api/types";
+import type { NewPlanet, Stories } from "../api/types";
 import stories from "../api/fixtures/stories.json";
 import {
+  dispatch,
   moreReleased,
   NO_RADIUS,
   releaseDay,
@@ -53,6 +54,19 @@ const planet = (dates: Partial<NewPlanet>): NewPlanet => ({
 /** The dates are printed with a no-break space, which nobody wants to read in a test. */
 const plain = (s: string | null) => s?.replace(/\u00a0/g, " ");
 
+describe("the first sentences of the home page", () => {
+  const say = (confirmed: object = {}) =>
+    dispatch({ ...stories, confirmed: { ...stories.confirmed, ...confirmed } } as unknown as Stories).map(plain);
+
+  it("say since when TESS follow-up has decided so much, unless that day was the last one named", () => {
+    const [grown, decided] = say();
+    expect(grown).toMatch(/ since July 15, to 6,451, and 76 new planets arrived after October 1\.$/);
+    expect(decided).toMatch(/^Since July 15, TESS follow-up confirmed /);
+    expect(say({ added_since_month: 0 })[1]).toMatch(/^In the same span, TESS follow-up confirmed /);
+    expect(say({ series: [] })[0]).toMatch(/^Since July 15, TESS follow-up confirmed /);
+  });
+});
+
 describe("shortFacility", () => {
   it("uses the name people know when the archive's own is a whole line", () => {
     expect(shortFacility("Transiting Exoplanet Survey Satellite (TESS)")).toBe("TESS");
@@ -71,18 +85,23 @@ describe("the newest planets", () => {
   it("show what the snapshots leave open when the day is not known", () => {
     const p = planet({ released: null, last_absent: "2026-12-01" });
     expect(plain(releaseDay(p, "2026-12-22"))).toBe("Dec 1 to Dec 20");
+    expect(plain(releaseDay(p, "2027-01-02"))).toBe("Dec 1, 2026 to Dec 20, 2026");
     // an API from before the release dates sends the first snapshot alone
     expect(plain(releaseDay(planet({}), "2026-12-22"))).toBe("by Dec 20");
   });
   it("say how many of the last day are not listed", () => {
     const dated = [planet({ released: "2026-12-17" }), planet({ released: "2026-12-10" })];
-    expect(plain(moreReleased(dated, 1))).toBe("1 more planet was released on December 10.");
-    expect(plain(moreReleased([planet({ released: null, last_absent: "2026-12-01" })], 4))).toBe(
-      "4 more planets arrived between December 1 and December 20.",
+    const more = (newest: NewPlanet[], n: number | undefined, asOf = "2026-12-22") => moreReleased(newest, n, asOf);
+    const undated = [planet({ released: null, last_absent: "2026-12-01" })];
+    expect(plain(more(dated, 1))).toBe("1 more planet was released on December 10.");
+    expect(plain(more(undated, 4))).toBe("4 more planets arrived between December 1 and December 20.");
+    expect(plain(more(dated, 1, "2027-01-02"))).toBe("1 more planet was released on December 10, 2026.");
+    expect(plain(more(undated, 4, "2027-01-02"))).toBe(
+      "4 more planets arrived between December 1, 2026 and December 20, 2026.",
     );
-    expect(moreReleased(dated, 0)).toBeNull();
-    expect(moreReleased(dated, undefined)).toBeNull(); // an older API
-    expect(moreReleased([], 3)).toBeNull();
+    expect(more(dated, 0)).toBeNull();
+    expect(more(dated, undefined)).toBeNull(); // an older API
+    expect(more([], 3)).toBeNull();
   });
   it("come newest first in the fixture, each released between its two snapshots", () => {
     const days = stories.confirmed.newest.map((p) => p.released);

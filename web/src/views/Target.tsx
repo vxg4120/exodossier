@@ -20,6 +20,7 @@ import { ChangedNumbers, CitedDebut, FirstNumbers } from "../components/PaperNum
 import { PaperYears } from "../components/PaperYears";
 import { Panel } from "../components/Panel";
 import { DispositionBadge } from "../components/DispositionBadge";
+import { NameAhead } from "../components/NameAhead";
 import { Qualified } from "../components/Qualified";
 import { RomanPanel } from "../components/RomanPanel";
 import { SourceBadge } from "../components/SourceBadge";
@@ -76,15 +77,50 @@ export function Target() {
 
   return (
     <div className="view fadein">
-      <Async state={detail} loadingLabel="Resolving target" loadingRows={10}>
-        {(t) => (
-          <TargetCard
-            detail={t}
-            famous={famous.data ? famousEntry(famous.data.planets, id, t.candidate.name) : undefined}
-          />
-        )}
-      </Async>
+      <div className="stack">
+        <TargetHead
+          famous={
+            detail.data && famous.data
+              ? famousEntry(famous.data.planets, id, detail.data.candidate.name)
+              : undefined
+          }
+        />
+        {detail.data ? null : <NameAhead loading={detail.loading} />}
+        <Async state={detail} loadingLabel="Resolving target" loadingRows={10}>
+          {(t) => <TargetCard detail={t} />}
+        </Async>
+      </div>
     </div>
+  );
+}
+
+/** The chapter head every route opens with (Fraunces narrates), with the link back to /planets when
+    the target is on the famous list. Here it is no heading: the page is about the planet on the card
+    below, whose name is the h1, the words a screen reader says when a link to the planet opens.
+    Exported for its unit test. */
+export function TargetHead({ famous }: { famous?: FamousPlanet }) {
+  return (
+    <header className="vhead">
+      <div>
+        <p className="vhead__title">Target</p>
+        <p className="vhead__desc">What every source says about one target, side by side.</p>
+      </div>
+      <div className="inline">
+        <Link to="/search" className="hint back-link">
+          ‹ Search
+        </Link>
+        {famous ? (
+          <>
+            <span className="hint" aria-hidden="true">
+              ·
+            </span>
+            <Link to="/planets" className="hint back-link">
+              Famous planets
+            </Link>
+          </>
+        ) : null}
+      </div>
+    </header>
   );
 }
 
@@ -95,9 +131,8 @@ function properNames(identifiers: Identifier[], owner: Identifier["owner"]): str
   return [...new Set(names.map((i) => i.id_value))].sort().join(" or ");
 }
 
-/** The dossier itself, with the link back to /planets when the target is on the famous list.
-    Exported for its unit test. */
-export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: FamousPlanet }) {
+/** The dossier itself. Exported for its unit test. */
+export function TargetCard({ detail }: { detail: TargetDetail }) {
   const { candidate, star } = detail;
   useDocumentTitle(candidate.name ? `${candidate.name} · ExoDossier` : undefined);
   const nConflict = detail.conflict_attributes.length;
@@ -116,31 +151,6 @@ export function TargetCard({ detail, famous }: { detail: TargetDetail; famous?: 
 
   return (
     <div className="stack">
-      {/* the chapter head every route opens with (Fraunces narrates). Here it is no heading: the
-          page is about the planet on the card below, whose name is the h1, the words a screen
-          reader says when a link to the planet opens */}
-      <header className="vhead">
-        <div>
-          <p className="vhead__title">Target</p>
-          <p className="vhead__desc">What every source says about one target, side by side.</p>
-        </div>
-        <div className="inline">
-          <Link to="/search" className="hint back-link">
-            ‹ Search
-          </Link>
-          {famous ? (
-            <>
-              <span className="hint" aria-hidden="true">
-                ·
-              </span>
-              <Link to="/planets" className="hint back-link">
-                Famous planets
-              </Link>
-            </>
-          ) : null}
-        </div>
-      </header>
-
       <div className={`idhead${nConflict > 0 ? " is-conflict" : ""}`}>
         <div>
           <h1 className="idhead__name">{candidate.name}</h1>

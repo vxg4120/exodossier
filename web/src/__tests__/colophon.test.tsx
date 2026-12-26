@@ -1,9 +1,18 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StaticRouter } from "react-router-dom/server";
 import type { IngestRun } from "../api/types";
-import { ColophonLine } from "../components/Colophon";
+import { Colophon, ColophonLine } from "../components/Colophon";
 import stats from "../api/fixtures/stats.json";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let answer: Promise<unknown>;
+vi.mock("../api/client", () => ({ getStats: () => answer }));
 
 const TONIGHT = "2026-12-22T07:16:50.747230+00:00";
 const FEEDS = [
@@ -26,13 +35,13 @@ function ledger(lastOk: Record<string, string | null> = {}): IngestRun[] {
 }
 
 /** What the line reads as, up to the satellite catalogs. */
-function line(runs: IngestRun[] | null): string {
+function line(runs?: IngestRun[] | null): string {
   const html = renderToStaticMarkup(
     <StaticRouter location="/">
       <ColophonLine runs={runs} />
     </StaticRouter>,
   );
-  const text = html.replace(/<\/span><span>/g, " | ").replace(/<[^>]*>/g, "");
+  const text = html.replace(/<\/div><div>/g, " | ").replace(/<[^>]*>/g, "");
   return text.slice(0, text.indexOf(" | satellites"));
 }
 
@@ -66,8 +75,26 @@ describe("the footer's refresh date", () => {
     expect(line([...ledger(), old])).toContain("refreshed 2026-12-22 |");
   });
 
-  it("is a dash until the ledger is here", () => {
+  it("is a dash when the ledger is not to be had", () => {
     expect(line(null)).toBe(`ExoDossier | refreshed — | ${NAMES}`);
+  });
+
+  // on a phone the lines broke elsewhere once the date was known, and the footer moved
+  it("keeps its room until it is known, or known not to be had", async () => {
+    expect(line()).toBe(`ExoDossier | refreshed ····-··-·· | ${NAMES}`);
+    expect(line().length).toBe(line(ledger()).length);
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    let settle: { yes: (s: typeof stats) => void; no: (e: Error) => void };
+    for (const [end, said] of [["yes", /^refreshed 2026-\d\d-\d\d$/], ["no", /^refreshed —$/]] as const) {
+      answer = new Promise((yes, no) => (settle = { yes, no }));
+      await act(async () => root.render(<MemoryRouter key={end}><Colophon /></MemoryRouter>));
+      const date = () => host.querySelector(".colophon")!.children[1].textContent;
+      expect(date()).toBe("refreshed ····-··-··");
+      await act(async () => (end === "yes" ? settle.yes(stats) : settle.no(new Error("Failed to fetch"))));
+      expect(date()).toMatch(said);
+    }
+    await act(async () => root.unmount());
   });
 
   it("has a date in the offline fixture", () => {

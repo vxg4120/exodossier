@@ -8,6 +8,7 @@ import type {
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
+import { useTabStrip } from "../hooks/useTabStrip";
 import { fmtDate, fmtInt, fmtNum } from "../lib/format";
 import { planetPath } from "../lib/planetLink";
 import { tfopwgMeta } from "../lib/stories";
@@ -81,6 +82,10 @@ export function Lightcurves() {
   // A TOI the current graph no longer resolves has no target page to open (see isLinkable below).
   const open = (r: LightcurveRow) => navigate(planetPath(r, r.name));
 
+  // With nothing graded there is nothing to choose from: the empty state says it.
+  const graded = summary.data?.state !== "empty";
+  const strip = useTabStrip(cohort, summary.data);
+
   return (
     <div className="view fadein">
       <header className="vhead">
@@ -97,31 +102,36 @@ export function Lightcurves() {
         </div>
       </header>
 
-      <Async state={summary} loadingLabel="Loading pipeline summary" loadingRows={3}>
-        {/* With nothing graded the tiles would be four dashes; the empty state below says it. */}
-        {(s) => (s.state === "empty" ? null : <SummaryStrip s={s} />)}
-      </Async>
+      {summary.loading && !summary.data ? (
+        <SummaryStrip />
+      ) : (
+        <Async state={summary}>
+          {(s) => (graded ? <SummaryStrip s={s} /> : null)}
+        </Async>
+      )}
 
       <Panel title="Per-target results" flush>
-        <div className="tabs">
-          {COHORT_TABS.map((t) => {
-            const n =
-              t.key === null ? summary.data?.targets : summary.data?.by_cohort[t.key]?.targets;
-            return (
-              <button
-                key={t.label}
-                type="button"
-                className={`tab${cohort === t.key ? " is-active" : ""}`}
-                aria-pressed={cohort === t.key}
-                onClick={() => list.openTab({ cohort: t.key ?? "all" })}
-              >
-                {t.label}
-                {n !== undefined ? <span className="tab__count num">{fmtInt(n)}</span> : null}
-              </button>
-            );
-          })}
-        </div>
-        {summary.data ? (
+        {graded ? (
+          <div className="tabs" ref={strip}>
+            {COHORT_TABS.map((t) => {
+              const n =
+                t.key === null ? summary.data?.targets : summary.data?.by_cohort[t.key]?.targets;
+              return (
+                <button
+                  key={t.label}
+                  type="button"
+                  className={`tab${cohort === t.key ? " is-active" : ""}`}
+                  aria-pressed={cohort === t.key}
+                  onClick={() => list.openTab({ cohort: t.key ?? "all" })}
+                >
+                  {t.label}
+                  {n !== undefined ? <span className="tab__count num">{fmtInt(n)}</span> : null}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+        {summary.data && graded ? (
           <p className="conflict-headline">
             {cohort && summary.data.by_cohort[cohort]
               ? summary.data.by_cohort[cohort].description
@@ -183,17 +193,23 @@ export function Lightcurves() {
   );
 }
 
-function SummaryStrip({ s }: { s: LightcurveSummary }) {
-  const runtime = s.median_runtime_s === null ? null : Math.round(s.median_runtime_s);
+/** "16/20" */
+const outOf = (n: number, all: number) => (all ? `${n}/${all}` : "—");
+
+/** What the run has found. Without its figures the tiles hold their place. */
+function SummaryStrip({ s }: { s?: LightcurveSummary }) {
+  const runtime = typeof s?.median_runtime_s === "number" ? Math.round(s.median_runtime_s) : null;
   return (
     <div className="grid grid--stats">
       <StatTile
         lead
         hero
         label="Known planets recovered"
-        value={s.gold_planets.targets ? `${s.gold_planets.recovered}/${s.gold_planets.targets}` : "—"}
+        value={s ? outOf(s.gold_planets.recovered, s.gold_planets.targets) : "····"}
         sub={
-          s.gold_planets.targets ? (
+          !s ? (
+            "····"
+          ) : s.gold_planets.targets ? (
             <>
               <span className="num">{s.gold_planets.recovered_exact}</span> at the catalog period
             </>
@@ -204,23 +220,21 @@ function SummaryStrip({ s }: { s: LightcurveSummary }) {
       />
       <StatTile
         label="False positives with a signal"
-        value={
-          s.gold_false_positives.targets
-            ? `${s.gold_false_positives.with_signal}/${s.gold_false_positives.targets}`
-            : "—"
-        }
+        value={s ? outOf(s.gold_false_positives.with_signal, s.gold_false_positives.targets) : "····"}
         sub="expected: eclipsing binaries dip too"
       />
       <StatTile
         label="Discovery signals"
-        value={s.discovery.targets ? `${s.discovery.with_signal}/${s.discovery.targets}` : "—"}
+        value={s ? outOf(s.discovery.with_signal, s.discovery.targets) : "····"}
         sub="long-period and single-transit TOIs"
       />
       <StatTile
         label="Targets processed"
-        value={s.targets ? `${s.processed}/${s.targets}` : "—"}
+        value={s ? outOf(s.processed, s.targets) : "····"}
         sub={
-          s.last_run_at ? (
+          !s ? (
+            "····"
+          ) : s.last_run_at ? (
             <>
               last run <span className="num">{fmtDate(s.last_run_at)}</span>
               {runtime !== null ? (

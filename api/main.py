@@ -96,8 +96,9 @@ app.include_router(twoskies.router, prefix="/api")
 app.include_router(lightcurves.router, prefix="/api")
 app.include_router(planets.router, prefix="/api")
 app.include_router(roman.router, prefix="/api")
-# /robots.txt, /sitemap.xml and the share cards at the root, ahead of the SPA mount below
+# /robots.txt, /sitemap.xml, the feed and the share cards at the root, ahead of the SPA mount below
 app.include_router(sitemap.router)
+app.include_router(papers.feed)
 app.include_router(share.router)
 
 
@@ -108,17 +109,20 @@ def health():
 
 _WEB_DIST = pathlib.Path(__file__).resolve().parent.parent / "web" / "dist"
 if (_WEB_DIST / "index.html").exists():
+    from urllib.parse import quote, unquote
+
     import anyio
     import anyio.to_thread
     from anyio.lowlevel import RunVar
-    from fastapi.responses import HTMLResponse
+    from fastapi.responses import HTMLResponse, RedirectResponse
     from fastapi.staticfiles import StaticFiles
 
-    from api import entity_head, famous
+    from api import entity_head, famous, first_paint
     from api.seo import match, render_head, site_origin
 
     # The shell is read once here; every SPA response is rendered from this string.
     _SHELL = (_WEB_DIST / "index.html").read_text(encoding="utf-8")
+    first_paint.pages()  # read now as well: it names the files of the same build
 
     # Head lookups get a few threads of their own rather than the shared pool (40 threads, also
     # serving every sync endpoint and StaticFiles' reads of /assets/*): a crawler sweeping target
@@ -135,14 +139,22 @@ if (_WEB_DIST / "index.html").exists():
             _head_limiter.set(limiter)
             return limiter
 
-    async def _shell_response(path: str) -> HTMLResponse:
+    async def _shell_response(path: str, scope) -> HTMLResponse | RedirectResponse:
         """The shell with its head rewritten for ``path`` (api/seo.py): a deep link carries its own
         title and canonical, and a path no route matches is a real 404 with noindex, while the
         SPA inside still renders its NotFound view. A target page gets its planet's own head
         (api/entity_head.py), and an id that resolves to nothing is a 404 with noindex too; /planets
         gets the famous planets' list (api/famous.py) and /roman its numbers (api/roman.py). When
         the database cannot be asked within its bounds, the route's generic head is served
-        instead."""
+        instead. What makes the first paint comes along too (api/first_paint.py)."""
+        query = scope.get("query_string", b"").decode("latin-1")
+        asked = scope["raw_path"].decode("latin-1")
+        if [unquote(part) for part in asked.removesuffix("/").split("/")] != (
+                path.rstrip("/").split("/")):
+            # //conflicts, say, or /index.html: StaticFiles finds a page there, and the app would
+            # not. ``path`` has one slash at its start, so this stays on the site.
+            tidy = quote(path, safe="/!$&'()*+,;=:@")
+            return RedirectResponse(tidy + (f"?{query}" if query else ""), status_code=308)
         head = None
         entry = match(path)
         if entry is not None and entry["pattern"] == "/target/:id":
@@ -159,6 +171,11 @@ if (_WEB_DIST / "index.html").exists():
             )
         missing = head is entity_head.MISSING
         body, status = render_head(_SHELL, path, head=None if missing else head, missing=missing)
+        if entry is None:
+            name = asked  # the page that says there is nothing here names the address
+        else:
+            name = head["body"]["heading"] if head and not missing else None
+        body = first_paint.add(body, entry, query, name, found=not missing)
         return HTMLResponse(body, status_code=status, headers={"cache-control": "no-cache"})
 
     class _SpaStaticFiles(StaticFiles):
@@ -172,15 +189,15 @@ if (_WEB_DIST / "index.html").exists():
             # Starlette normalises the mount root to "." before this call, so without it GET /
             # was the one shell served verbatim (and without no-cache) rather than rendered
             if not is_api and path in ("", ".", "index.html"):
-                return await _shell_response("/")
+                return await _shell_response("/", scope)
             try:
                 response = await super().get_response(path, scope)
             except StarletteHTTPException as exc:
                 if is_api or exc.status_code != 404:
                     raise
-                return await _shell_response("/" + path)
+                return await _shell_response("/" + path, scope)
             if response.status_code == 404 and not is_api:
-                response = await _shell_response("/" + path)
+                response = await _shell_response("/" + path, scope)
             return response
 
     app.mount("/", _SpaStaticFiles(directory=str(_WEB_DIST), html=True), name="spa")

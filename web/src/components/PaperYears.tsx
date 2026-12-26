@@ -90,7 +90,7 @@ interface Drawn extends History {
 }
 
 function Plot({ row, method, span, left }: { row: Drawn; method?: string | null; span: [number, number]; left: number }) {
-  const [ref, width] = useWidth<HTMLDivElement>(320);
+  const [ref, width] = useWidth<HTMLDivElement>(320, 320); // two of them side by side on paper
   const W = Math.max(width, 200);
   const { group, values, axis } = row;
   const [from, to] = span;

@@ -81,6 +81,11 @@ body,
 #root {
   height: 100%;
 }
+/* what the keyboard goes back to, and the first row of a page that was turned, stand clear of the
+   top bar */
+html {
+  scroll-padding-top: calc(var(--topbar-h) + 10px);
+}
 body {
   margin: 0;
   background: var(--void);
@@ -113,6 +118,11 @@ a:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* in running text a link is told apart without its color, as in the colophon */
+:where(p, .state__msg, .story-record__line, .roman-dates__what) a:where(:not([class], :hover)) {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
 :focus-visible {
   outline: 1.5px solid var(--signal);
   outline-offset: 1px;
@@ -122,6 +132,8 @@ a:hover {
 .tabs .tab:focus-visible,
 .rail .navlink:focus-visible,
 .results .result-row:focus-visible,
+.topbar__tele:focus-visible,
+.table-wrap:focus-visible,
 .table-wrap tr:focus-visible {
   outline-offset: -2px;
 }
@@ -331,6 +343,23 @@ button {
 }
 
 /* ---- main ---- */
+/* out of sight until the keyboard is on it */
+.skip {
+  position: fixed;
+  top: -60px;
+  left: 12px;
+  z-index: 60;
+  padding: 10px 16px;
+  background: var(--surface-3);
+  color: var(--ink);
+  border: 1px solid var(--signal);
+}
+.skip:focus {
+  top: 8px;
+}
+.main:focus {
+  outline: none;
+}
 .main {
   grid-area: main;
   min-width: 0;
@@ -354,6 +383,13 @@ button {
   border-bottom: 1px solid var(--rule-2);
   padding-bottom: 12px;
 }
+/* where two links would not fit beside the text, one does not stand there either: the second comes
+   with the data (Target.tsx), and the planet's name under it would jump down by a line */
+@media (max-width: 640px) {
+  .vhead > .inline {
+    flex-basis: 100%;
+  }
+}
 .vhead__title {
   /* the view's byline: Fraunces, wonk on; a chapter head, not a label */
   font-family: var(--font-display);
@@ -371,6 +407,7 @@ button {
   margin: 4px 0 0;
   /* the measure shared with orbital */
   max-width: 72ch;
+  overflow-wrap: anywhere; /* an unknown page repeats its address */
 }
 
 /* =============================================================================
@@ -410,6 +447,10 @@ button {
   letter-spacing: 0.05em;
   color: var(--ink-faint);
   text-transform: uppercase;
+}
+/* a finger needs more than the height of the letters */
+.panel__meta a {
+  padding: 7px 0;
 }
 .panel__body {
   padding: 14px;
@@ -658,8 +699,6 @@ button {
 .table-wrap {
   overflow-x: auto;
   width: 100%;
-  /* a page that the pager turns to begins under the top bar (DataTable, Pager) */
-  scroll-margin-top: calc(var(--topbar-h) + 10px);
   /* scroll-edge cues, CSS only: the two "local" covers ride with the content
      and hide the two "scroll" shades once an edge is reached, so a shade shows
      only on a side that has more table behind it. Tables sit on --surface. */
@@ -1009,6 +1048,10 @@ button {
   display: block;
   white-space: normal;
 }
+/* a third one says something of its own, and its citation is not the one above */
+.cell-cite + .cell-note {
+  margin-top: 8px;
+}
 .wrap-cell {
   /* the light-curve note wraps, but never under ~28 characters a line: squeezed to its longest
      word by a narrow table it ran to 4–7 lines (132px rows) in a column already scrolled off the
@@ -1106,8 +1149,6 @@ button {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 640px;
-  overflow-y: auto;
 }
 .result-row {
   width: 100%;
@@ -1435,6 +1476,10 @@ button {
   cursor: pointer;
   width: fit-content;
 }
+/* a citation above it is a second small thing to press: 24px from the middle of one to the other's */
+.claim__ref + .claim__more {
+  margin-top: 6px;
+}
 .claim__more summary:hover,
 .claim__more[open] summary {
   color: var(--ink-dim);
@@ -1677,6 +1722,7 @@ button {
   padding: 40px 16px;
   text-align: center;
   color: var(--ink-dim);
+  overflow-wrap: anywhere; /* it repeats what was asked for, and an address can be one long word */
 }
 .state__title {
   /* an h2 in the error and empty states; a plain label while loading */
@@ -1711,6 +1757,16 @@ button {
 .reloading .pager {
   pointer-events: none;
 }
+/* What holds the place of the main part of a page until its data is there: two screens, so that
+   somebody can scroll meanwhile. What follows is left out until then. It would be pushed out of sight
+   again, and the browser would hold on to it and take the reader down with it. */
+.ahead {
+  min-height: 200vh;
+  justify-content: flex-start;
+}
+.view > .ahead ~ * {
+  display: none;
+}
 /* loading skeleton: hairline-toned bars with a slow shimmer; the global
    prefers-reduced-motion rule stops the animation */
 .skeleton {
@@ -1727,6 +1783,13 @@ button {
   background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 50%, var(--surface-2) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.2s linear infinite;
+}
+/* a name that is on its way, in a heading */
+.skeleton__row--name {
+  display: inline-block;
+  width: 9ch;
+  max-width: 100%;
+  height: 0.7em;
 }
 .skeleton__row:nth-child(3n + 2) {
   width: 82%;
@@ -1772,6 +1835,18 @@ button {
   animation: fadein 0.35s ease;
 }
 
+/* The page as the server sent it, until the app takes its place (api/first_paint.py). It stands there
+   at once. What depends on more than the server knew is left out: what follows on the head of a page
+   whose address asks for something ("head", which a planet's page, the stack, does not go by), and
+   the whole view where nothing is known of what it is about ("frame"). */
+#root[data-drawn] .fadein {
+  animation: none;
+}
+#root[data-drawn="head"] .view > :not(.vhead, .stack),
+#root[data-drawn="frame"] .view {
+  visibility: hidden;
+}
+
 /* screen-level error boundary */
 .fault {
   min-height: 100vh;
@@ -1781,6 +1856,7 @@ button {
   padding: 24px;
 }
 .fault__box {
+  min-width: 0;
   max-width: 520px;
   border: 1px solid var(--rule-2);
   border-top: 2px solid var(--err);
@@ -1807,7 +1883,8 @@ button {
   background: var(--void);
   border: 1px solid var(--rule);
   padding: 10px;
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   margin: 0;
 }
 
@@ -1961,6 +2038,11 @@ button {
     grid-column: auto;
   }
 }
+@media (max-width: 350px) {
+  .grid--stats {
+    grid-template-columns: 1fr;
+  }
+}
 @media (max-width: 560px) {
   :root {
     --pad: 14px;
@@ -1970,8 +2052,12 @@ button {
     --fs-sm: 13px;
     --fs-base: 14px;
   }
+  /* the tiles stay side by side, and what they lead to is on the first screen */
   .grid--stats {
-    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .grid--stats .stat {
+    padding: 12px 10px;
   }
   /* top bar: drop the sub-line and tighten the chip paddings */
   .topbar__sub {
@@ -2015,6 +2101,9 @@ button {
   .claims tbody td {
     border-bottom: none;
   }
+  .claims tbody th.claims__attr {
+    white-space: normal;
+  }
   .claims__resolved .margin {
     text-align: right;
   }
@@ -2037,10 +2126,6 @@ button {
   /* a table whose rows stand as blocks (DataTable, phoneBlocks), two cells side by side: in a line
      that scrolls sideways a planet's new number stood past the phone's edge. The columns' names go
      out of sight, as above, and each cell has its own. */
-  .table-wrap {
-    /* the top bar has a second row */
-    scroll-margin-top: calc(var(--topbar-h) + 44px);
-  }
   .dtable--blocks,
   .dtable--blocks tbody {
     display: block;
@@ -2127,6 +2212,10 @@ button {
      the grid's first track goes auto. */
   .app {
     grid-template-rows: auto auto 1fr;
+  }
+  /* the bar has a second row */
+  html {
+    scroll-padding-top: calc(var(--topbar-h) + 44px);
   }
   .topbar {
     flex-wrap: wrap;
@@ -2239,6 +2328,9 @@ button {
   .claim__ref a,
   .cell-cite a {
     display: inline-block;
+  }
+  .claim__ref + .claim__more {
+    margin-top: 18px;
   }
   .claim-list a,
   .ts-caveat summary,
@@ -2415,9 +2507,20 @@ button {
   line-height: 1.5;
 }
 /* on a phone each caveat folds out from its point, as does the text over a list (components/Fold) */
-.ts-caveat li:has(> details) {
-  margin-left: -16px;
-  list-style: none;
+.fold-in {
+  display: none;
+}
+@media (max-width: 560px) {
+  .fold-out {
+    display: none;
+  }
+  .fold-in {
+    display: block;
+  }
+  .ts-caveat li:has(> details) {
+    margin-left: -16px;
+    list-style: none;
+  }
 }
 .ts-caveat summary,
 .conflict-headline summary {
@@ -2780,7 +2883,7 @@ button {
   font-family: var(--font-display);
   font-size: var(--fs-lg);
   font-weight: 420;
-  font-variation-settings: "SOFT" 30, "WONK" 0;
+  font-variation-settings: "SOFT" 0, "WONK" 0;
   line-height: 1.45;
   color: var(--ink);
 }
@@ -2797,7 +2900,7 @@ button {
   font-family: var(--font-display);
   font-size: var(--fs-lg);
   font-weight: 420;
-  font-variation-settings: "SOFT" 30, "WONK" 0;
+  font-variation-settings: "SOFT" 0, "WONK" 0;
   font-variant-numeric: lining-nums tabular-nums;
   line-height: 1.4;
   color: var(--ink);
@@ -3048,15 +3151,16 @@ button {
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(13.5em, 1fr));
+  /* as wide as "False positive" with four figures and its share */
+  grid-template-columns: repeat(auto-fill, minmax(min(19.5em, 100%), 1fr));
   gap: 6px 16px;
+  font-size: var(--fs-xs);
 }
 .story-mix__item {
   display: grid;
   grid-template-columns: 1fr auto 3.5em;
   align-items: center;
   gap: 8px;
-  font-size: var(--fs-xs);
 }
 .story-mix__item .num {
   text-align: right;
@@ -3370,14 +3474,32 @@ main:has(.state--loading) > .colophon {
 }
 
 /* =============================================================================
-   Print — ink on paper. Browsers drop dark backgrounds and keep the pale text that stood on them,
-   so every value came out light gray between black rules. Here the tokens change and the layout
-   stays; what only works on a screen goes.
+   Contrast themes: the browser puts the visitor's own colors in the place of text, lines and
+   backgrounds, and leaves the drawings as they are.
    ============================================================================= */
-@media print {
-  @page {
-    margin: 13mm 12mm;
+@media (forced-colors: active) {
+  /* a mark that is made of a background keeps its color: the bars, the dots, the keys of the
+     legends. All of them are elements with nothing in them, or stand before one's text. */
+  :is(div, span, i):empty,
+  .roman-dates li::before,
+  .roman-dates li::after {
+    forced-color-adjust: none;
   }
+  /* the page shone through a bar that is only a gradient: those are left out */
+  .topbar {
+    background-color: Canvas;
+  }
+  /* a transparent line only holds the place of the one that marks what is open: here both show */
+  .navlink:not(.is-active),
+  .tab:not(.is-active) {
+    border-color: Canvas;
+  }
+  .result-row:not(.is-active) {
+    border-left-color: Canvas;
+  }
+}
+/* the drawings and the marks on a light background: on paper, and in a light contrast theme */
+@media print, (forced-colors: active) and (prefers-color-scheme: light) {
   :root {
     --void: #fff;
     --surface: #fff;
@@ -3400,6 +3522,24 @@ main:has(.state--loading) > .colophon {
     --conflict: #8f5300;
     --ok: #11763f;
     --err: #a83222;
+    --src-exofop: #7d5c10;
+    --src-nea: #0b5cad;
+    --src-ps: #5b4bb0;
+    --src-pscomppars: #146f7f;
+    --src-koi: #11763f;
+  }
+}
+
+/* =============================================================================
+   Print — ink on paper. Browsers drop dark backgrounds and keep the pale text that stood on them,
+   so every value came out light gray between black rules. Here the tokens change and the layout
+   stays; what only works on a screen goes.
+   ============================================================================= */
+@media print {
+  @page {
+    margin: 13mm 12mm;
+  }
+  :root {
     /* sizes for paper: about 8 pt for a value and 7 pt for a label */
     --fs-micro: 9px;
     --fs-xs: 10px;
@@ -3425,6 +3565,7 @@ main:has(.state--loading) > .colophon {
     text-shadow: none !important;
   }
   body::before,
+  .skip,
   .topbar,
   .rail,
   .btn,
@@ -3476,12 +3617,35 @@ main:has(.state--loading) > .colophon {
     max-width: 100%;
     height: auto;
   }
+  /* Safari sets no text columns on paper, and a width in a media query is its window's there: one long
+     column of names, and beside a drawing the claims stood one word wide */
+  .named {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  }
+  .claims__split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .claims__split > .strip {
+    grid-area: auto;
+  }
   /* without a key the bar above the claims held only the button */
   .claims-bar:not(:has(.strip-key)) {
     display: none;
   }
+  /* Firefox and Safari break a page badly inside a column of flex items: what moves on to the next
+     sheet lies over what follows. So these are plain blocks here, as far apart as before. */
+  .main,
+  .view,
+  .stack {
+    display: block;
+  }
+  :is(.main, .view, .stack) > * + * {
+    margin-top: var(--pad) !important;
+  }
   /* no row, tile or chart is cut in two by the end of a page, and no title is left behind on one */
   tr,
+  li,
   .stat,
   .assert-line,
   .colophon,
@@ -3495,5 +3659,19 @@ main:has(.state--loading) > .colophon {
   h2,
   h3 {
     break-after: avoid;
+  }
+}
+/* A sheet in landscape has room for two panels side by side. In a grid, what follows lay over the list of
+   movements that goes on on the next sheet. Firefox breaks floats well. */
+@media print and (min-width: 901px) {
+  .grid--2:has(.story-bars) {
+    display: flow-root;
+  }
+  .grid--2:has(.story-bars) > * {
+    float: left;
+    width: calc(50% - var(--pad) / 2);
+  }
+  .grid--2:has(.story-bars) > * + * {
+    float: right;
   }
 }

@@ -52,6 +52,9 @@ let target: number | null = null;
 let stopReturn = () => {};
 let stopFocus = () => {};
 
+/** The reader has begun before the app was there (lib/takeOver.ts), and stays where they are. */
+export const letGo = (): void => stopReturn();
+
 /** The first entry of every document has the key "default", so its path tells it apart. */
 function entryId(l: Location): string {
   return l.key === "default" ? `default:${l.pathname}` : l.key;
@@ -164,7 +167,7 @@ function focusHeading(): void {
     // Still where it was: that can go too, a moment after the address, so it is watched for a
     // while. Anywhere else is the choice of the view, or of the reader, and better.
     if (holdsFocus(now)) return now !== holder || performance.now() >= settled;
-    const heading = document.querySelector<HTMLElement>("main h1");
+    const heading = document.querySelector<HTMLElement>("main h1:not([data-arriving])");
     if (heading) {
       heading.tabIndex = -1;
       heading.focus({ preventScroll: true });

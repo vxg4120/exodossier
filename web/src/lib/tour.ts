@@ -105,8 +105,8 @@ function stepsForPage(): DriveStep[] {
   });
 }
 
-/** The tour started last. One that the visitor has closed can stay here: to destroy it again does
-    nothing. */
+/** The tour started last, or null once endTour has closed it. One that the visitor has closed can
+    stay here: to destroy it again does nothing. */
 let running: Driver | null = null;
 /** Ends the wait of a first visit's tour that has not begun yet. */
 let stopWaiting = () => {};
@@ -116,8 +116,9 @@ let stopWaiting = () => {};
     the page that opens. */
 export function endTour(): void {
   stopWaiting();
-  running?.destroy();
+  const open = running;
   running = null;
+  open?.destroy();
 }
 
 /** Build and run the tour. Safe to call repeatedly (each call is a fresh instance, in place of one
@@ -129,6 +130,7 @@ export function startTour(): void {
   } catch {
     /* ignore */
   }
+  const opener = document.activeElement;
   running = driver({
     showProgress: true,
     animate: true,
@@ -141,8 +143,23 @@ export function startTour(): void {
     nextBtnText: "Next →",
     prevBtnText: "← Back",
     doneBtnText: "Done",
-    // the steps about the views have scrolled a phone's strip away from the view that is open
-    onDestroyed: revealView,
+    // The library focuses the first button of every step, which is the one that closes the tour, so
+    // Enter ended it. Once the library is through, the focus goes to "Next".
+    onPopoverRender: ({ nextButton }) => queueMicrotask(() => nextButton.focus()),
+    // The library marks what a step points at as a button that has opened something, also a panel or
+    // the empty place in the middle of the screen, which a screen reader is then told as well.
+    onHighlighted: () => {
+      const at = document.querySelector(".driver-active-element");
+      at?.removeAttribute("aria-haspopup");
+      at?.removeAttribute("aria-expanded");
+    },
+    onDestroyed: () => {
+      // the steps about the views have scrolled a phone's strip away from the view that is open
+      revealView();
+      // When the visitor closes the tour, the focus goes back to the "?". The library gives it to a
+      // button of the step before, which is gone. On the way to another page it goes to the heading.
+      if (running && opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+    },
   });
   running.setSteps(stepsForPage());
   running.drive();

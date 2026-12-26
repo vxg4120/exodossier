@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useNavigate, type NavigateFunction } from "react-router-dom";
 import { StaticRouter } from "react-router-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { SearchResult } from "../api/types";
@@ -19,16 +19,22 @@ const planet = (n: number): SearchResult => ({
   disposition: "CONFIRMED",
 });
 let hits: SearchResult[] = [];
+/** While it is set, an answer waits for it. */
+let held: Promise<void> | undefined;
+const answer = (query: string, results: SearchResult[]) => ({ query, count: results.length, results });
 vi.mock("../api/client", async (original) => ({
   ...(await original<object>()),
-  searchTargets: async (q: string) => ({ query: q, count: hits.length, results: hits }),
+  searchTargets: async (q: string) => {
+    await held;
+    return answer(q, hits);
+  },
 }));
 
 const noop = () => {};
 // the server router: the example links need a router, and this one has no layout effect to warn about
 const render = (el: JSX.Element) => renderToStaticMarkup(<StaticRouter location="/search">{el}</StaticRouter>);
 const show = (results: SearchResult[], query = "HD") =>
-  render(<Results query={query} loading={false} error={null} results={results} reload={noop} />);
+  render(<Results query={query} found={answer(query, results)} loading={false} error={null} reload={noop} />);
 const links = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
 
 /** The result list's three non-list states. A failed search offers its own Retry: retyping the
@@ -36,7 +42,7 @@ const links = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map((m) =>
 describe("Search results", () => {
   it("offers a retry when the search failed", () => {
     const html = render(
-      <Results query="TOI" loading={false} error="Failed to fetch" results={[]} reload={noop} />,
+      <Results query="TOI" found={null} loading={false} error="Failed to fetch" reload={noop} />,
     );
     expect(html).toContain("Signal lost");
     expect(html).toContain(">Retry<");
@@ -108,4 +114,43 @@ describe("the count", () => {
     expect(host.querySelectorAll("a.result-row")).toHaveLength(n);
     await act(async () => root.unmount());
   });
+});
+
+/** Every letter took the list away, and the page with it; a screen reader heard of none of it. */
+it("keeps its hits until the next ones are there, and speaks of the word that it has looked for", async () => {
+  let go!: NavigateFunction;
+  const Go = () => ((go = useNavigate()), null);
+  let come = () => {};
+  const look = (q: string, found: SearchResult[]) =>
+    act(async () => {
+      held = new Promise((answered) => (come = answered));
+      hits = found;
+      go(`/search?q=${q}`);
+    });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  await act(async () => root.render(<MemoryRouter initialEntries={["/search"]}><Go /><Search /></MemoryRouter>));
+  // it is there before it has something to say: what comes with its words is not read
+  const status = host.querySelector(".panel__meta [role=status]")!;
+  const now = () => [
+    status.textContent,
+    host.querySelector(".state__q")?.textContent ?? host.querySelectorAll("a.result-row").length,
+    host.querySelector(".panel__body [aria-busy]")?.className,
+  ];
+  expect(now()).toEqual(["", 0, undefined]);
+  await look("HD", [planet(1), planet(2)]);
+  expect(host.querySelector(".state__title")!.textContent).toBe("Searching…");
+  await act(async () => come());
+  expect(now()).toEqual(["2 found", 2, undefined]);
+  await look("zzz", []);
+  expect(now()).toEqual(["2 found", 2, "reloading"]);
+  await act(async () => come());
+  expect(now()).toEqual(["0 found", "zzz", undefined]);
+  await look("HD+3", [planet(3)]);
+  expect(now()).toEqual(["0 found", "zzz", "reloading"]);
+  await act(async () => come());
+  expect(now()).toEqual(["1 found", 1, undefined]);
+  expect(host.contains(status)).toBe(true);
+  await act(async () => root.unmount());
+  held = undefined;
 });

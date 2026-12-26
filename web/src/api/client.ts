@@ -43,6 +43,8 @@ import papersFixture from "./fixtures/papers.json";
 import romanFixture from "./fixtures/roman.json";
 import romanSkyFixture from "./fixtures/roman_sky.json";
 
+import { whileHere } from "../lib/leaving";
+
 export const MOCK = import.meta.env.VITE_API_MOCK === "1";
 
 export class ApiError extends Error {
@@ -61,21 +63,55 @@ export class ApiError extends Error {
     no way out; past this the caller's Async state shows the error with a Retry control. */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
+declare global {
+  interface Window {
+    /** What the page has asked for before any script of the app was there, by address. */
+    firstData?: Record<string, Promise<Response>>;
+  }
+}
+
+/** How long after the start of the visit an answer to that is still taken, in milliseconds. */
+const FIRST_DATA_MS = 60_000;
+
+/** fetch, or the answer to the same request if the page has sent it ahead (api/first_paint.py). An
+    answer is good for one time: whoever asks again wants to know what holds now. */
+function ask(url: string, init: RequestInit): Promise<Response> {
+  const sent = typeof window === "undefined" ? undefined : window.firstData?.[url];
+  if (!sent) return fetch(url, init);
+  delete window.firstData![url];
+  if (performance.now() > FIRST_DATA_MS) return fetch(url, init);
+  // lost on the way, as on a phone between two cells: as if it had never been sent
+  return sent.catch(() => fetch(url, init));
+}
+
 /** fetch with the timeout, the JSON accept header and a readable failure for every outcome:
     a non-2xx status, a timeout, and a body that is not JSON (a proxy's HTML error page served
     with a 200) each name the path they failed on. */
-export async function fetchJson<T>(url: string, path: string): Promise<T> {
+export const fetchJson = <T,>(url: string, path: string): Promise<T> =>
+  whileHere(
+    () => fetchOnce<T>(url, path),
+    (error) => error instanceof ApiError && error.status >= 400,
+  );
+
+async function fetchOnce<T>(url: string, path: string): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  // the signal ends a request of this one's own, but not one that the page has sent ahead
+  const inTime = <R,>(answer: Promise<R>): Promise<R> =>
+    Promise.race([
+      answer,
+      new Promise<never>((_, reject) =>
+        controller.signal.addEventListener("abort", () => reject(controller.signal.reason)),
+      ),
+    ]);
   try {
-    const res = await fetch(url, {
-      headers: { accept: "application/json" },
-      signal: controller.signal,
-    });
+    const res = await inTime(
+      ask(url, { headers: { accept: "application/json" }, signal: controller.signal }),
+    );
     if (!res.ok) {
       let detail = `${res.status} ${res.statusText} for ${path}`;
       try {
-        const j = (await res.json()) as { detail?: string };
+        const j = (await inTime(res.json())) as { detail?: string };
         if (typeof j?.detail === "string") detail = `${res.status} ${j.detail} for ${path}`;
       } catch {
         /* non-JSON error body: keep the status line */
@@ -83,11 +119,14 @@ export async function fetchJson<T>(url: string, path: string): Promise<T> {
       throw new ApiError(detail, res.status);
     }
     try {
-      return (await res.json()) as T;
+      return (await inTime(res.json())) as T;
     } catch {
       throw new ApiError(`Not JSON from the API for ${path}`, res.status);
     }
   } catch (err) {
+    // whatever ailed the API then, the other answers from that moment say nothing of what holds when
+    // somebody presses Retry
+    delete window.firstData;
     if (controller.signal.aborted) {
       throw new ApiError(
         `No answer from the API within ${REQUEST_TIMEOUT_MS / 1000}s for ${path}`,
@@ -100,12 +139,10 @@ export async function fetchJson<T>(url: string, path: string): Promise<T> {
   }
 }
 
-async function realGet<T>(path: string, params?: Record<string, string | number>): Promise<T> {
-  const qs = params
-    ? "?" +
-      new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString()
-    : "";
-  return fetchJson<T>(`/api${path}${qs}`, path);
+async function realGet<T>(path: string, params: Record<string, string | number> = {}): Promise<T> {
+  const wants = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
+  // no lone "?": what the page has asked for ahead is found by its address
+  return fetchJson<T>(`/api${path}${wants && `?${wants}`}`, path);
 }
 
 /* ---- mock transport ------------------------------------------------------- */
@@ -311,6 +348,9 @@ export function getPapers(): Promise<LatestPapers> {
   if (MOCK) return delay(papersFixture as LatestPapers);
   return realGet<LatestPapers>("/papers");
 }
+
+/** The same for a feed reader. The API writes it, so offline there is none. */
+export const PAPERS_FEED = MOCK ? null : "/papers.xml";
 
 /* The famous-planets list lives in api/famous.py; the SPA only renders what the API resolved.
    The fixture is a few of the mock targets, its figures taken from their claims in targets.json. */

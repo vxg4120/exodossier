@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import papersJson from "../api/fixtures/papers.json";
 import stats from "../api/fixtures/stats.json";
@@ -16,6 +16,7 @@ import {
   solutionsWords,
   unexplainedWords,
 } from "../lib/newpapers";
+import { fmtMonth } from "../lib/stories";
 import { Overview } from "../views/Overview";
 import { Papers } from "../views/Papers";
 
@@ -66,6 +67,15 @@ describe("the words of a change", () => {
     expect(month("2025-12", "2026-11-19")).toBeNull();
     expect(month("", "2026-11-19")).toBeNull();
   });
+
+  it("have the year alone of a paper whose month is not known", () => {
+    expect([fmtMonth("2008-05"), fmtMonth("2008-05", true), fmtMonth("2008")]).toEqual(["May 2008", "May", "2008"]);
+    // it may be of December
+    expect(["2009-11-05", "2009-12-05"].map((released) => cameOut({ published: "2008", released }))).toEqual([
+      null,
+      "2008",
+    ]);
+  });
 });
 
 it("the largest changes come first by the percent that their rows show", () => {
@@ -92,10 +102,12 @@ it("the example data of the landing page is that of the page in short", () => {
 let host: HTMLDivElement;
 let root: Root;
 let address: string;
+let go: NavigateFunction;
 let answer: LatestPapers;
 let landing: Stories;
 
 function Shell() {
+  go = useNavigate();
   const at = useLocation();
   address = at.pathname + at.search;
   return (
@@ -159,10 +171,23 @@ describe("the page of the new papers", () => {
     expect([before.href, now.href]).toEqual([first.before.paper_url, first.paper_url]);
   });
 
+  it("has a feed for those who do not want to come by for it", async () => {
+    await open("/papers");
+    const link = host.querySelector(".panel__head a")!;
+    expect([link.textContent, link.getAttribute("href")]).toEqual(["Atom feed", "/papers.xml"]);
+  });
+
   it("gives the month of two papers that go by one name", async () => {
     await open("/papers");
     const row = cells().find(([name]) => name!.startsWith("HD 48948 b"))!;
     expect(row.slice(1, 3)).toEqual(["4.88 ± 0.21Dalal et al. 2024 (Jul)", "5.43 ± 0.3Dalal et al. 2024 (Nov)"]);
+  });
+
+  it("gives no month of a paper of which only the year is known", async () => {
+    const row = papers.changed.find((r) => r.name === "HD 48948 b")!;
+    answer = { ...papers, changed: [{ ...row, before: { ...row.before, published: "2024" } }] };
+    await open("/papers");
+    expect(cells()[0].slice(1, 3)).toEqual(["4.88 ± 0.21Dalal et al. 2024", "5.43 ± 0.3Dalal et al. 2024 (Nov)"]);
   });
 
   it("puts the largest steps first on request, and keeps that in the address", async () => {
@@ -286,36 +311,56 @@ describe("the page of the new papers", () => {
   /** Under the last of 40 rows the window stood still, and on a phone nothing of the next page was
       on the screen. */
   it("begins a page that is turned to at its first row, unless that is in view", async () => {
-    const jumps: string[] = [];
-    let top = -4000;
-    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => ({ top }) as DOMRect);
+    let jumps = 0;
+    const bar = document.body.appendChild(document.createElement("div"));
+    bar.className = "topbar";
+    let top = 46;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return (this === bar ? { top: 0, bottom: 46 } : { top }) as DOMRect;
+    });
     Element.prototype.scrollIntoView = function () {
-      jumps.push(this.className);
+      if (this.matches(".table-wrap")) jumps += 1; // and not the open tab
     };
     await open("/papers");
-    jumps.length = 0; // the open tab
     await press("Next");
-    expect(jumps.filter((name) => name.startsWith("table-wrap"))).toHaveLength(1);
-    top = 200;
+    expect(jumps).toBe(0);
+    top = 45; // its first line is half under the top bar
     await press("Prev");
-    expect(jumps.filter((name) => name.startsWith("table-wrap"))).toHaveLength(1);
+    expect(jumps).toBe(1);
+    await press("Next");
+    expect(jumps).toBe(2);
+    await act(async () => go(-1)); // which leads to where the reader was (useRouteScroll)
+    expect(jumps).toBe(2);
+    bar.remove();
   });
 });
 
-it("the landing page names the year of a day in the year before", async () => {
-  const { confirmed, toi_verdicts, papers: short } = stories;
+/** "+169 net since Jul 15" stood beside "since July 15, 2026" in August of the next year. */
+it("the landing page names the year of a day in the year before, in its shortest words too", async () => {
+  const { confirmed, toi_verdicts, toi_verdicts_month, papers: short } = stories;
   const last = { ...confirmed.series[confirmed.series.length - 1], date: "2027-01-14" };
+  const more = () => /3 more planets were released on ([^.]*)\./.exec(`${text(host)}`)?.[1];
+  landing = { ...stories, confirmed: { ...confirmed, newest_more: 3 } };
+  await open("/");
+  expect(more()).toMatch(/^[A-Z][a-z]+ \d+$/); // a day of this year
+  await act(async () => root.unmount());
   landing = {
     ...stories,
     as_of: "2027-01-14",
-    confirmed: { ...confirmed, series: [...confirmed.series.slice(0, -1), last] },
+    confirmed: { ...confirmed, series: [...confirmed.series.slice(0, -1), last], newest_more: 3 },
     toi_verdicts: { ...toi_verdicts, to_date: "2027-01-14" },
+    toi_verdicts_month: { ...toi_verdicts_month, to_date: "2027-01-14" },
     papers: { ...short, as_of: "2027-01-14" },
   };
   await open("/");
-  const days = [...text(host)!.matchAll(/(?:since|of|between|on|from) (?:July|September) \d+(, 2026)?/g)];
-  expect(days.length).toBeGreaterThan(6);
-  expect(days.filter((day) => !day[1]).map(String)).toEqual([]);
+  const chart = host.querySelector("svg[aria-label^='Confirmed planets in each']")!.getAttribute("aria-label");
+  // under the chart they stand in their order, and each point says its year
+  host.querySelectorAll(".story-axis").forEach((tick) => tick.remove());
+  const said = `${text(host)} ${chart}`.replace(/\s/g, " ");
+  expect(more()).toMatch(/, 2026$/);
+  const days = [...said.matchAll(/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}(?!\d)(, 2026)?/g)];
+  expect(days.length).toBeGreaterThan(30);
+  expect([...new Set(days.filter((day) => !day[1]).map(String))].sort()).toEqual(["Jan 14,", "January 14,"]);
 });
 
 describe("the landing page's panel of the new papers", () => {

@@ -1,6 +1,7 @@
 The site's two typefaces as static TrueType files, for the share cards (api/share_card.py). The
-pages load the same families from npm (web/package.json) as WOFF2, split by script. The server that
-draws the cards has neither npm nor the build's output, so each weight they use is cut out here.
+pages load the same families as WOFF2, split by script: the Latin letters of Fraunces from
+web/src/fonts, everything else from npm. The server that draws the cards has neither npm nor the
+build's output, so each weight they use is cut out here.
 
 | File | Cut from | Setting |
 |---|---|---|

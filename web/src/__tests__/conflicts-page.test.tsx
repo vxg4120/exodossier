@@ -22,7 +22,10 @@ let address: string;
 let asked: string[];
 const lastAsked = () => asked[asked.length - 1];
 let answer: (query: URLSearchParams) => Answer;
+/** While it is set, a list waits for it. */
+let held: Promise<void> | undefined;
 let counts: typeof stats;
+let told: object;
 
 function Shell() {
   go = useNavigate();
@@ -64,7 +67,9 @@ beforeEach(() => {
   vi.useFakeTimers();
   host = document.body.appendChild(document.createElement("div"));
   asked = [];
+  held = undefined;
   counts = stats;
+  told = stories;
   // a list of 197, of which the filters leave three
   answer = (query) => {
     const filtered = ["q", "dramatic", "min_sigma"].some((name) => query.has(name));
@@ -77,8 +82,11 @@ beforeEach(() => {
   };
   vi.stubGlobal("fetch", async (url: string) => {
     const at = new URL(url, "http://exo.test");
-    if (at.pathname === "/api/conflicts") asked.push(at.search);
-    const answers: Record<string, unknown> = { "/api/stats": counts, "/api/stories": stories };
+    if (at.pathname === "/api/conflicts") {
+      asked.push(at.search);
+      await held;
+    }
+    const answers: Record<string, unknown> = { "/api/stats": counts, "/api/stories": told };
     return {
       ok: true,
       status: 200,
@@ -98,14 +106,10 @@ describe("the text over a list", () => {
 
   it("stands written out, and on a phone folds out from its first sentence, for every list anew", async () => {
     await open("/conflicts?tab=radius");
-    expect(over().querySelector("details")).toBeNull();
-    const all = over().textContent;
+    // both are there, and the style sheet shows one of them
+    const all = over().querySelector(".fold-out")!.textContent;
     expect(all).toMatch(/the widest gap first\. At the top are fits that went wrong/);
-
-    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
-    act(() => root.unmount());
-    await open("/conflicts?tab=radius");
-    const fold = () => over().querySelector("details")!;
+    const fold = () => over().querySelector<HTMLDetailsElement>("details.fold-in")!;
     expect(fold().open).toBe(false);
     expect(fold().querySelector("summary")!.textContent).toMatch(/^The same planet, .* the widest gap first\.$/);
     expect(fold().textContent!.replace("first.At", "first. At")).toBe(all);
@@ -178,6 +182,35 @@ describe("the filters of a conflict list", () => {
     expect(host.querySelector(".state a")!.getAttribute("href")).toBe("/search?q=TOI-700%20d");
     expect(host.querySelector(".pager")).toBeNull();
     expect(file()).toBeUndefined();
+  });
+
+  /** "Nothing in this list for kepler-186" stood there until its twelve rows came. */
+  it("are those of the list on the page while the next one is on its way", async () => {
+    let come = () => {};
+    const hold = () => void (held = new Promise((answered) => (come = answered)));
+    const all = answer;
+    const said = () => [count(), host.querySelector(".state")?.textContent, file()?.textContent, file()?.getAttribute("href")];
+    answer = () => ({ rows: [], total: 0, unfiltered_total: 197, as_of: "2026-12-22" });
+    await open("/conflicts?q=trappist&dramatic=true");
+    const none = said();
+    expect(none[0]).toBe("0 of 197 candidates");
+    expect(none[1]).toMatch(/^Nothing in this list for trappistIt has only false positives that another/);
+    hold();
+    answer = all;
+    await navigate("/conflicts?q=kepler-186");
+    expect(said()).toEqual(none);
+    await navigate("/conflicts");
+    expect(said()).toEqual(none);
+    await act(async () => come());
+    const whole = ["197 candidates", undefined, "Download CSV (197 rows)", "/api/conflicts.csv?type=disposition"];
+    expect(said()).toEqual(whole);
+    hold();
+    await navigate("/conflicts?q=kepler");
+    expect(said()).toEqual(whole);
+    await act(async () => come());
+    expect(said()).toEqual([
+      "3 of 197 candidates", undefined, "Download CSV (3 rows)", "/api/conflicts.csv?type=disposition&q=kepler",
+    ]);
   });
 
   it("say so when nothing in the list is that sure", async () => {
@@ -290,6 +323,41 @@ describe("the landing page", () => {
       "Confirmed by follow-up80TESS candidates marked confirmed since Jul 15",
       "Ruled out63TESS candidates marked false positive or false alarm since Jul 15",
     ]);
+  });
+
+  it("has every movement between two verdicts for whoever asks", async () => {
+    await open("/");
+    const panel = [...host.querySelectorAll(".panel")].find((p) => p.textContent!.startsWith("Verdicts on TESS"))!;
+    const button = panel.querySelector(".story-more")!;
+    const listed = () => [panel.querySelectorAll(".story-bars .story-move").length, button.textContent];
+    expect(listed()).toEqual([7, "Show all 16 movements"]);
+    await press("Show all 16 movements");
+    expect(listed()).toEqual([16, "Show the largest movements"]);
+    window.scrollBy = () => {};
+    await press("Show the largest movements");
+    expect(listed()).toEqual([7, "Show all 16 movements"]);
+  });
+
+  it("has the movements as they were left, on the way back from a planet", async () => {
+    const { transitions } = stories.toi_verdicts;
+    told = { ...stories, toi_verdicts_month: { ...stories.toi_verdicts_month, transitions } };
+    await open("/");
+    const shown = () => {
+      const panel = [...host.querySelectorAll(".panel")].find((p) => p.textContent!.startsWith("Verdicts on TESS"))!;
+      const span = panel.querySelector("[aria-pressed=true]")!.textContent!.replace(/\s/g, " ");
+      return [span, panel.querySelectorAll(".story-bars .story-move").length];
+    };
+    await press("Show all 16 movements");
+    expect(shown()).toEqual(["Since Jul 15", 16]);
+    await press("Since Oct\u00a01");
+    expect(shown()).toEqual(["Since Oct 1", 7]); // another list, which begins with its largest ones
+    await press("Show all 16 movements");
+    await navigate("/target/WASP-12%20b");
+    await navigate(-1);
+    expect(shown()).toEqual(["Since Oct 1", 16]);
+    await navigate("/target/WASP-12%20b");
+    await navigate("/"); // not the way back
+    expect(shown()).toEqual(["Since Jul 15", 7]);
   });
 
   it("credits a place with a discovery, as a planet's page does, and does not say it found it", async () => {

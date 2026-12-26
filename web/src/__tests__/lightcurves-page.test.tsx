@@ -12,12 +12,12 @@ let host: HTMLDivElement;
 let root: Root;
 
 /** Open the page on these rows of the offline data and give each row's cells, by its planet. */
-async function open(rows: { name: string }[] = fixture.rows) {
+async function open(rows: { name: string }[] = fixture.rows, summary: object = fixture.summary) {
   vi.stubGlobal("fetch", async (url: string) => ({
     ok: true,
     status: 200,
     json: async () =>
-      url.includes("/summary") ? fixture.summary : { rows, total: rows.length, limit: 40, offset: 0 },
+      url.includes("/summary") ? summary : { rows, total: rows.length, limit: 40, offset: 0 },
   }));
   await act(async () =>
     root.render(
@@ -58,6 +58,37 @@ it("puts the result beside the planet's name, and what it means in the same cell
   expect(cell("Kepler-1517 b", "Result")).toBe("Signal at catalog P");
   // noise that peaks at the catalog period is not a signal at the catalog period
   expect(cell("Kepler-1946 b", "Result")).toBe("No signal");
+});
+
+it("has the tiles in their place before the figures are there", async () => {
+  const labels = () => [...host.querySelectorAll(".stat__label")].map((l) => l.textContent);
+  const values = () => [...host.querySelectorAll(".stat__value")].map((v) => v.textContent);
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  await act(async () => root.render(<MemoryRouter><Lightcurves /></MemoryRouter>));
+  const before = labels();
+  expect(before).toHaveLength(4);
+  expect(values()).toEqual(["····", "····", "····", "····"]);
+  const again = (...summary: Parameters<typeof open>) => {
+    act(() => root.unmount());
+    root = createRoot(host);
+    return open(...summary);
+  };
+  await again();
+  expect(labels()).toEqual(before);
+  expect(values().join(" ")).toMatch(/^\d+\/\d+ \d+\/\d+ \d+\/\d+ \d+\/\d+$/);
+  // a slice that has not been chosen yet has no 0 of 0
+  await again([], { ...fixture.summary, discovery: { ...fixture.summary.discovery, with_signal: 0, targets: 0 } });
+  expect(values()[2]).toBe("—");
+});
+
+it("has one sentence in place of tabs and tiles when nothing has been graded", async () => {
+  await open([], { ...fixture.summary, state: "empty", targets: 0 });
+  expect(host.querySelectorAll(".tab, .stat, .conflict-headline")).toHaveLength(0);
+  expect(host.querySelector(".panel")!.textContent).toMatch(/No pipeline results on this server yet.*light curves/);
+  act(() => root.unmount());
+  root = createRoot(host);
+  await open();
+  expect(host.querySelectorAll(".tab")).toHaveLength(4);
 });
 
 it("has words for every verdict the API can give", async () => {
